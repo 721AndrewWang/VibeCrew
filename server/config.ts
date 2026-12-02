@@ -60,11 +60,17 @@ export const DATA = {
   drafts: path.join(HOME_DIR, 'drafts.json'),
   /** The audit log (ADR 007): written only while settings.safety.audit is on. */
   audit: path.join(HOME_DIR, 'audit.jsonl'),
+  /** Page images of previewed documents (server/docPreview); made at start, private to the user. */
+  docPreviews: path.join(HOME_DIR, 'doc-previews'),
 };
 
 for (const dir of [HOME_DIR, DATA.messages, DATA.skills, DATA.uploads, DATA.turns, DATA.memory, DATA.worktrees]) {
   fs.mkdirSync(dir, { recursive: true });
 }
+// Made up front and private: the sandbox can only deny a folder that exists when a session starts,
+// and previewed pages may come from any project.
+fs.mkdirSync(DATA.docPreviews, { recursive: true, mode: 0o700 });
+fs.chmodSync(DATA.docPreviews, 0o700);
 // Before any store reads its file. A folder written by a newer Crew stops the start here.
 for (const m of migrate(HOME_DIR)) console.warn(`[migrate] ${m.title} (schema ${m.version})`);
 

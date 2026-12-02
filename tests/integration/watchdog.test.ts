@@ -106,7 +106,13 @@ describe('the Watchdog in demo mode', () => {
     // The next tick finds it healthy and resolves the watch in code; nothing is flagged.
     const t2 = await tickNow();
     o = await overview();
-    expect(o.watches.find((x: any) => x.subject === w.id)).toMatchObject({ resolution: 'Healthy again: the Worker is done' });
+    // The timer fires on the clock (:00, :15, :30, :45 by default), so one of its ticks can land
+    // while the restarted Worker is still under way: that tick finds it healthy first, in whatever
+    // state it was. With no tick in between, it is this tick that resolves it, with the Worker done.
+    const between = o.ticks.filter((x: any) => x.id !== t.id && x.id !== t2.id && x.at > t.at && x.at < t2.at);
+    const resolved = o.watches.find((x: any) => x.subject === w.id);
+    expect(resolved.resolvedAt).toBeGreaterThan(0);
+    expect(resolved.resolution).toMatch(between.length ? /^Healthy again: the Worker is (starting|running|waiting|done)$/ : /^Healthy again: the Worker is done$/);
     expect(t2.flags).toEqual([]);
   });
 

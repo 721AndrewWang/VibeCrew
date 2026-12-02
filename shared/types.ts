@@ -145,12 +145,31 @@ export interface ElementInfo {
   component?: string;
 }
 
+/** A rendered document preview (GET /api/projects/:id/doc-preview). */
+export interface DocPreviewInfo {
+  /** The content hash: changes with the file's content, and names the page images. */
+  key: string;
+  /** Pages rendered. */
+  pages: number;
+  /** Pages in the document. */
+  totalPages: number;
+  /** True when the document has more pages than were rendered. */
+  truncated: boolean;
+  /** Pixel size of each rendered page image, in order. */
+  sizes: { w: number; h: number }[];
+}
+
 export type Attachment =
   | { kind: 'image'; id: ID; name: string; mime: string; url: string }
   | ({ kind: 'element'; id: ID } & ElementInfo)
   | { kind: 'console'; id: ID; page: string; entries: ConsoleEntry[] }
   | { kind: 'file'; id: ID; path: string }
-  | { kind: 'recording'; id: ID; page: string; steps: RecordedStep[] };
+  | { kind: 'recording'; id: ID; page: string; steps: RecordedStep[] }
+  /**
+   * A page the user pointed at in the document preview: `key` names the render they saw. The
+   * server fills `text` with that page's text when the message is sent (a client's is ignored).
+   */
+  | { kind: 'docpage'; id: ID; path: string; page: number; pages: number; key: string; text?: string };
 
 export interface TextPart {
   type: 'text';

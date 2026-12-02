@@ -32,7 +32,8 @@ export function guardContext(cwd: string, project: Project | null): GuardContext
     cwd,
     home: os.homedir(),
     allowedHosts: [...ALWAYS_ALLOWED, ...cleanDomains(s.sandbox?.allowedDomains || []), ...cleanDomains(conf?.allowedDomains || [])],
-    secretFiles: [DATA.settings],
+    // Settings hold keys; previewed documents' pages may come from any project.
+    secretFiles: [DATA.settings, DATA.docPreviews],
     // ADR 104: Crew's own data, its server's port, and where symbolic links lead.
     crewHome: HOME_DIR,
     worktrees: DATA.worktrees,

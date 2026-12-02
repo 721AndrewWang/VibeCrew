@@ -17,6 +17,7 @@ import { APP_VERSION, lanAddress, tailscaleAddress } from './config';
 import { BOT_TEMPLATES, MODEL_OPTIONS, PLUGINS } from './data/catalog';
 import { PROVIDER_PRESETS } from './data/providers';
 import { devServer, devServerStates } from './devserver';
+import { docPreview, docPreviewPage } from './docPreview';
 import { approveDraft, createDraft, discardDraft, listDrafts } from './drafts';
 import { assertWorkspaceIdle, createBot, createGroup, deleteBot, deleteChat, updateBot, updateChat } from './entities';
 import { frictionReport } from './friction';
@@ -661,6 +662,12 @@ export function apiRouter() {
   r.get('/projects/:id/raw', (req, res) => {
     const abs = resolveInProject(getProject(req.params.id), str(req.query.path));
     res.sendFile(abs, { dotfiles: 'allow' });
+  });
+  // Document preview: Word, PowerPoint and PDF pages as images (server/docPreview).
+  r.get('/projects/:id/doc-preview', async (req, res) => res.json(await docPreview(getProject(req.params.id), str(req.query.path))));
+  r.get('/doc-preview/:key/:page', (req, res) => {
+    const png = docPreviewPage(req.params.key, Number(req.params.page));
+    res.type('png').sendFile(path.basename(png), { root: path.dirname(png) });
   });
   r.post('/projects/:id/preview', async (req, res) => res.json(await ensurePreview(req.params.id)));
   r.post('/projects/:id/preview-page', (req, res) => {

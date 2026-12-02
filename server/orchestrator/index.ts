@@ -13,6 +13,7 @@ import { resetActSession } from '../browser';
 import { bus, internal, notify } from '../bus';
 import { botModel } from '../claudeAuth';
 import { FAKE_AGENT } from '../config';
+import { withPageText } from '../docPreview';
 import type { DraftFields } from '../drafts';
 import { recordFriction } from '../friction';
 import { autoCommit, commitSubject, gitError } from '../gitops';
@@ -887,6 +888,12 @@ async function recordVerdict(msg: ChatMessage, project: Project | null) {
 
 // ---------------------------------------------------------------- public API
 
+/** The attachments a message keeps: document pages get their text, malformed ones are dropped. */
+function keptAttachments(list: Attachment[] | undefined): Attachment[] | undefined {
+  const kept = (list || []).map(withPageText).filter((a): a is Attachment => a !== null);
+  return kept.length ? kept : undefined;
+}
+
 export function sendUserMessage(chatId: string, input: { text: string; attachments?: Attachment[] }): ChatMessage {
   const chat = chats.get(chatId);
   if (!chat) throw new Error('Chat not found');
@@ -900,7 +907,8 @@ export function sendUserMessage(chatId: string, input: { text: string; attachmen
     ts: Date.now(),
     role: 'user',
     text,
-    attachments: input.attachments?.length ? input.attachments : undefined,
+    // A page from the document preview gets its text here, from the server's own render.
+    attachments: keptAttachments(input.attachments),
     trigger: { type: 'user' },
   };
   if (expanded.skill) {
