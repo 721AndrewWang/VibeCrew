@@ -108,6 +108,22 @@ test.describe('document preview in the Files tab', () => {
     await expect(page.locator('.doc-page').nth(1).locator('figcaption')).toHaveText('Page 2 of 300');
   });
 
+  test('attaches a page to the message by clicking it', async ({ page, crew }) => {
+    await setUp(page, crew, { 'report.pdf': 'two-pages-pdf.pdf' });
+    await open(page, 'report.pdf');
+    await expect(page.locator('.doc-page')).toHaveCount(2, { timeout: 30_000 });
+    await page.getByRole('button', { name: 'Attach page 2 to your message' }).click();
+    const draft = page.locator('.composer .att-chip.att-docpage');
+    await expect(draft).toHaveCount(1);
+    await expect(draft).toHaveText('report.pdf · p.2');
+    await page.locator('.composer textarea').fill('Make this page shorter');
+    await page.keyboard.press('Enter');
+    await expect(draft, 'the draft is cleared once sent').toHaveCount(0);
+    const sent = page.locator('.msg.me .att-chip.att-docpage');
+    await expect(sent).toHaveCount(1);
+    await expect(sent).toHaveText('report.pdf · p.2');
+  });
+
   test('explains a file it cannot show instead of failing quietly', async ({ page, crew }) => {
     const b = await crew.api('GET', '/bootstrap');
     fs.writeFileSync(path.join(b.projects[0].path, 'broken.docx'), 'not really a docx');

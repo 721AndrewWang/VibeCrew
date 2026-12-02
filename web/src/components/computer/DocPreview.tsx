@@ -6,8 +6,20 @@ import { api } from '../../api';
  * Word, PowerPoint and PDF files as page images, one under the other. The server renders them
  * (server/docPreview); `version` changes when the file changed on disk, which loads it again while
  * the current pages stay on screen. Give it a `key` per file, so another file starts from nothing.
+ * With `onPick`, each page is a button that attaches it to the message being written.
  */
-export function DocPreview({ projectId, path, version }: { projectId: string; path: string; version: number }) {
+export function DocPreview({
+  projectId,
+  path,
+  version,
+  onPick,
+}: {
+  projectId: string;
+  path: string;
+  version: number;
+  /** Called with a page the user clicked, to attach it to the message being written. */
+  onPick?: (page: number, info: DocPreviewInfo) => void;
+}) {
   const [info, setInfo] = useState<DocPreviewInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -58,7 +70,13 @@ export function DocPreview({ projectId, path, version }: { projectId: string; pa
         const n = i + 1;
         return (
           <figure className="doc-page" key={`${info.key}-${n}`}>
-            <img src={api.docPageUrl(info.key, n)} alt={`Page ${n}`} width={size.w} height={size.h} loading="lazy" decoding="async" />
+            {onPick ? (
+              <button type="button" className="doc-page-pick" aria-label={`Attach page ${n} to your message`} title="Attach this page to your message" onClick={() => onPick(n, info)}>
+                <img src={api.docPageUrl(info.key, n)} alt={`Page ${n}`} width={size.w} height={size.h} loading="lazy" decoding="async" />
+              </button>
+            ) : (
+              <img src={api.docPageUrl(info.key, n)} alt={`Page ${n}`} width={size.w} height={size.h} loading="lazy" decoding="async" />
+            )}
             <figcaption>
               Page {n} of {info.totalPages}
             </figcaption>

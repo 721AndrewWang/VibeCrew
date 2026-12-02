@@ -1231,3 +1231,18 @@ button.term-tab {
   font-size: 11px;
   color: var(--text-3);
 }
+
+.doc-page-pick {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: 2px;
+}
+
+.doc-page-pick:hover img {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

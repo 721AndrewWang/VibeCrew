@@ -164,7 +164,12 @@ export type Attachment =
   | ({ kind: 'element'; id: ID } & ElementInfo)
   | { kind: 'console'; id: ID; page: string; entries: ConsoleEntry[] }
   | { kind: 'file'; id: ID; path: string }
-  | { kind: 'recording'; id: ID; page: string; steps: RecordedStep[] };
+  | { kind: 'recording'; id: ID; page: string; steps: RecordedStep[] }
+  /**
+   * A page the user pointed at in the document preview: `key` names the render they saw. The
+   * server fills `text` with that page's text when the message is sent (a client's is ignored).
+   */
+  | { kind: 'docpage'; id: ID; path: string; page: number; pages: number; key: string; text?: string };
 
 export interface TextPart {
   type: 'text';

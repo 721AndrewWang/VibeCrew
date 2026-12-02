@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DocPreviewInfo, Project } from '../shared/types';
+import type { Attachment, DocPreviewInfo, Project } from '../shared/types';
 import { DATA } from './config';
 import { HttpError } from './projects';
 
@@ -23,6 +23,12 @@ const KEEP = 100;
 /** Longest side of a page image, in pixels: bounds the size of odd page formats. */
 const LONG_SIDE = 1400;
 const KEY_RE = /^[a-f0-9]{64}$/;
+/** Part of every key: bumped when a render holds more than before (2: each page's text). */
+const CACHE_VERSION = 2;
+/** Characters of one page's text kept for a bot. */
+const MAX_PAGE_TEXT = 20_000;
+/** Bytes read from a renderer's output: room for every page's text at its limit. */
+const MAX_OUTPUT = 16 * 1024 * 1024;
 
 const envInt = (name: string, fallback: number) => {
   const n = Number(process.env[name]);
@@ -130,11 +136,15 @@ function sandboxed(work: string, argv: string[], ms: number): Promise<string> {
     if (ms <= 0) return reject(new HttpError(504, 'Rendering the document took too long'));
     const env = { PATH: '/usr/bin:/bin', HOME: '/work', TMPDIR: '/tmp', LANG: process.env.LANG || 'C.UTF-8' };
     const child = spawn('bwrap', [...sandboxArgs(work), ...argv], { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
+    // Raw bytes, decoded once at the end: a chunk can end in the middle of a UTF-8 character.
+    const out: Buffer[] = [];
+    let outBytes = 0;
     let err = '';
     let timedOut = false;
-    child.stdout.on('data', (d) => {
-      if (out.length < 1_000_000) out += d;
+    child.stdout.on('data', (d: Buffer) => {
+      if (outBytes >= MAX_OUTPUT) return;
+      out.push(d);
+      outBytes += d.length;
     });
     child.stderr.on('data', (d) => {
       if (err.length < 100_000) err += d;
@@ -155,7 +165,7 @@ function sandboxed(work: string, argv: string[], ms: number): Promise<string> {
     child.on('close', (code) => {
       clearTimeout(timer);
       if (timedOut) return reject(new HttpError(504, 'Rendering the document took too long'));
-      if (code === 0) return resolve(out);
+      if (code === 0) return resolve(Buffer.concat(out).subarray(0, MAX_OUTPUT).toString('utf8'));
       if (/execvp|No such file/.test(err)) return reject(new HttpError(501, `${argv[0]} is not installed, so documents can't be previewed`));
       reject(new HttpError(422, `The document could not be rendered: ${err.trim().slice(0, 300)}`));
     });
@@ -223,8 +233,20 @@ async function render(buf: Buffer, ext: string, key: string, deadline: number): 
     // never a link a compromised renderer planted to make the server send some other file.
     for (const p of pngs) regularWithHead(path.join(work, p.f), PNG_HEAD);
     regularWithHead(path.join(work, 'doc.pdf'), PDF_HEAD);
+    // Each page's text, so a page the user points at can be handed to a bot. pdftotext ends every
+    // page with a form feed; the text is read from its output, not from a file it could swap.
+    // Text is extra: when it can't be had, the pages still show, and those pages just have no text.
+    const text = await sandboxed(work, ['pdftotext', '-enc', 'UTF-8', '-f', '1', '-l', String(pages), '/work/doc.pdf', '-'], left()).catch(() => null);
+    const pageTexts = text === null ? [] : text.split('\f');
+    // Output cut at MAX_OUTPUT: its last page is incomplete, so it and any after it get no text.
+    if (text !== null && Buffer.byteLength(text) >= MAX_OUTPUT - 4) pageTexts.pop();
     const out = path.join(work, 'out');
     fs.mkdirSync(out);
+    for (let i = 0; i < Math.min(pages, pageTexts.length); i++) {
+      const t = pageTexts[i].trim();
+      const kept = t.length > MAX_PAGE_TEXT ? `${t.slice(0, MAX_PAGE_TEXT)}\n[… the page's text is cut here: it is longer than ${MAX_PAGE_TEXT} characters]` : t;
+      fs.writeFileSync(path.join(out, `${i + 1}.txt`), kept);
+    }
     for (const [i, p] of pngs.entries()) fs.renameSync(path.join(work, p.f), path.join(out, `${i + 1}.png`));
     fs.renameSync(path.join(work, 'doc.pdf'), path.join(out, 'doc.pdf'));
     const info: DocPreviewInfo = { key, pages, totalPages, truncated: totalPages > pages, sizes: pngs.map((_, i) => pngSize(path.join(out, `${i + 1}.png`))) };
@@ -281,7 +303,7 @@ export async function docPreview(project: Project, rel: string): Promise<DocPrev
   const ext = path.extname(rel).toLowerCase();
   if (!looksRight(buf, ext)) throw new HttpError(422, "The file's content does not match its type, so it can't be previewed");
   // The page limit is part of what was rendered, so a different limit is a different preview.
-  const key = crypto.createHash('sha256').update(`${ext}\0${maxPages()}\0`).update(buf).digest('hex');
+  const key = crypto.createHash('sha256').update(`${CACHE_VERSION}\0${ext}\0${maxPages()}\0`).update(buf).digest('hex');
   const hit = cached(key);
   if (hit) {
     touch(key);
@@ -320,4 +342,41 @@ export function docPreviewPage(key: string, page: number): string {
   if (!info) throw new HttpError(404, 'This preview is no longer cached; open the document again');
   if (page > info.pages) throw new HttpError(404, `The preview has ${info.pages} pages`);
   return path.join(DATA.docPreviews, key, `${page}.png`);
+}
+
+/**
+ * The text of one rendered page (1-based) by the key docPreview returned, or null when the key or
+ * page is unknown (or the render was dropped from the cache since).
+ */
+export function docPageText(key: string, page: number): string | null {
+  if (!KEY_RE.test(key) || !Number.isInteger(page) || page < 1) return null;
+  const info = cached(key);
+  if (!info || page > info.pages) return null;
+  try {
+    return fs.readFileSync(path.join(DATA.docPreviews, key, `${page}.txt`), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A document-page attachment as sent by a client, made safe and given its text: numbers are
+ * checked, and `text` always comes from the render the key names, never from the client.
+ */
+export function withPageText(a: Attachment): Attachment | null {
+  if (a.kind !== 'docpage') return a;
+  // Not a page the preview could have made: dropped, not stored half-formed.
+  if (typeof a.id !== 'string' || typeof a.path !== 'string' || !a.path || typeof a.key !== 'string') return null;
+  const whole = (v: unknown, max: number) => (typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= max ? v : null);
+  const page = whole(a.page, 10_000) ?? 1;
+  const clean: Attachment = {
+    kind: 'docpage',
+    id: a.id.slice(0, 100),
+    path: a.path.slice(0, 1000),
+    page,
+    pages: Math.max(page, whole(a.pages, 10_000) ?? page),
+    key: a.key.slice(0, 64),
+  };
+  const text = docPageText(clean.key, clean.page);
+  return text === null ? clean : { ...clean, text };
 }

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DATA } from '../../server/config';
-import { docPreview, docPreviewPage, docPreviewStats, isPreviewable } from '../../server/docPreview';
+import { docPageText, docPreview, docPreviewPage, docPreviewStats, isPreviewable } from '../../server/docPreview';
 import { credentialPath } from '../../server/guard';
 import { guardContext } from '../../server/safety';
 import type { Project } from '../../shared/types';
@@ -90,6 +90,15 @@ describe('docPreview guards', () => {
     expect(credentialPath(path.join(DATA.docPreviews, KEY, '1.png'), ctx)).not.toBeNull();
     expect(credentialPath(path.join(dir, 'two-pages.docx'), ctx)).toBeNull();
   });
+  it('has no page text for a key or page it does not know', () => {
+    for (const [key, page] of [
+      ['../../etc', 1],
+      [KEY, 1],
+      [KEY, 0],
+      [KEY, 1.5],
+    ] as const)
+      expect(docPageText(key, page), `${key} ${page}`).toBeNull();
+  });
   it('refuses a key that is not one of its own', () => {
     for (const key of ['../../etc', 'A'.repeat(64), 'a'.repeat(63), '']) expect(() => docPreviewPage(key, 1), key).toThrow(expect.objectContaining({ status: 400 }));
     expect(() => docPreviewPage(KEY, 1)).toThrow(expect.objectContaining({ status: 404 }));
@@ -112,6 +121,27 @@ describe.skipIf(!canRender)('docPreview rendering', () => {
     ).toBe('%PDF-');
   });
 
+  it("keeps each page's text beside its image", async () => {
+    const info = await docPreview(project, 'two-pages.docx');
+    expect(docPageText(info.key, 1)).toContain('Page one text.');
+    expect(docPageText(info.key, 1)).not.toContain('Page two text.');
+    expect(docPageText(info.key, 2)).toContain('Page two text.');
+    expect(docPageText(info.key, 3)).toBeNull();
+  });
+
+  it('keeps Chinese page text whole, however the output arrives', async () => {
+    // Over 160 KB of text: it reaches the server in several pieces, and a piece can end mid-character.
+    // A copy no earlier run has rendered, so the text comes from this code, not an old cache entry.
+    const bytes = fs.readFileSync(path.join(FIXTURES, 'chinese-long.docx'));
+    fs.writeFileSync(path.join(dir, 'chinese-run.docx'), Buffer.concat([bytes, Buffer.from(`\n${crypto.randomUUID()}`)]));
+    const info = await docPreview(project, 'chinese-run.docx');
+    expect(info.pages).toBeGreaterThan(20);
+    expect(docPageText(info.key, 1)).toContain('第一页开头：区域销售汇总');
+    const all = Array.from({ length: info.pages }, (_, i) => docPageText(info.key, i + 1) ?? '').join('');
+    expect(all.length).toBeGreaterThan(40_000);
+    expect(all).not.toContain('\uFFFD');
+  });
+
   it('renders one image per slide of a PowerPoint file', async () => {
     const info = await docPreview(project, 'three-slides.pptx');
     expect(info.pages).toBe(3);
@@ -128,6 +158,8 @@ describe.skipIf(!canRender)('docPreview rendering', () => {
     const info = await docPreview(project, 'long.pdf');
     expect(info).toMatchObject({ pages: 1, totalPages: 2, truncated: true });
     expect(info.sizes).toHaveLength(1);
+    expect(docPageText(info.key, 1)).toContain('Page one text.');
+    expect(docPageText(info.key, 2)).toBeNull(); // not rendered, so no text either
   });
 
   it('refuses a page past the end', async () => {

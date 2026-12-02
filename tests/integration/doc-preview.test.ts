@@ -71,3 +71,42 @@ describe('document preview routes', () => {
     expect(r.status).toBe(404);
   });
 });
+
+describe('a page attached to a message', () => {
+  const send = async (attachment: Record<string, unknown>) => {
+    const b = await crew.api('GET', '/bootstrap');
+    const chatId = b.chats[0].id;
+    const sent = await crew.api('POST', `/chats/${chatId}/messages`, { text: 'Shorten this page', attachments: [attachment] });
+    expect(sent.status).toBe(200);
+    const list = await crew.api('GET', `/chats/${chatId}/messages?limit=200`);
+    return list.messages.find((m: any) => m.id === sent.id).attachments[0];
+  };
+
+  it.skipIf(!canRender)("carries that page's text, taken by the server, not what the client sent", async () => {
+    const info = await crew.api('GET', `/projects/${projectId}/doc-preview?path=${q('docs/report.pdf')}`);
+    const a = await send({ kind: 'docpage', id: 'a_1', path: 'docs/report.pdf', page: 2, pages: info.totalPages, key: info.key, text: 'FORGED' });
+    expect(a).toMatchObject({ kind: 'docpage', path: 'docs/report.pdf', page: 2, pages: 2, key: info.key });
+    expect(a.text).toContain('Page two text.');
+    expect(a.text).not.toContain('FORGED');
+  });
+
+  it('carries no text for a key it does not know', async () => {
+    const a = await send({ kind: 'docpage', id: 'a_2', path: 'x.pdf', page: 1, pages: 1, key: '../../settings.json', text: 'FORGED' });
+    expect(a.text).toBeUndefined();
+  });
+});
+
+describe('an odd page attachment', () => {
+  it('is dropped rather than stored half-formed or failing the message', async () => {
+    const b = await crew.api('GET', '/bootstrap');
+    const chatId = b.chats[0].id;
+    for (const odd of [
+      { kind: 'docpage', id: { toString: 1 }, path: { toString: 1 }, page: 1, pages: 1, key: 'a'.repeat(64) },
+      { kind: 'docpage', id: 'a_9', page: 1, pages: 1, key: 'a'.repeat(64) },
+    ]) {
+      const sent = await crew.api('POST', `/chats/${chatId}/messages`, { text: 'Look at this', attachments: [odd] });
+      expect(sent.status, JSON.stringify(odd)).toBe(200);
+      expect(sent.attachments ?? []).toEqual([]);
+    }
+  });
+});

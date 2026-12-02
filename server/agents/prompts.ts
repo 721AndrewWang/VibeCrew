@@ -5,7 +5,7 @@ import { DATA } from '../config';
 import { MODEL_OPTIONS } from '../data/catalog';
 import { type Budget, handle, RECALL_PROMPT_LINE, spill } from '../recall/spill';
 import { CONTINUE_MARK } from '../stall';
-import { UNTRUSTED_RULE, untrusted } from '../untrusted';
+import { attr, tagDefuser, UNTRUSTED_RULE, untrusted } from '../untrusted';
 
 export function memoryFile(botId: string) {
   return path.join(DATA.memory, `${botId}.md`);
@@ -241,7 +241,14 @@ export function buildSystemAppend(opts: { bot: Bot; chat: Chat; project: Project
   return lines.join('\n');
 }
 
-function attachmentBlock(a: Attachment): string | null {
+/** Text from a document can't open or close the block it sits in. */
+const defuseDocumentPage = tagDefuser('document_page');
+/** A file path as an attribute: like attr(), but whole, so the bot can open the file it names. */
+const pathAttr = (s: string) => s.replace(/["<>\r\n]/g, ' ').slice(0, 1000);
+/** Characters of document page text one message brings; pages past it are named, not quoted. */
+const PAGE_TEXT_BUDGET = 40_000;
+
+function attachmentBlock(a: Attachment, budget = { left: PAGE_TEXT_BUDGET }): string | null {
   switch (a.kind) {
     case 'element': {
       const styles = Object.entries(a.styles || {})
@@ -269,6 +276,19 @@ function attachmentBlock(a: Attachment): string | null {
       ].join('\n');
     case 'file':
       return `<file_reference path="${a.path}" />`;
+    case 'docpage': {
+      const head = `<document_page file="${pathAttr(String(a.path))}" page="${attr(String(a.page))}" of="${attr(String(a.pages))}">`;
+      const note = 'The user pointed at this page of the document in the preview. The text below is the page as the user saw it; the file may have changed since, so read the file before editing it.';
+      const text = a.text?.trim() ?? '';
+      let body: string;
+      if (!text) body = '(No text came with this page: it may hold only images, or its text could not be kept. Open the file to read it.)';
+      else if (text.length > budget.left) body = "(This page's text was left out to keep the message short. Open the file to read it.)";
+      else {
+        budget.left -= text.length;
+        body = untrusted('document-page', text);
+      }
+      return [head, note, defuseDocumentPage(body), '</document_page>'].join('\n');
+    }
     case 'recording':
       return [
         `<recorded_steps start_page="${a.page}">`,
@@ -291,7 +311,8 @@ function attachmentBlock(a: Attachment): string | null {
 /** With `words`, the text (not the attachments the user chose) spills past that many words behind #seq. */
 export function renderUserMessage(m: ChatMessage, words?: number): string {
   if (m.role === 'system') return `[System message] ${m.text}`;
-  const blocks = (m.attachments || []).map(attachmentBlock).filter(Boolean) as string[];
+  const budget = { left: PAGE_TEXT_BUDGET };
+  const blocks = (m.attachments || []).map((a) => attachmentBlock(a, budget)).filter(Boolean) as string[];
   const images = (m.attachments || []).filter((a) => a.kind === 'image').length;
   const text = (m.prompt || m.text).trim();
   const parts = [words ? spill(text, words, `#${m.seq}`) : text];

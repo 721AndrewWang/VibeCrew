@@ -222,7 +222,18 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
               <img src={`${api.rawUrl(project.id, openPath)}&v=${filesVersion}`} alt={openPath} />
             </div>
           )}
-          {openPath && file && file.path === openPath && DOC_EXT.test(openPath) && <DocPreview key={`${project.id}:${openPath}`} projectId={project.id} path={openPath} version={docVersion} />}
+          {openPath && file && file.path === openPath && DOC_EXT.test(openPath) && (
+            <DocPreview
+              key={`${project.id}:${openPath}`}
+              projectId={project.id}
+              path={openPath}
+              version={docVersion}
+              onPick={(page, info) => {
+                addAttachment(chat.id, { kind: 'docpage', id: attachmentId(), path: openPath, page, pages: info.totalPages, key: info.key });
+                toast('Page attached', `${openPath} · page ${page}`, 'success');
+              }}
+            />
+          )}
           {openPath && file && file.path === openPath && !IMAGE_EXT.test(openPath) && !DOC_EXT.test(openPath) && (file.binary || file.tooLarge) && (
             <div className="empty">
               <p>{file.tooLarge ? `File too large (${fmtBytes(file.size)}) to open here.` : 'This is a binary file and cannot be shown as text.'}</p>
