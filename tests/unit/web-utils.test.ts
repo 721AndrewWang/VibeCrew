@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmtDuration, modelLabel, PERMISSION_INFO } from '../../web/src/utils';
+import { firstNotice, fmtDuration, modelLabel, PERMISSION_INFO } from '../../web/src/utils';
 
 describe('modelLabel', () => {
   it('names Claude models the way people say them', () => {
@@ -29,5 +29,15 @@ describe('PERMISSION_INFO', () => {
       expect(PERMISSION_INFO[k].label).toBeTruthy();
       expect(PERMISSION_INFO[k].desc).toBeTruthy();
     }
+  });
+});
+
+describe('firstNotice', () => {
+  it('lets a keyed notice through once per page, and every unkeyed one', () => {
+    expect(firstNotice('watch:a')).toBe(true);
+    expect(firstNotice('watch:a')).toBe(false);
+    expect(firstNotice('watch:b')).toBe(true);
+    expect(firstNotice(undefined)).toBe(true);
+    expect(firstNotice(undefined)).toBe(true);
   });
 });

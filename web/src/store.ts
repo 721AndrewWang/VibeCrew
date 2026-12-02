@@ -37,6 +37,7 @@ import type {
 } from '../../shared/types';
 import { api } from './api';
 import { desktop } from './desktop';
+import { firstNotice } from './utils';
 
 export type View = 'chat' | 'bots' | 'skills' | 'routines' | 'projects' | 'triggers' | 'activity' | 'watchdog' | 'settings';
 export type ComputerTab = 'browser' | 'files' | 'terminal' | 'changes';
@@ -508,6 +509,7 @@ export function applyEvent(ev: ServerEvent) {
     case 'notify': {
       const viewing = ev.chatId && ev.chatId === s.activeChatId && s.view === 'chat' && !document.hidden;
       if (ev.level === 'success' && viewing) break;
+      if (!firstNotice(ev.key)) break;
       toast(ev.title, ev.body, ev.level || 'info', ev.chatId);
       systemNotify(ev.title, ev.body, ev.chatId);
       break;
