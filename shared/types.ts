@@ -1662,7 +1662,14 @@ export type ServerEvent =
   | { t: 'draft'; draft: ExternalDraft }
   | { t: 'audit'; entry: AuditEntry }
   | { t: 'speculation'; speculation: Speculation }
-  | { t: 'notify'; title: string; body: string; chatId?: ID; level?: 'info' | 'success' | 'warn' | 'error' };
+  | {
+      t: 'notify';
+      title: string;
+      body: string;
+      chatId?: ID;
+      level?: 'info' | 'success' | 'warn' | 'error' /** Shown once per page: the server repeats some notices to every browser that connects. */;
+      key?: string;
+    };
 
 /** Client -> server websocket events. */
 export type ClientEvent =

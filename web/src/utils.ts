@@ -271,3 +271,13 @@ export function gatewayOptions(gw: Pick<PublicSettings['gateway'], 'groups' | 'p
 export function withoutUntrustedTags(text: string): string {
   return text.replace(/<untrusted\b[^>]*>\n?/g, '').replace(/\n?<\/untrusted>/g, '');
 }
+
+const shownNotices = new Set<string>();
+
+/** True the first time a page sees a keyed notice (the server repeats some on every reconnect); always true without a key. */
+export function firstNotice(key: string | undefined): boolean {
+  if (!key) return true;
+  if (shownNotices.has(key)) return false;
+  shownNotices.add(key);
+  return true;
+}

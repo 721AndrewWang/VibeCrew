@@ -34,7 +34,7 @@ import { flushAll, settings } from './store';
 import { closeAllTerminals, closeTerminal, detachTerminals, openTerminal, terminalInput, terminalResize } from './terminal';
 import { startTriggers } from './triggers';
 import { closeWatchdog, startWatchdog } from './watchdog';
-import { stopAllWatches } from './watcher';
+import { fallbackNotice, stopAllWatches } from './watcher';
 import { reconcileWorkspaces } from './workspaces';
 
 const log = logger('server');
@@ -103,6 +103,9 @@ wss.on('connection', (ws: WebSocket) => {
     if (ws.readyState === ws.OPEN) ws.send(redactForUi(JSON.stringify(data)));
   };
   const off = bus.on(send);
+  // Usually out of inotify from startup, before this browser connected.
+  const watchNotice = fallbackNotice();
+  if (watchNotice) send(watchNotice);
   const termSend = new Map<string, (d: string) => void>();
 
   ws.on('message', (raw) => {
