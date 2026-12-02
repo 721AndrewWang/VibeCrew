@@ -34,7 +34,8 @@ export interface SandboxHardening {
 
 /** The filesystem and credential rules for a session's sandbox. Pure. */
 export function sandboxHardening(p: PolicyInput): SandboxHardening {
-  const denyRead = [...p.credentialPaths.map((rel) => path.join(p.home, rel)), p.settingsFile];
+  // The page images of previewed documents: any project's pages, so no agent reads them.
+  const denyRead = [...p.credentialPaths.map((rel) => path.join(p.home, rel)), p.settingsFile, path.join(p.crewHome, 'doc-previews')];
   const denyWrite = new Set<string>();
   // Crew's data: every file and folder in it but the worktrees.
   for (const name of crewEntries(p.crewHome)) {
@@ -79,6 +80,7 @@ function crewEntries(crewHome: string): string[] {
     'friction.jsonl',
     'backups',
     'logs',
+    'doc-previews',
   ];
   let present: string[] = [];
   try {

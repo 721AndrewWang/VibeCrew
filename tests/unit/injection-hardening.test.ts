@@ -163,11 +163,14 @@ describe("the sandbox's filesystem and credential rules", () => {
       cwd: '/w/app',
       gitCommonDir: '/w/main/.git',
     });
-    expect(h.filesystem.denyRead).toEqual(['/home/u/.ssh', '/home/u/.aws', '/nonexistent/.crew/settings.json']);
+    // Page images of previewed documents can hold any project's confidential pages: no agent reads them.
+    expect(h.filesystem.denyRead).toEqual(['/home/u/.ssh', '/home/u/.aws', '/nonexistent/.crew/settings.json', '/nonexistent/.crew/doc-previews']);
     expect(h.filesystem.denyWrite).toEqual(
       expect.arrayContaining([
         '/nonexistent/.crew/bots.json',
         '/nonexistent/.crew/skills',
+        // Made on the first document preview: denied before it exists, so a bot can't plant a page image.
+        '/nonexistent/.crew/doc-previews',
         '/home/u/.bashrc',
         '/home/u/.claude',
         '/w/app/.claude',
