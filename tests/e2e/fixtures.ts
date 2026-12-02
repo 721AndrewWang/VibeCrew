@@ -3,6 +3,16 @@ import { type CrewServer, startServer } from '../helpers/server';
 
 export { expect };
 
+const allowedFailures = new WeakMap<Page, RegExp[]>();
+
+/**
+ * Lets a test expect one refused request (a 4xx it provokes on purpose): Chrome logs every failed
+ * resource as a console error. Server errors (5xx) still fail the test.
+ */
+export function allowFailedRequest(page: Page, url: RegExp) {
+  allowedFailures.set(page, [...(allowedFailures.get(page) || []), url]);
+}
+
 /**
  * `crew`: a fresh server (own data, demo agent) for each test.
  * `page` fails the test when the page throws, logs a console error, or gets a 5xx from the server.
@@ -21,7 +31,12 @@ export const test = base.extend<{ crew: CrewServer }>({
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     // With the URL, so a failed resource ("Failed to load resource: ... 404") says which one.
-    page.on('console', (m) => m.type() === 'error' && errors.push(m.location().url ? `${m.text()} (${m.location().url})` : m.text()));
+    page.on('console', (m) => {
+      if (m.type() !== 'error') return;
+      const url = m.location().url;
+      if (/^Failed to load resource: the server responded with a status of 4\d\d/.test(m.text()) && allowedFailures.get(page)?.some((re) => re.test(url))) return;
+      errors.push(url ? `${m.text()} (${url})` : m.text());
+    });
     // A server error during a flow is a bug even when the UI copes with it.
     page.on('response', async (r) => {
       if (r.status() >= 500) errors.push(`${r.status()} ${r.request().method()} ${r.url()}: ${await r.text().catch(() => '')}`);

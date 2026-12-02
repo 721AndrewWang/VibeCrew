@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Project } from '../shared/types';
+import type { DocPreviewInfo, Project } from '../shared/types';
 import { DATA } from './config';
 import { HttpError } from './projects';
 
@@ -32,19 +32,6 @@ const envInt = (name: string, fallback: number) => {
 const maxPages = () => envInt('CREW_DOC_PREVIEW_MAX_PAGES', 200);
 /** One budget for the whole job: waiting in line, converting and drawing the pages. */
 const timeoutMs = () => envInt('CREW_DOC_PREVIEW_TIMEOUT_MS', 90_000);
-
-export interface DocPreviewInfo {
-  /** The content hash: changes with the file's content, and names the page images. */
-  key: string;
-  /** Pages rendered. */
-  pages: number;
-  /** Pages in the document. */
-  totalPages: number;
-  /** True when the document has more pages than were rendered. */
-  truncated: boolean;
-  /** Pixel size of each rendered page image, in order. */
-  sizes: { w: number; h: number }[];
-}
 
 export function isPreviewable(rel: string): boolean {
   return EXTS.has(path.extname(rel).toLowerCase());
