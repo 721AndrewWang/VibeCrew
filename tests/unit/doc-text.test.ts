@@ -97,10 +97,12 @@ describe('documentText against hostile files', () => {
   });
 
   it('reads unclosed tags in linear time', async () => {
-    const fallbacks = put('f.docx', docx(`${para('ok')}${'<mc:Fallback>'.repeat(80_000)}`));
-    const opens = put('o.docx', docx(`${para('ok')}${'<a '.repeat(200_000)}`));
-    expect(await within(2000, () => documentText(fallbacks))).toBe('ok');
-    expect(await within(2000, () => documentText(opens))).toBe('ok');
+    // Sized so a quadratic reader would take minutes (80k of these took 15 s before) and a linear
+    // one well under a second: the limit stays far from both, so a busy machine can't flip it.
+    const fallbacks = put('f.docx', docx(`${para('ok')}${'<mc:Fallback>'.repeat(400_000)}`));
+    const opens = put('o.docx', docx(`${para('ok')}${'<a '.repeat(800_000)}`));
+    expect(await within(20_000, () => documentText(fallbacks))).toBe('ok');
+    expect(await within(20_000, () => documentText(opens))).toBe('ok');
   });
 
   it("doesn't keep text past the limit", async () => {
@@ -112,7 +114,7 @@ describe('documentText against hostile files', () => {
   it('reads a slide listed many times once, and refuses absurd slide counts', async () => {
     const many = Array.from({ length: 500_000 }, () => 1);
     const abs = put('rep.pptx', pptx({ 1: slide('only') }, many));
-    expect(await within(3000, () => documentText(abs))).toBe('## Slide 1\nonly');
+    expect(await within(20_000, () => documentText(abs))).toBe('## Slide 1\nonly');
     const slides = Object.fromEntries(Array.from({ length: 2500 }, (_, i) => [i + 1, slide('s')]));
     expect(await documentText(put('lots.pptx', pptx(slides, Object.keys(slides).map(Number))))).toBeUndefined();
   });

@@ -146,6 +146,21 @@ export interface ElementInfo {
 }
 
 /** A rendered document preview (GET /api/projects/:id/doc-preview). */
+/** An Excel workbook for the preview: the names of its sheets, and one sheet's cells as Excel shows them (server/docText). */
+export interface Workbook {
+  sheets: { name: string; hidden?: boolean }[];
+  shown: {
+    /** Which sheet these rows are from. */
+    index: number;
+    /** Its top left: only as far as there are cells, at most the rows and columns asked for. */
+    rows: string[][];
+    /** The sheet's real extent; truncated when rows shows only part of it. */
+    rowCount: number;
+    colCount: number;
+    truncated: boolean;
+  };
+}
+
 export interface DocPreviewInfo {
   /** The content hash: changes with the file's content, and names the page images. */
   key: string;

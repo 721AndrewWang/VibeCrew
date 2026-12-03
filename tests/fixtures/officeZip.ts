@@ -64,3 +64,30 @@ export function pptx(slides: Record<number, string>, order: number[]) {
   for (const [n, xml] of Object.entries(slides)) files[`ppt/slides/slide${n}.xml`] = xml;
   return zip(files);
 }
+
+const S = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+/** A workbook: sheets in order, each its sheetData XML; optional shared strings, styles and workbook extras. */
+export function xlsx(sheets: { name: string; data: string; state?: string }[], opts: { strings?: string[]; styles?: string; workbookPr?: string } = {}) {
+  const files: Record<string, string> = {
+    '[Content_Types].xml': '<Types/>',
+    'xl/workbook.xml': `<workbook ${S}>${opts.workbookPr ?? ''}<sheets>${sheets.map((s, i) => `<sheet name="${s.name}" sheetId="${i + 1}" r:id="rId${i + 1}"${s.state ? ` state="${s.state}"` : ''}/>`).join('')}</sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`,
+  };
+  sheets.forEach((s, i) => {
+    files[`xl/worksheets/sheet${i + 1}.xml`] = `<worksheet ${S}><sheetData>${s.data}</sheetData></worksheet>`;
+  });
+  if (opts.strings) files['xl/sharedStrings.xml'] = `<sst ${S}>${opts.strings.map((t) => `<si>${t}</si>`).join('')}</sst>`;
+  if (opts.styles) files['xl/styles.xml'] = `<styleSheet ${S}>${opts.styles}</styleSheet>`;
+  return zip(files);
+}
+
+/** A workbook listing `count` sheets that all point at the same part. */
+export function xlsxSameSheet(count: number, data: string) {
+  const files: Record<string, string> = {
+    '[Content_Types].xml': '<Types/>',
+    'xl/workbook.xml': `<workbook ${S}><sheets>${Array.from({ length: count }, (_, i) => `<sheet name="S${i}" sheetId="${i + 1}" r:id="rId1"/>`).join('')}</sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/worksheets/sheet1.xml': `<worksheet ${S}><sheetData>${data}</sheetData></worksheet>`,
+  };
+  return zip(files);
+}

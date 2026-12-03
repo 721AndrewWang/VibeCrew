@@ -7,10 +7,12 @@ import { cx, fmtBytes } from '../../utils';
 import { Glyph } from '../ui';
 import { CodeEditor } from './CodeEditor';
 import { DocPreview } from './DocPreview';
+import { SheetPreview } from './SheetPreview';
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|avif|ico|bmp)$/i;
 /** Shown as page images by the server (server/docPreview), not as text. */
 const DOC_EXT = /\.(docx|pptx|pdf)$/i;
+const SHEET_EXT = /\.xlsx$/i;
 
 function fileIcon(name: string) {
   if (/\.(html?|vue|svelte|astro)$/i.test(name)) return <Globe size={14} className="fi html" />;
@@ -54,7 +56,7 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
       if (keepDirtyCheck && dirty && openPath && path !== openPath && !window.confirm(`"${openPath}" has unsaved changes. Switch anyway?`)) return;
       setOpenPath(path);
       setDirty(false);
-      if (IMAGE_EXT.test(path) || DOC_EXT.test(path)) {
+      if (IMAGE_EXT.test(path) || DOC_EXT.test(path) || SHEET_EXT.test(path)) {
         setFile({ path, binary: true, size: 0 });
         return;
       }
@@ -84,7 +86,7 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
     if (lastChanged?.length) {
       setFlash(new Set(lastChanged));
       const t = setTimeout(() => setFlash(new Set()), 2500);
-      if (openPath && lastChanged.includes(openPath) && DOC_EXT.test(openPath)) setDocVersion((v) => v + 1);
+      if (openPath && lastChanged.includes(openPath) && (DOC_EXT.test(openPath) || SHEET_EXT.test(openPath))) setDocVersion((v) => v + 1);
       else if (openPath && lastChanged.includes(openPath) && !dirty) void openFile(openPath, false);
       return () => clearTimeout(t);
     }
@@ -234,7 +236,8 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
               }}
             />
           )}
-          {openPath && file && file.path === openPath && !IMAGE_EXT.test(openPath) && !DOC_EXT.test(openPath) && (file.binary || file.tooLarge) && (
+          {openPath && file && file.path === openPath && SHEET_EXT.test(openPath) && <SheetPreview key={`${project.id}:${openPath}`} projectId={project.id} path={openPath} version={docVersion} />}
+          {openPath && file && file.path === openPath && !IMAGE_EXT.test(openPath) && !DOC_EXT.test(openPath) && !SHEET_EXT.test(openPath) && (file.binary || file.tooLarge) && (
             <div className="empty">
               <p>{file.tooLarge ? `File too large (${fmtBytes(file.size)}) to open here.` : 'This is a binary file and cannot be shown as text.'}</p>
             </div>
