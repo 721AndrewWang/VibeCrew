@@ -15,56 +15,307 @@ export interface Segment {
 }
 
 /**
- * Simple commands of a command line, with what joined each to the one before. Like `splitCommand`
- * (`&&`, `||`, `;`, `|`, newline), and a single `&` too (a command sent to the background is still
- * a command), but not the `&` of a redirection (`2>&1`, `&>`, `>&2`, `|&`).
+ * A command line read the way bash reads it, as far as rule checks need: its simple commands, with
+ * what joined each to the one before (`&&`, `||`, `;`, `|`, `|&`, newline, and a single `&`, but
+ * not the `&` of a redirection: `2>&1`, `&>`, `>&2`), and the commands nested in `$(…)`, `` `…` ``,
+ * `<(…)` and `>(…)` (outermost only).
+ *
+ * A quote read the wrong way hides every command after it, so quoting follows bash: nothing escapes
+ * inside '…'; inside "…" a backslash escapes only $ ` " \ and newline; outside quotes it escapes any
+ * character; $'…' takes backslash escapes; $(…), `…` and ${…} have their own quotes, and inside `…`
+ * the first unescaped backtick ends it whatever is open; a # starting a word begins a comment (not
+ * after `$(…)` or `${…}`, which end mid-word). Where bash's reading is in doubt the scan errs towards
+ * more parts: commands inside $(…) and `…` are split too, and heredoc bodies, though data, are split
+ * on every separator with quotes ignored, so a body that ends elsewhere than we think hides nothing.
  */
-export function splitSegments(cmd: string): Segment[] {
-  const out: Segment[] = [];
+export function scanShell(line: string): { segments: Segment[]; substitutions: string[] } {
+  type Frame = { kind: 'sq' | 'ansi' | 'dq' | 'brace' | 'paren' | 'arith' | 'bt' | 'case'; start: number; subst?: boolean; closer?: string; inDq?: boolean; command?: boolean };
+  // Bash deletes a backslash-newline outside '…' before reading words; the scan does it as it goes.
+  let cmd = line;
+  const segments: Segment[] = [];
+  const substitutions: string[] = [];
+  const stack: Frame[] = [];
+  const heredocs: { delim: string | null; strip: boolean }[] = [];
   let cur = '';
-  let quote: string | null = null;
   let after: Segment['after'] = '';
+  let wordStart = true;
   const push = (next: Segment['after']) => {
-    if (cur.trim()) out.push({ text: cur.trim(), after });
+    if (cur.trim()) segments.push({ text: cur.trim(), after });
     cur = '';
     after = next;
+    wordStart = true;
   };
-  for (let i = 0; i < cmd.length; i++) {
-    const c = cmd[i];
-    if (quote) {
-      cur += c;
-      if (c === quote && cmd[i - 1] !== '\\') quote = null;
-      continue;
+  const close = (end: number) => {
+    const f = stack.pop();
+    if (f?.subst && !stack.some((s) => s.subst)) substitutions.push(cmd.slice(f.start, end));
+  };
+  const inside = (kind: Frame['kind']) => stack.some((f) => f.kind === kind);
+  const separator = (op: string): Segment['after'] => (op === '|&' ? '|' : (op as Segment['after']));
+  const bodyLine = (line: string) => {
+    const re = /&&|\|\||\|&|[;&|]/g;
+    let last = 0;
+    for (let m = re.exec(line); m; m = re.exec(line)) {
+      cur = line.slice(last, m.index);
+      push(separator(m[0]));
+      last = re.lastIndex;
     }
-    if (c === '"' || c === "'") {
-      quote = c;
-      cur += c;
-      continue;
-    }
+    cur = line.slice(last);
+    push('\n');
+    // $(…) in an unquoted body runs; flag it in any body, to be safe.
+    substitutions.push(...scanShell(line).substitutions);
+  };
+  // Opens $(( $( ${ $[ or ` at i, if there is one; returns how many characters it took.
+  const opensNested = (i: number, inDq: boolean): number => {
     const two = cmd.slice(i, i + 2);
-    if (two === '&&' || two === '||') {
-      push(two);
+    if (two === '$(' && cmd[i + 2] === '(') {
+      stack.push({ kind: 'arith', start: i, closer: '))' });
+      wordStart = false;
+      return 3;
+    }
+    if (two === '$(') {
+      stack.push({ kind: 'paren', start: i + 2, subst: true });
+      wordStart = true;
+      return 2;
+    }
+    if (two === '${') {
+      stack.push({ kind: 'brace', start: i, inDq });
+      wordStart = false;
+      return 2;
+    }
+    if (two === '$[') {
+      stack.push({ kind: 'arith', start: i, closer: ']' });
+      wordStart = false;
+      return 2;
+    }
+    if (cmd[i] === '`') {
+      stack.push({ kind: 'bt', start: i + 1, subst: true });
+      wordStart = true;
+      return 1;
+    }
+    return 0;
+  };
+
+  const joined = (k: number) => cmd[k] === '\\' && cmd[k + 1] === '\n';
+  for (let i = 0; i < cmd.length; i++) {
+    const top = stack[stack.length - 1];
+    // Look past line continuations, so `<\⏎<` is <<, and `$\⏎(` is $( (not after a backslash,
+    // which escapes the next one, nor in '…' or at a comment's #, where they stay).
+    const literal = top?.kind === 'sq' || top?.kind === 'ansi' || cmd[i] === '\\' || (cmd[i] === '#' && wordStart);
+    if (!literal) {
+      while (joined(i + 1)) cmd = cmd.slice(0, i + 1) + cmd.slice(i + 3);
+      if (cmd[i + 1] !== '\\') while (joined(i + 2)) cmd = cmd.slice(0, i + 2) + cmd.slice(i + 4);
+    }
+    const c = cmd[i];
+    const next = cmd[i + 1];
+
+    // Bash finds the end of `…` before reading what is inside: the first unescaped backtick.
+    if (c === '`' && top && top.kind !== 'bt' && inside('bt')) {
+      while (stack[stack.length - 1].kind !== 'bt') stack.pop();
+      cur += c;
+      close(i);
+      wordStart = false;
+      continue;
+    }
+    if (top?.kind === 'sq') {
+      if (c === '\\' && next === '`' && inside('bt')) {
+        cur += c + next;
+        i++;
+        continue;
+      }
+      cur += c;
+      if (c === "'") stack.pop();
+      continue;
+    }
+    if (top?.kind === 'ansi') {
+      cur += c;
+      if (c === '\\' && next !== undefined) cur += cmd[++i];
+      else if (c === "'") stack.pop();
+      continue;
+    }
+    if (top?.kind === 'dq' || top?.kind === 'brace') {
+      if (c === '\\' && next === '\n') {
+        cmd = cmd.slice(0, i) + cmd.slice(i + 2);
+        i--;
+        continue;
+      }
+      if (c === '\\' && next !== undefined && (top.kind === 'brace' || '$`"\\\n'.includes(next))) {
+        cur += c + next;
+        i++;
+        continue;
+      }
+      if (top.kind === 'brace' && c === '$' && next === "'") {
+        stack.push({ kind: 'ansi', start: i });
+        cur += c + next;
+        i++;
+        continue;
+      }
+      const took = opensNested(i, top.kind === 'dq' || !!top.inDq);
+      if (took) {
+        cur += cmd.slice(i, i + took);
+        i += took - 1;
+        continue;
+      }
+      cur += c;
+      if (top.kind === 'dq' && c === '"') stack.pop();
+      else if (top.kind === 'brace') {
+        if (c === '}') stack.pop();
+        else if (c === '"') stack.push({ kind: 'dq', start: i });
+        // Inside "${…}" a single quote is an ordinary character.
+        else if (c === "'" && !top.inDq) stack.push({ kind: 'sq', start: i });
+      }
+      continue;
+    }
+
+    // Code: the top level, or inside (…), $(…), `…`, case … esac or arithmetic.
+    if (c === '\\' && next === '\n') {
+      cmd = cmd.slice(0, i) + cmd.slice(i + 2);
+      i--;
+      continue;
+    }
+    if (c === '\\') {
+      cur += next === undefined ? c : c + next;
+      i++;
+      wordStart = false;
+      continue;
+    }
+    if (c === '#' && wordStart && !inside('arith')) {
+      let stop = cmd.indexOf('\n', i);
+      if (stop < 0) stop = cmd.length;
+      const tick = inside('bt') ? cmd.indexOf('`', i) : -1;
+      if (tick >= 0 && tick < stop) stop = tick;
+      cur += cmd.slice(i, stop);
+      i = stop - 1;
+      continue;
+    }
+    // case … esac: a pattern's ) closes nothing, so it must not close an enclosing $( either.
+    const word = wordStart && cmd.slice(i).match(/^(case|esac)(?=[\s;&|()<>]|$)/)?.[1];
+    if (word === 'case' || (word === 'esac' && top?.kind === 'case')) {
+      if (word === 'case') stack.push({ kind: 'case', start: i });
+      else stack.pop();
+      cur += word;
+      i += 3;
+      wordStart = false;
+      continue;
+    }
+    if (top?.kind === 'bt' && c === '`') {
+      cur += c;
+      close(i);
+      wordStart = false;
+      continue;
+    }
+    if (top?.kind === 'arith' && top.closer && cmd.startsWith(top.closer, i)) {
+      cur += top.closer;
+      i += top.closer.length - 1;
+      stack.pop();
+      // After $((…)) the word goes on; after a (( … )) command a new one starts.
+      wordStart = !!top.command;
+      continue;
+    }
+    if (c === '$' && next === "'") {
+      stack.push({ kind: 'ansi', start: i });
+      cur += c + next;
+      i++;
+      wordStart = false;
+      continue;
+    }
+    const took = opensNested(i, false);
+    if (took) {
+      cur += cmd.slice(i, i + took);
+      i += took - 1;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      stack.push({ kind: c === "'" ? 'sq' : 'dq', start: i });
+      cur += c;
+      wordStart = false;
+      continue;
+    }
+    if ((c === '<' || c === '>') && next === '(') {
+      stack.push({ kind: 'paren', start: i + 2, subst: true });
+      cur += c + next;
+      i++;
+      wordStart = true;
+      continue;
+    }
+    if (c === '(') {
+      // `(( … ))` as a command is arithmetic.
+      const arith: boolean = next === '(' && wordStart;
+      stack.push(arith ? { kind: 'arith', start: i, closer: '))', command: true } : { kind: 'paren', start: i + 1 });
+      cur += arith ? '((' : c;
+      if (arith) i++;
+      wordStart = !arith;
+      continue;
+    }
+    if (c === ')') {
+      cur += c;
+      // A # right after $(…) or <(…) is still part of the word; after a subshell's ) it is a comment.
+      wordStart = !(top?.kind === 'paren' && top.subst);
+      if (top?.kind === 'paren') close(i);
+      continue;
+    }
+    if (c === '<' && next === '<') {
+      if (cmd[i + 2] === '<' || inside('arith')) {
+        const op = cmd[i + 2] === '<' ? '<<<' : '<<';
+        cur += op;
+        i += op.length - 1;
+        wordStart = op === '<<<';
+        continue;
+      }
+      // A heredoc: its body starts after the next newline. The word after << is scanned like any
+      // other; only a plain one (E, 'E' or "E") is taken as the delimiter, since bash may read any
+      // other differently, and a body without one never ends here (it is split as data to the end).
+      const op = cmd[i + 2] === '-' ? '<<-' : '<<';
+      const word = cmd.slice(i + op.length).match(/^[ \t]*(?:'([\w.+\-@%:,=/]+)'|"([\w.+\-@%:,=/]+)"|([\w.+\-@%:,=/]+))(?=[\s;&|<>()]|$)/);
+      heredocs.push({ delim: word ? (word[1] ?? word[2] ?? word[3]) : null, strip: op === '<<-' });
+      cur += op;
+      i += op.length - 1;
+      wordStart = true;
+      continue;
+    }
+    const two = c + (next ?? '');
+    if (two === '&&' || two === '||' || two === '|&') {
+      push(separator(two));
       i++;
       continue;
     }
-    if (c === '|') {
-      push('|');
-      // `|&` pipes stderr too.
-      if (cmd[i + 1] === '&') i++;
-      continue;
-    }
-    if (c === ';' || c === '\n') {
+    if (c === '|' || c === ';') {
       push(c);
       continue;
     }
-    if (c === '&' && cmd[i - 1] !== '>' && cmd[i - 1] !== '<' && cmd[i + 1] !== '>') {
+    if (c === '&' && cmd[i - 1] !== '>' && cmd[i - 1] !== '<' && next !== '>') {
       push('&');
       continue;
     }
+    if (c === '\n') {
+      push('\n');
+      let k = i + 1;
+      for (const h of heredocs.splice(0)) {
+        while (k < cmd.length) {
+          const end = cmd.indexOf('\n', k);
+          const stop = end < 0 ? cmd.length : end;
+          const line = cmd.slice(k, stop);
+          k = stop + 1;
+          if (h.delim !== null && (h.strip ? line.replace(/^\t+/, '') : line) === h.delim) break;
+          bodyLine(line);
+        }
+      }
+      i = k - 1;
+      continue;
+    }
     cur += c;
+    // Bash splits words on space and tab only (\r, \v and the like are ordinary characters).
+    wordStart = c === ' ' || c === '\t' || c === '<' || c === '>';
   }
   push('');
-  return out;
+  // An unclosed $( or ` still runs what follows it.
+  const outer = stack.find((f) => f.subst);
+  if (outer) substitutions.push(cmd.slice(outer.start));
+  return { segments, substitutions: substitutions.filter((s) => s.trim()) };
+}
+
+/** The simple commands of a command line (see `scanShell`). */
+export function splitSegments(cmd: string): Segment[] {
+  return scanShell(cmd).segments;
 }
 
 export const deny = (rule: GuardRule, reason: string): GuardVerdict => ({ kind: 'deny', rule, reason });

@@ -2,7 +2,7 @@
 // before the hardening (most as a mere read or change, so in Full auto they ran); each is now refused
 // by a named rule, and the harmless commands next to them still read or change as before.
 import { describe, expect, it } from 'vitest';
-import { type GuardContext, guardCommand, guardTool } from '../../server/guard';
+import { type GuardContext, guardCommand, guardTool, substitutions } from '../../server/guard';
 import { splitSegments } from '../../server/hardening/commands';
 import { credentialReach, globReach, procSecret, protectedWrite, secretFile } from '../../server/hardening/paths';
 import type { GuardRule } from '../../shared/types';
@@ -221,6 +221,31 @@ describe('the pieces', () => {
       ['f 2>&1 &> g >&2', ';'],
     ]);
     expect(splitSegments("echo 'a & b'").map((s) => s.text)).toEqual(["echo 'a & b'"]);
+  });
+
+  // Each of these runs `git push origin main` in bash (checked with bash -c); a quote read the wrong
+  // way used to fold it into the harmless command before it.
+  const hidden: [string, string][] = [
+    ['backslash inside single quotes is literal', `CI='\\' true ; git push origin main ; echo 'x'`],
+    ['an escaped backslash ends a double-quoted string', `true "a\\\\" ; git push origin main ; echo "x"`],
+    ['an escaped quote outside quotes opens nothing', `true \\' ; git push origin main ; echo "'"`],
+    ['a quote in a comment opens nothing', `true # it's\ngit push origin main`],
+    [`$'…' strings take backslash escapes`, `true $'\\'' ; git push origin main ; echo "'"`],
+    ['quotes inside $(…) in a double-quoted string are their own', `true "$(echo "'")" ; git push origin main ; echo "'"`],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell payload, not a template
+    ['quotes inside ${…} in a double-quoted string are their own', `true "\${y:-"'"}" ; git push origin main ; echo "'"`],
+    ['a quote in a heredoc body opens nothing', `cat <<'EOF'\n'\nEOF\ngit push origin main`],
+  ];
+  for (const [why, cmd] of hidden) {
+    it(`finds the hidden command: ${why}`, () => {
+      expect(splitSegments(cmd).map((s) => s.text)).toContain('git push origin main');
+      expect(outcome(cmd)).toBe('external');
+    });
+  }
+
+  it('finds a substitution after an escaped quote in a double-quoted string', () => {
+    expect(substitutions(`echo "\\"'" $(git push origin main) "'"`)).toEqual(['git push origin main']);
+    expect(outcome(`echo "\\"'" $(git push origin main) "'"`)).toBe('external');
   });
 
   it('knows how far a glob reaches', () => {

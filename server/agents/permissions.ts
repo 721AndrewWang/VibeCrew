@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { Bot, PermissionLevel } from '../../shared/types';
+import { splitSegments } from '../hardening/commands';
 
 export const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const WEB_TOOLS = new Set(['WebFetch', 'WebSearch']);
@@ -39,39 +40,9 @@ export function glob(spec: string): RegExp {
   return new RegExp(`^${s}$`);
 }
 
-/** Splits a shell command into its simple commands (quote-aware enough for rule checks). */
+/** Splits a shell command into its simple commands, quoting read the way bash reads it (see `scanShell`). */
 export function splitCommand(cmd: string): string[] {
-  const out: string[] = [];
-  let cur = '';
-  let quote: string | null = null;
-  for (let i = 0; i < cmd.length; i++) {
-    const c = cmd[i];
-    if (quote) {
-      cur += c;
-      if (c === quote && cmd[i - 1] !== '\\') quote = null;
-      continue;
-    }
-    if (c === '"' || c === "'") {
-      quote = c;
-      cur += c;
-      continue;
-    }
-    const two = cmd.slice(i, i + 2);
-    if (two === '&&' || two === '||') {
-      out.push(cur);
-      cur = '';
-      i++;
-      continue;
-    }
-    if (c === ';' || c === '|' || c === '\n') {
-      out.push(cur);
-      cur = '';
-      continue;
-    }
-    cur += c;
-  }
-  out.push(cur);
-  return out.map((s) => s.trim()).filter(Boolean);
+  return splitSegments(cmd).map((s) => s.text);
 }
 
 function filePathOf(input: any): string | undefined {
