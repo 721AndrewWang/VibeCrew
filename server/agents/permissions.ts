@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Bot, PermissionLevel } from '../../shared/types';
-import { splitSegments } from '../hardening/commands';
+import { scanShell, splitSegments } from '../hardening/commands';
 
 export const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const WEB_TOOLS = new Set(['WebFetch', 'WebSearch']);
@@ -87,9 +87,118 @@ const HELPERS = new Set(['cd', 'pwd', 'true', 'false', 'echo', 'printf', 'head',
  * written to a file (2>&1 and /dev/null are fine).
  */
 export function harmless(seg: string): boolean {
-  const s = seg.trim().replace(/\s*(\d?>&\d|&?\d?>{1,2}\s*\/dev\/null)/g, '');
-  if (!s || /[`>]|\$\(/.test(s)) return false;
+  const s = withoutSafeRedirects(seg);
+  // `<(…)` runs a command as surely as `$(…)` does; the scan also finds one split by a line continuation.
+  if (!s || /[`>]|\$\(|<\(/.test(s) || scanShell(s).substitutions.length) return false;
   return HELPERS.has(s.split(/\s+/)[0]);
+}
+
+/** A part without the redirections that write nothing: 2>&1, >&2, >/dev/null. */
+function withoutSafeRedirects(seg: string): string {
+  return seg.trim().replace(/\s*(\d?>&\d|&?\d?>{1,2}\s*\/dev\/null)/g, '');
+}
+
+/** How deep commandParts reads substitutions inside substitutions (each level rescans the text inside). */
+const MAX_NESTING = 8;
+
+/**
+ * Every simple command a command line runs: its own parts, then the parts of the commands nested
+ * in $(…), `…`, <(…) and >(…), however deep. A rule that covers `npm test $(…)` says nothing about
+ * what runs inside the $(…). Past MAX_NESTING levels the rest is only cut at every separator and
+ * opening (more parts, so blocked actions and ask rules still see it), and marked `deep`, which no
+ * allow rule covers.
+ */
+function commandParts(cmd: string): { parts: string[]; deep: boolean } {
+  const parts: string[] = [];
+  let level = [cmd];
+  for (let depth = 0; level.length; depth++) {
+    if (depth > MAX_NESTING) {
+      for (const body of level) parts.push(...body.split(/\$\(|[<>]\(|[`;&|\n(]/).filter((p) => p.trim()));
+      return { parts, deep: true };
+    }
+    const next: string[] = [];
+    for (const text of level) {
+      const { segments, substitutions } = scanShell(text);
+      for (const seg of segments) if (seg.text.trim()) parts.push(seg.text);
+      next.push(...substitutions);
+    }
+    level = next;
+  }
+  return { parts, deep: false };
+}
+
+/**
+ * Words that start a part without being its command: `if x; then git push; fi` has the parts
+ * `if x`, `then git push` and `fi`. Closers (fi, done, esac, }) may carry a redirection or a `)`.
+ * Not `coproc` (the word after it may be a name) nor `((`, which starts arithmetic, not a command.
+ */
+const LEADING_SYNTAX = /^(?:(?:if|then|else|elif|do|while|until|!|\{|time(?:\s+-p)?)(?=\s|$)|(?:fi|done|esac|\})(?=[\s)<>&|;]|$)|\((?!\())\s*/;
+
+/** The text with quoted and escaped characters blanked out, same length: what is left is shell syntax. */
+function maskQuotes(s: string): string {
+  return s.replace(/\$'(?:[^'\\]|\\[\s\S])*'|'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]/g, (m) => '_'.repeat(m.length));
+}
+
+/** A part from its command on: without the reserved words and grouping before it, or the `)` closing a group after it. */
+function withoutSyntax(seg: string): string {
+  let s = seg.trim();
+  for (let m = LEADING_SYNTAX.exec(s); m?.[0]; m = LEADING_SYNTAX.exec(s)) s = s.slice(m[0].length);
+  // `(cd a && npm test)` gives `npm test)`. Only unmatched closers go: `echo $(x)` keeps its own.
+  for (;;) {
+    const m = maskQuotes(s);
+    if (!/\)\s*$/.test(m) || (m.match(/\)/g) || []).length <= (m.match(/\(/g) || []).length) break;
+    s = s.replace(/\)\s*$/, '');
+  }
+  return s.trim();
+}
+
+/**
+ * True when a part, syntax taken off, is one plain command: no bracket left outside quotes but
+ * those of $(…), <(…) and >(…). Anything else means the first word may not be what runs: a function
+ * defined under a helper's name (`cat () { rm …; }`), a case pattern, `if (npm test) then rm …`.
+ */
+function plainCommand(core: string): boolean {
+  const m = maskQuotes(core);
+  return !/(?:^|[^$<>])\(/.test(m) && (m.match(/\(/g) || []).length === (m.match(/\)/g) || []).length;
+}
+
+/** Redirections before the command name: `>/dev/null git push`, `2>&1 git push`. */
+const LEADING_REDIRECTS = /^(?:\d*(?:&>>?|<<<|<<-?|<>|>>|>\||>&|<&|>|<)\s*(?:'[^']*'|"[^"]*"|[^\s;&|<>()'"]+)\s*)+/;
+
+/** A piece's command, past syntax, coprocess and function headers, and redirections. */
+function askCore(piece: string): string {
+  let s = piece.trim();
+  for (let prev = ''; prev !== s; ) {
+    prev = s;
+    s = withoutSyntax(s)
+      .replace(/^coproc\s+(?:[A-Za-z_]\w*\s+(?=[{(]))?/, '')
+      .replace(/^function\s+[^\s(){}]+\s*/, '')
+      .replace(LEADING_REDIRECTS, '')
+      .trim();
+  }
+  return s;
+}
+
+/**
+ * What a blocked action or an ask rule is matched against, for one part: the part itself (unless
+ * `bare`), and the command of each piece of it between brackets outside quotes (a case pattern's
+ * `)`, a function's `() {`, `if (x) then y`), past syntax, redirections and leading assignments.
+ * More forms only ever ask more.
+ */
+function matchForms(seg: string, bare = false): string[] {
+  const m = maskQuotes(seg);
+  const pieces = [seg];
+  let last = 0;
+  for (let i = 0; i < m.length; i++) {
+    const bracket = m[i] === ')' || (m[i] === '(' && !'$<>'.includes(m[i - 1] ?? '')) || ((m[i] === '{' || m[i] === '}') && /\s/.test(m[i - 1] ?? ' ') && /\s/.test(m[i + 1] ?? ' '));
+    if (!bracket) continue;
+    pieces.push(seg.slice(last, i));
+    last = i + 1;
+  }
+  if (last) pieces.push(seg.slice(last));
+  const forms = bare ? [] : [seg];
+  for (const piece of pieces) for (const f of withoutAssignments(askCore(piece))) forms.push(askCore(f));
+  return [...new Set(forms.filter((f) => f.trim()))];
 }
 
 /**
@@ -129,7 +238,8 @@ const HARMLESS_ASSIGNMENTS = new Set(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'FORCE_COLO
 export function rulesAllow(rules: string[], toolName: string, input: any, cwd: string): boolean {
   if (!rules.length) return false;
   if (toolName === 'Bash') {
-    const segs = splitCommand(String(input?.command || '')).filter((seg) => seg.trim());
+    const { parts: segs, deep } = commandParts(String(input?.command || ''));
+    if (deep) return false;
     const allowed = (seg: string) => {
       const { names, values, rest } = leadingAssignments(seg);
       // Harmless names with plain values only (words and single-quoted text): `CI="$(…)"` runs a
@@ -138,8 +248,15 @@ export function rulesAllow(rules: string[], toolName: string, input: any, cwd: s
       const target = names.length && plain && rest ? rest : seg;
       return rules.some((r) => matchOne(r, toolName, input, cwd, target));
     };
-    // `cd dir; git log | head`: only git log needs a rule.
-    return segs.length > 0 && segs.every((seg) => harmless(seg) || allowed(seg));
+    // `cd dir; git log | head`: only git log needs a rule. `{ npm test; } 2>&1`: the `} 2>&1` runs nothing.
+    const covered = (seg: string) => {
+      const core = withoutSyntax(seg);
+      // A case item (`a) npm test`) is never covered: the pattern is not a command, but a part
+      // that only looks like one cannot be told apart from it here.
+      return !withoutSafeRedirects(core) || (plainCommand(core) && (harmless(core) || allowed(core)));
+    };
+    // Parts nested in $(…) and the like are among them: each needs a rule or must be harmless.
+    return segs.length > 0 && segs.every(covered);
   }
   return rules.some((r) => matchOne(r, toolName, input, cwd));
 }
@@ -148,8 +265,10 @@ export function rulesAllow(rules: string[], toolName: string, input: any, cwd: s
 export function matchingRule(rules: string[], toolName: string, input: any, cwd: string): string | null {
   if (!rules.length) return null;
   if (toolName === 'Bash') {
-    // `X=1 rm -rf build` is still rm: a blocked action or an ask rule sees past the assignments.
-    const segs = splitCommand(String(input?.command || '')).flatMap(withoutAssignments);
+    // `X=1 rm -rf build`, `then rm -rf build` and `echo $(rm -rf build)` are all rm: a blocked
+    // action or an ask rule sees past assignments and shell syntax, and into substitutions.
+    const cmd = String(input?.command || '');
+    const segs = commandParts(cmd).parts.flatMap((seg) => matchForms(seg));
     for (const seg of segs) for (const r of rules) if (matchOne(r, toolName, input, cwd, seg)) return r;
     return null;
   }
@@ -195,8 +314,9 @@ function readOnlySegmentRule(rules: string[], seg: string, cwd: string): string 
 export function askRuleFor(rules: string[], toolName: string, input: any, cwd: string): string | null {
   if (!rules.length) return null;
   if (toolName !== 'Bash') return matchingRule(rules, toolName, input, cwd);
-  for (const seg of splitCommand(String(input?.command || '')).flatMap(withoutAssignments)) {
-    if (!seg.trim()) continue;
+  const cmd = String(input?.command || '');
+  // The command of each part, past syntax and assignments, and those nested in substitutions.
+  for (const seg of commandParts(cmd).parts.flatMap((part) => matchForms(part, true))) {
     const hit = harmless(seg) ? readOnlySegmentRule(rules, seg, cwd) : (rules.find((r) => matchOne(r, 'Bash', input, cwd, seg)) ?? null);
     if (hit) return hit;
   }
