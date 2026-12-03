@@ -184,7 +184,13 @@ export type Attachment =
    * A page the user pointed at in the document preview: `key` names the render they saw. The
    * server fills `text` with that page's text when the message is sent (a client's is ignored).
    */
-  | { kind: 'docpage'; id: ID; path: string; page: number; pages: number; key: string; text?: string };
+  | { kind: 'docpage'; id: ID; path: string; page: number; pages: number; key: string; text?: string }
+  /**
+   * Cells the user selected in the spreadsheet preview: `range` is Excel's name for them ("B2:D5")
+   * on `sheet`, and `rows` the values as the grid showed them, top left first. `cut` when only part
+   * of the selection came with it.
+   */
+  | { kind: 'cells'; id: ID; path: string; sheet: string; range: string; rows: string[][]; cut?: boolean };
 
 export interface TextPart {
   type: 'text';

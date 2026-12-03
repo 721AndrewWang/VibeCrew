@@ -96,6 +96,31 @@ describe('a page attached to a message', () => {
   });
 });
 
+describe('cells attached to a message', () => {
+  const send = async (attachment: Record<string, unknown>) => {
+    const b = await crew.api('GET', '/bootstrap');
+    const sent = await crew.api('POST', `/chats/${b.chats[0].id}/messages`, { text: 'Why is rent so high?', attachments: [attachment] });
+    expect(sent.status, JSON.stringify(attachment).slice(0, 200)).toBe(200);
+    return sent.attachments ?? [];
+  };
+
+  it('are kept as the grid sent them, within the limits', async () => {
+    const good = { kind: 'cells', id: 'a_1', path: 'budget.xlsx', sheet: 'Budget', range: 'B2:C3', rows: [['3400', 'x'.repeat(5000)]], extra: 'dropped' };
+    const [a] = await send(good);
+    expect(a).toEqual({ kind: 'cells', id: 'a_1', path: 'budget.xlsx', sheet: 'Budget', range: 'B2:C3', rows: [['3400', 'x'.repeat(500)]], cut: true });
+  });
+
+  it('are dropped rather than stored half-formed or failing the message', async () => {
+    for (const odd of [
+      { kind: 'cells', id: 'a_2', path: 'b.xlsx', sheet: 'S', range: 'B2:C3; x', rows: [] },
+      { kind: 'cells', id: 'a_3', path: 'b.xlsx', sheet: 'S', range: 'B2', rows: { length: 1e9 } },
+      { kind: 'cells', id: 'a_4', path: 'b.xlsx', range: 'B2', rows: [] },
+    ]) {
+      expect(await send(odd)).toEqual([]);
+    }
+  });
+});
+
 describe('an odd page attachment', () => {
   it('is dropped rather than stored half-formed or failing the message', async () => {
     const b = await crew.api('GET', '/bootstrap');
