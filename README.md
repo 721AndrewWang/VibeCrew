@@ -51,6 +51,7 @@ The difference: in Crew, an agent's "computer" is your project folder. The right
 - On Linux you also need a C/C++ toolchain: the terminal component node-pty has no prebuilt binaries for Linux, so `npm install` compiles it on the spot (without the toolchain the whole install fails). Ubuntu: `sudo apt install build-essential python3`
 - Google Chrome or Chromium (used for agent screenshots and browser tests; Crew works without it, only those two features are unavailable)
 - The sandbox (recommended to keep on) needs `bubblewrap` and `socat` on Linux: `sudo apt install bubblewrap socat`. Crew uses them only from `/usr/bin`, `/bin` or `/usr/local/bin` (in that order), never from PATH, because they run outside the sandbox; set `CREW_BWRAP` / `CREW_SOCAT` to use copies elsewhere. Without them agents still work, but their commands are not isolated, and the Settings page warns you
+- Previewing Word, PowerPoint and PDF files in the Files tab needs, on Linux, LibreOffice, poppler and `bubblewrap`: `sudo apt install libreoffice-writer libreoffice-impress poppler-utils bubblewrap` (PDFs need only poppler and bubblewrap). `bwrap` is found the same way as for the sandbox above. LibreOffice must be the distribution's package (a snap, or the official build under `/opt`, is not reachable from the sandbox). Without them the preview says which one is missing; on macOS the preview is not available
 - The desktop app (AppImage) also needs FUSE 2: `libfuse2t64` on Ubuntu 24.04
 - Linux / macOS (Windows is untested)
 
