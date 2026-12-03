@@ -233,10 +233,16 @@ describe('readSheets', () => {
   });
 
   it('reads hostile sheets in linear time', async () => {
-    const t0 = Date.now();
-    await allSheets(put('h1.xlsx', xlsx([{ name: 'S', data: '<c '.repeat(200_000) }])));
-    await allSheets(put('h2.xlsx', xlsx([{ name: 'S', data: `<row r="1">${'<c r="A1"><v>1</v></c>'.repeat(200_000)}</row>` }])));
-    expect(Date.now() - t0).toBeLessThan(3000);
+    // Sized so a quadratic reader would take minutes and a linear one about a second: the limit
+    // stays far from both, so a busy CI machine can't flip the result.
+    for (const [name, data] of [
+      ['h1.xlsx', '<c '.repeat(600_000)],
+      ['h2.xlsx', `<row r="1">${'<c r="A1"><v>1</v></c>'.repeat(400_000)}</row>`],
+    ]) {
+      const t0 = Date.now();
+      await readSheets(put(name, xlsx([{ name: 'S', data }])));
+      expect(Date.now() - t0, name).toBeLessThan(20_000);
+    }
   });
 });
 
