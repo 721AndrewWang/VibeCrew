@@ -32,6 +32,7 @@ import { guard, wsAllowed } from './security';
 import { recoverSpeculations } from './speculative';
 import { flushAll, settings } from './store';
 import { closeAllTerminals, closeTerminal, detachTerminals, openTerminal, terminalInput, terminalResize } from './terminal';
+import { stopAllTestRuns } from './testRunner';
 import { startTriggers } from './triggers';
 import { closeWatchdog, startWatchdog } from './watchdog';
 import { fallbackNotice, stopAllWatches } from './watcher';
@@ -225,7 +226,7 @@ async function shutdown() {
   closeAllPreviews();
   void stopGateway();
   void stopBroker();
-  await Promise.race([Promise.all([stopAllDevServers(), stopAllJobs(), closeBrowser(), stopAllWatches()]), new Promise((r) => setTimeout(r, 4000))]);
+  await Promise.race([Promise.all([stopAllDevServers(), stopAllTestRuns(), stopAllJobs(), closeBrowser(), stopAllWatches()]), new Promise((r) => setTimeout(r, 4000))]);
   process.exit(0);
 }
 process.on('SIGINT', shutdown);

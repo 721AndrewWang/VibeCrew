@@ -34,6 +34,7 @@ import { sandboxOptions } from '../sandbox';
 import { skills } from '../skills';
 import { continueNote, leadContinues, stalledLead, stallNote } from '../stall';
 import { bots, chats, jobs, messages, projects, routines, settings, uid } from '../store';
+import { cleanTestFailure } from '../testAttachment';
 import { chatThread, closeThread, publishJobResult, publishTrigger, routineThread } from '../triggers';
 import { monthSpend, shareOfTurn, usageOf } from '../usage';
 import { ensureWatch } from '../watcher';
@@ -895,11 +896,12 @@ async function recordVerdict(msg: ChatMessage, project: Project | null) {
 
 // ---------------------------------------------------------------- public API
 
-/** The attachments a message keeps: document pages get their text, cells are capped, malformed ones are dropped. */
+/** The attachments a message keeps: document pages get their text, cells and test failures are capped, malformed ones are dropped. */
 function keptAttachments(list: Attachment[] | undefined): Attachment[] | undefined {
   const kept = (list || [])
     .map(withPageText)
     .map((a) => a && cleanCells(a))
+    .map((a) => a && cleanTestFailure(a))
     .filter((a): a is Attachment => a !== null);
   return kept.length ? kept : undefined;
 }

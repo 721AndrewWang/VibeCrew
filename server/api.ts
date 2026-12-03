@@ -83,6 +83,7 @@ import {
   SettingsPatch,
   SkillDraftRequest,
   SkillSave,
+  TestRunBody,
   Upload,
   WatchdogMessage,
   WorkerUnsubscribe,
@@ -91,6 +92,7 @@ import { recordingToSkillBody, skills } from './skills';
 import { bootSpeculations, discardSpeculation, getSpeculation, listSpeculations, mergeSpeculation, speculationDiff, spentToday } from './speculative';
 import { bots, chats, improvements, messages, projects, routerLogId, routines, type Settings, settings, WATCHDOG_LOG, workers } from './store';
 import { hasPty, listTerminals } from './terminal';
+import { testRun } from './testRunner';
 import { turnTrace, turnTraceRaw } from './trace';
 import { listTriggers, publishConsole, threadsOf, triggerDetail } from './triggers';
 import { normalizeSuperAgent } from './triggers/fastPath';
@@ -727,6 +729,15 @@ export function apiRouter() {
     res.json(ds.state);
   });
   r.get('/projects/:id/dev/logs', (req, res) => res.json({ logs: devServer(req.params.id).logs(60_000), state: devServer(req.params.id).state }));
+  // The Tests tab (server/testRunner).
+  r.get('/projects/:id/tests', (req, res) => res.json({ run: testRun(req.params.id).current() }));
+  r.get('/projects/:id/tests/log', (req, res) => res.json({ logs: testRun(req.params.id).logs() }));
+  r.post('/projects/:id/tests/run', (req, res) => res.json({ run: testRun(req.params.id).start(body(TestRunBody, req.body).files) }));
+  r.post('/projects/:id/tests/stop', async (req, res) => {
+    const run = testRun(req.params.id);
+    await run.stop();
+    res.json({ run: run.state });
+  });
   r.get('/projects/:id/terminals', (req, res) => res.json(listTerminals(req.params.id)));
   r.get('/projects/:id/git', async (req, res) => res.json(await gitStatus(getProject(req.params.id))));
   r.get('/projects/:id/git/diff', async (req, res) => {

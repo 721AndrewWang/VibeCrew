@@ -1,4 +1,4 @@
-import { ChevronLeft, FileCode2, FolderPlus, GitBranch, GitCompareArrows, Globe, Maximize2, Minimize2, Play, RotateCw, Square, SquareTerminal, X } from 'lucide-react';
+import { ChevronLeft, FileCode2, FlaskConical, FolderPlus, GitBranch, GitCompareArrows, Globe, Maximize2, Minimize2, Play, RotateCw, Square, SquareTerminal, X } from 'lucide-react';
 import type { Chat } from '../../../../shared/types';
 import { api } from '../../api';
 import { type ComputerTab, chatProjectId, openModal, setComputer, toast, useStore } from '../../store';
@@ -8,11 +8,13 @@ import { BrowserTab } from './BrowserTab';
 import { ChangesTab } from './ChangesTab';
 import { FilesTab } from './FilesTab';
 import { TerminalTab } from './TerminalTab';
+import { TestsTab } from './TestsTab';
 
 const TABS: { id: ComputerTab; label: string; icon: typeof Globe }[] = [
   { id: 'browser', label: 'Browser', icon: Globe },
   { id: 'files', label: 'Files', icon: FileCode2 },
   { id: 'terminal', label: 'Terminal', icon: SquareTerminal },
+  { id: 'tests', label: 'Tests', icon: FlaskConical },
   { id: 'changes', label: 'Changes', icon: GitCompareArrows },
 ];
 
@@ -59,6 +61,8 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
   const projectId = useStore((s) => chatProjectId(chat, s.projects));
   const project = useStore((s) => (projectId ? s.projects[projectId] : null));
   const errors = useStore((s) => (projectId ? (s.preview[projectId]?.console || []).filter((c) => c.level === 'error').length : 0));
+  const testRun = useStore((s) => (projectId ? s.tests[projectId] : undefined));
+  const failedTests = testRun && testRun.status !== 'running' ? testRun.counts.failed : 0;
 
   return (
     <section className={cx('computer', !visible && 'hidden')}>
@@ -68,10 +72,19 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
         </button>
         <div className="comp-tabs" role="tablist">
           {TABS.map((t) => (
-            <button key={t.id} role="tab" className={cx('comp-tab', tab === t.id && 'on')} onClick={() => setComputer({ tab: t.id })}>
+            <button
+              key={t.id}
+              role="tab"
+              title={t.label}
+              aria-label={t.id === 'tests' && failedTests > 0 ? `${t.label}, ${failedTests} failed` : t.label}
+              className={cx('comp-tab', tab === t.id && 'on')}
+              onClick={() => setComputer({ tab: t.id })}
+            >
               <t.icon size={15} />
-              <span>{t.label}</span>
+              <span className="comp-tab-label">{t.label}</span>
               {t.id === 'browser' && errors > 0 && <span className="tab-badge">{errors}</span>}
+              {t.id === 'tests' && failedTests > 0 && <span className="tab-badge">{failedTests}</span>}
+              {t.id === 'tests' && testRun?.status === 'running' && <span className="spinner tiny" />}
             </button>
           ))}
         </div>
@@ -114,6 +127,9 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
           </div>
           <div className={cx('comp-panel', tab !== 'terminal' && 'hidden')}>
             <TerminalTab key={project.id} project={project} active={visible && tab === 'terminal'} />
+          </div>
+          <div className={cx('comp-panel', tab !== 'tests' && 'hidden')}>
+            <TestsTab key={project.id} chat={chat} project={project} active={visible && tab === 'tests'} />
           </div>
           <div className={cx('comp-panel', tab !== 'changes' && 'hidden')}>
             <ChangesTab key={project.id} chat={chat} project={project} active={visible && tab === 'changes'} />

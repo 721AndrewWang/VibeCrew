@@ -42,6 +42,8 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
   const [docVersion, setDocVersion] = useState(0);
   /** How a CSV file is shown; kept from one file to the next. */
   const [csvView, setCsvView] = useState<'table' | 'text'>('table');
+  /** A line to show in the open file, from an "open at line" request (a stack frame in the Tests tab). */
+  const [goto, setGoto] = useState<{ path: string; line: number; nonce: number } | undefined>();
   const loaded = useRef(false);
 
   const loadDir = useCallback(
@@ -111,6 +113,9 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
     void loadDir('');
     for (const d of dirs) void loadDir(d);
     setExpanded((e) => new Set([...e, ...dirs]));
+    setGoto(openReq.line ? { path: openReq.path, line: openReq.line, nonce: openReq.nonce } : undefined);
+    // The file is open already: just go to the line (loading it again would drop unsaved edits).
+    if (openReq.path === openPath && file?.path === openPath) return;
     void openFile(openReq.path);
   }, [openReq?.nonce]);
 
@@ -300,6 +305,8 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
                 setDirty(v !== file.content);
               }}
               onSave={save}
+              goto={goto?.path === openPath ? goto : undefined}
+              onGoto={() => setGoto(undefined)}
             />
           )}
         </div>

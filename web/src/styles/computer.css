@@ -8,6 +8,14 @@
   min-height: 0;
   background: var(--bg-elev);
   border-left: 1px solid var(--border);
+  container-type: inline-size;
+}
+
+/* A narrow pane: the tabs that aren't open show only their icon, so all of them fit. */
+@container (max-width: 640px) {
+  .comp-tab:not(.on) .comp-tab-label {
+    display: none;
+  }
 }
 
 .computer.hidden {
@@ -1057,11 +1065,11 @@ button.term-tab {
     width: 170px;
   }
 
-  .comp-tab span {
+  .comp-tab .comp-tab-label {
     display: none;
   }
 
-  .comp-tab.on span {
+  .comp-tab.on .comp-tab-label {
     display: inline;
   }
 }
@@ -1384,4 +1392,193 @@ button.term-tab {
 .editor-head .seg {
   display: inline-flex;
   gap: 2px;
+}
+
+/* ---------------------------------------------------------------- Tests tab */
+
+.tests {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.tests-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tests-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.tests-status.failed,
+.tests-status.error {
+  color: var(--red);
+}
+
+.tests-status.passed {
+  color: var(--green);
+}
+
+.tests .ws-alert {
+  margin: 10px 12px 0;
+}
+
+.tests-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 30px;
+}
+
+.tests-log {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg-sunken);
+}
+
+.t-file {
+  border-bottom: 1px solid var(--border);
+}
+
+.t-file-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 6px;
+}
+
+.t-file-head:hover {
+  background: var(--bg-hover);
+}
+
+.t-file-toggle,
+.t-test-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px 6px 10px;
+  border: none;
+  background: transparent;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.t-count,
+.t-time {
+  flex: none;
+  font-size: 11.5px;
+}
+
+.t-tests {
+  padding: 0 0 6px 18px;
+}
+
+.t-test-head {
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.t-test-head:hover {
+  background: var(--bg-hover);
+}
+
+.chev-space {
+  flex: none;
+  width: 12px;
+}
+
+.t-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.t-test.skipped .t-name {
+  color: var(--text-3);
+}
+
+.t-icon {
+  flex: none;
+}
+
+.t-icon.passed {
+  color: var(--green);
+}
+
+.t-icon.failed {
+  color: var(--red);
+}
+
+.t-icon.skipped {
+  color: var(--text-3);
+}
+
+.t-failure {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 8px 8px 27px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--red);
+  border-radius: 6px;
+  background: var(--red-soft);
+}
+
+.t-message,
+.t-stack {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.t-stack {
+  color: var(--text-2);
+}
+
+.t-frames {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.t-frame {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--accent-text);
+}
+
+.t-frame:hover {
+  background: var(--bg-hover);
 }

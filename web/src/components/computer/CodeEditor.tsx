@@ -3,7 +3,7 @@ import { html } from '@codemirror/lang-html';
 import { javascript } from '@codemirror/lang-javascript';
 import { json } from '@codemirror/lang-json';
 import { markdown } from '@codemirror/lang-markdown';
-import { Compartment, EditorState, type Extension } from '@codemirror/state';
+import { Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
@@ -57,13 +57,31 @@ const lightTheme = EditorView.theme({
   '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'rgba(10,132,255,0.06)' },
 });
 
-/** A CodeMirror editor. `value` replaces the document only when it changes from outside. */
-export function CodeEditor({ path, value, onChange, onSave }: { path: string; value: string; onChange: (v: string) => void; onSave: () => void }) {
+/**
+ * A CodeMirror editor. `value` replaces the document only when it changes from outside. `goto`
+ * selects a line and scrolls it into view, once per nonce, as soon as the document has that line.
+ */
+export function CodeEditor({
+  path,
+  value,
+  onChange,
+  onSave,
+  goto,
+  onGoto,
+}: {
+  path: string;
+  value: string;
+  onChange: (v: string) => void;
+  onSave: () => void;
+  goto?: { line: number; nonce: number };
+  /** Called once the line is shown, so the request isn't made again when the file is next opened. */
+  onGoto?: () => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const themeComp = useRef(new Compartment());
-  const cb = useRef({ onChange, onSave });
-  cb.current = { onChange, onSave };
+  const cb = useRef({ onChange, onSave, onGoto });
+  cb.current = { onChange, onSave, onGoto };
   const dark = useDarkMode();
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new editor per file; later edits to value and theme are applied separately
@@ -110,6 +128,18 @@ export function CodeEditor({ path, value, onChange, onSave }: { path: string; va
   useEffect(() => {
     view.current?.dispatch({ effects: themeComp.current.reconfigure(dark ? oneDark : lightTheme) });
   }, [dark]);
+
+  const went = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tried again when the file's text arrives
+  useEffect(() => {
+    const v = view.current;
+    if (!v || !goto || went.current === goto.nonce || goto.line > v.state.doc.lines) return;
+    went.current = goto.nonce;
+    const line = v.state.doc.line(goto.line);
+    v.dispatch({ selection: EditorSelection.range(line.from, line.to), effects: EditorView.scrollIntoView(line.from, { y: 'center' }) });
+    v.focus();
+    cb.current.onGoto?.();
+  }, [goto?.nonce, value, path]);
 
   return <div className="code-editor" ref={host} />;
 }

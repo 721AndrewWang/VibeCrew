@@ -1,4 +1,24 @@
-import { AlertTriangle, Check, ChevronRight, CircleSlash, Clock, FileCode2, FileText, Film, MousePointerClick, Network, Radio, Route, ShieldCheck, Table2, Timer, Undo2, X, Zap } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  ChevronRight,
+  CircleSlash,
+  Clock,
+  FileCode2,
+  FileText,
+  Film,
+  FlaskConical,
+  MousePointerClick,
+  Network,
+  Radio,
+  Route,
+  ShieldCheck,
+  Table2,
+  Timer,
+  Undo2,
+  X,
+  Zap,
+} from 'lucide-react';
 import { type CSSProperties, memo, type ReactNode, useState } from 'react';
 import type { ApprovalPart, Attachment, Bot, Chat, ChatMessage, MessagePart, ToolPart } from '../../../shared/types';
 import { api } from '../api';
@@ -69,6 +89,12 @@ export function AttachmentChips({ items, onRemove, projectId }: { items: Attachm
             label = `${a.path.split('/').pop()} · ${a.sheet}!${a.range}`;
             title = `${a.path}, ${a.sheet}!${a.range}${a.cut ? ' (first part only)' : ''}`;
             if (projectId) onClick = () => openFileInEditor(projectId, a.path);
+            break;
+          case 'test':
+            icon = <FlaskConical size={13} />;
+            label = `${a.file.split('/').pop()} · ${a.titles[a.titles.length - 1]}`;
+            title = `${a.file}${a.line ? `:${a.line}` : ''}\n${a.titles.join(' › ')}\n\n${a.message}`;
+            if (projectId) onClick = () => openFileInEditor(projectId, a.file, a.line);
             break;
           case 'recording':
             icon = <Film size={13} />;

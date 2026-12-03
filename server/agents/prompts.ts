@@ -5,7 +5,8 @@ import { DATA } from '../config';
 import { MODEL_OPTIONS } from '../data/catalog';
 import { type Budget, handle, RECALL_PROMPT_LINE, spill } from '../recall/spill';
 import { CONTINUE_MARK } from '../stall';
-import { attr, tagDefuser, UNTRUSTED_RULE, untrusted } from '../untrusted';
+import { singleTestCommand } from '../testReport';
+import { attr, defuseUntrusted, tagDefuser, UNTRUSTED_RULE, untrusted } from '../untrusted';
 
 export function memoryFile(botId: string) {
   return path.join(DATA.memory, `${botId}.md`);
@@ -244,6 +245,7 @@ export function buildSystemAppend(opts: { bot: Bot; chat: Chat; project: Project
 /** Text from a document can't open or close the block it sits in. */
 const defuseDocumentPage = tagDefuser('document_page');
 const defuseSheetCells = tagDefuser('sheet_cells');
+const defuseTestFailure = tagDefuser('test_failure');
 /** One cell's value on one line of the table: tabs and line breaks would move it to another cell. */
 const cellText = (v: string) => v.replace(/[\t\n\v\f\r\u0085\u2028\u2029]+/g, ' ');
 /** The column letters of a 1-based column number, and the reverse. */
@@ -321,6 +323,23 @@ function attachmentBlock(a: Attachment, budget = { left: PAGE_TEXT_BUDGET }): st
         lines.push(defuseSheetCells(untrusted('sheet-cells', table)));
       }
       lines.push('</sheet_cells>');
+      return lines.join('\n');
+    }
+    case 'test': {
+      const line = a.line ? ` line="${a.line}"` : '';
+      const lines = [
+        `<test_failure runner="${a.runner}" file="${pathAttr(String(a.file))}"${line} test="${attr(a.titles.join(' › '))}">`,
+        'The user picked this failing test in the Tests tab. The output is as the user saw it; the code may have changed since, so read the files before editing them.',
+        defuseTestFailure(defuseUntrusted(`To run just this test again: ${singleTestCommand(a.runner, String(a.file), a.line)}`)),
+      ];
+      if (a.cut) lines.push('(The output was shortened; run the test to see all of it.)');
+      const text = [a.message, a.stack].filter(Boolean).join('\n\n');
+      if (text.length > budget.left) lines.push('(The output was left out to keep the message short. Run the test to see it.)');
+      else {
+        budget.left -= text.length;
+        lines.push(defuseTestFailure(untrusted('test-output', text)));
+      }
+      lines.push('</test_failure>');
       return lines.join('\n');
     }
     case 'recording':
