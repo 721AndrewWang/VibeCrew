@@ -243,6 +243,16 @@ export function buildSystemAppend(opts: { bot: Bot; chat: Chat; project: Project
 
 /** Text from a document can't open or close the block it sits in. */
 const defuseDocumentPage = tagDefuser('document_page');
+const defuseSheetCells = tagDefuser('sheet_cells');
+/** One cell's value on one line of the table: tabs and line breaks would move it to another cell. */
+const cellText = (v: string) => v.replace(/[\t\n\v\f\r\u0085\u2028\u2029]+/g, ' ');
+/** The column letters of a 1-based column number, and the reverse. */
+const colLetters = (n: number) => {
+  let s = '';
+  for (let c = n; c > 0; c = Math.floor((c - 1) / 26)) s = String.fromCharCode(65 + ((c - 1) % 26)) + s;
+  return s;
+};
+const colNumber = (letters: string) => [...letters].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
 /** A file path as an attribute: like attr(), but whole, so the bot can open the file it names. */
 const pathAttr = (s: string) => s.replace(/["<>\r\n]/g, ' ').slice(0, 1000);
 /** Characters of document page text one message brings; pages past it are named, not quoted. */
@@ -288,6 +298,30 @@ function attachmentBlock(a: Attachment, budget = { left: PAGE_TEXT_BUDGET }): st
         body = untrusted('document-page', text);
       }
       return [head, note, defuseDocumentPage(body), '</document_page>'].join('\n');
+    }
+    case 'cells': {
+      const head = `<sheet_cells file="${pathAttr(String(a.path))}" sheet="${attr(String(a.sheet))}" range="${attr(String(a.range))}">`;
+      const lines = [
+        head,
+        'The user selected these cells in the spreadsheet preview. The values are as the user saw them, formatted the way Excel shows them, without formulas; the file may have changed since, so read the file before editing it.',
+      ];
+      if (a.cut && a.rows.length) lines.push('(Only part of the selection came with it; read the file for the rest.)');
+      const start = /^([A-Z]+)(\d+)/.exec(String(a.range));
+      const col0 = start ? colNumber(start[1]) : 1;
+      const row0 = start ? Number(start[2]) : 1;
+      const width = a.rows.reduce((m, r) => Math.max(m, r.length), 0);
+      const table = [
+        ['', ...Array.from({ length: width }, (_, c) => colLetters(col0 + c))].join('\t'),
+        ...a.rows.map((r, i) => [String(row0 + i), ...Array.from({ length: width }, (_, c) => cellText(r[c] ?? ''))].join('\t')),
+      ].join('\n');
+      if (!a.rows.length) lines.push(a.cut ? '(The values were too long to bring with the message. Open the file to read them.)' : '(No values came with this selection. Open the file to read it.)');
+      else if (table.length > budget.left) lines.push('(The values were left out to keep the message short. Open the file to read them.)');
+      else {
+        budget.left -= table.length;
+        lines.push(defuseSheetCells(untrusted('sheet-cells', table)));
+      }
+      lines.push('</sheet_cells>');
+      return lines.join('\n');
     }
     case 'recording':
       return [

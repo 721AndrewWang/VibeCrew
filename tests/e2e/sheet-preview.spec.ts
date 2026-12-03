@@ -65,4 +65,77 @@ test.describe('Excel files', () => {
     await expect(page.locator('.git-section .diff-row.del')).toHaveText([/Rent \| 3400/]);
     await expect(page.locator('.git-section .diff-row.add')).toHaveText([/Rent \| 3550/]);
   });
+
+  test('attach selected cells to the message', async ({ page, crew }) => {
+    const b = await crew.api('GET', '/bootstrap');
+    const project = b.projects[0];
+    const chatId = b.chats[0].id;
+    fs.copyFileSync(path.join(FIXTURES, 'budget-libreoffice.xlsx'), path.join(project.path, 'budget.xlsx'));
+    await openChat(page, crew, chatId);
+    await page.locator('.comp-tab', { hasText: 'Files' }).click();
+    await page.locator('.tree-row', { hasText: 'budget.xlsx' }).click();
+    const grid = page.locator('.sheet-grid');
+    await expect(grid).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.sheet-selbar')).toHaveText('Select cells to attach them to your message.');
+
+    // Drag from B2 to C3.
+    const cell = (r: number, c: number) => grid.locator(`td[data-r="${r}"][data-c="${c}"]`);
+    await cell(1, 1).hover();
+    await page.mouse.down();
+    await cell(2, 2).hover();
+    await page.mouse.up();
+    await expect(grid.locator('td.sel')).toHaveCount(4);
+    await expect(page.locator('.sheet-range')).toHaveText('B2:C3');
+
+    // Ctrl+C copies it as a spreadsheet would paste it; Escape drops it.
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.keyboard.press('ControlOrMeta+c');
+    const shownText = async (r: number, c: number) => (await cell(r, c).textContent()) ?? '';
+    const want = [`${await shownText(1, 1)}\t${await shownText(1, 2)}`, `${await shownText(2, 1)}\t${await shownText(2, 2)}`].join('\n');
+    expect(want).toContain('3400\t2026-12-01');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(want);
+    await page.keyboard.press('Escape');
+    await expect(grid.locator('td.sel')).toHaveCount(0);
+
+    // Shift+click on a header takes whole columns from the anchor's.
+    await cell(1, 1).click();
+    await grid.locator('thead th[data-c="2"]').click({ modifiers: ['Shift'] });
+    await expect(page.locator('.sheet-range')).toHaveText(/^B1:C\d+$/);
+
+    await cell(1, 1).click();
+    await cell(2, 2).click({ modifiers: ['Shift'] });
+    // Shift+click grows it; a column header takes the whole column.
+    await cell(3, 2).click({ modifiers: ['Shift'] });
+    await expect(page.locator('.sheet-range')).toHaveText('B2:C4');
+    await grid.locator('thead th[data-c="0"]').click();
+    await expect(page.locator('.sheet-range')).toHaveText(/^A1:A\d+$/);
+    await page.getByRole('button', { name: 'Clear' }).click();
+    await expect(grid.locator('td.sel')).toHaveCount(0);
+
+    await cell(1, 0).click();
+    await cell(2, 1).click({ modifiers: ['Shift'] });
+    await page.getByRole('button', { name: 'Attach to message' }).click();
+    const draft = page.locator('.composer .att-chip.att-cells');
+    await expect(draft).toHaveText('budget.xlsx · Budget!A2:B3');
+    await page.locator('.composer textarea').fill('Why is rent so high?');
+    await page.keyboard.press('Enter');
+    await expect(draft, 'the draft is cleared once sent').toHaveCount(0);
+    await expect(page.locator('.msg.me .att-chip.att-cells')).toHaveText('budget.xlsx · Budget!A2:B3');
+
+    const list = await crew.api('GET', `/chats/${chatId}/messages?limit=200`);
+    const sent = list.messages.find((m: { text: string }) => m.text === 'Why is rent so high?');
+    expect(sent.attachments).toEqual([
+      expect.objectContaining({
+        kind: 'cells',
+        path: 'budget.xlsx',
+        sheet: 'Budget',
+        range: 'A2:B3',
+        rows: [
+          ['Rent', '3400'],
+          [expect.any(String), expect.any(String)],
+        ],
+      }),
+    ]);
+    expect(sent.attachments[0].cut).toBeUndefined();
+  });
 });

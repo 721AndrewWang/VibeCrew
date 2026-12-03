@@ -85,3 +85,9 @@ export const DEFAULT_GITHUB: GithubChannel = {
   events: { issues: true, comments: true, reviewComments: true, checks: true },
   candidates: true,
 };
+
+/**
+ * What one attachment of spreadsheet cells can bring: the grid sends at most `rows` × `cols` values,
+ * and the server cuts each value to `cellChars` and the whole to `chars` (server/cellAttachment).
+ */
+export const CELLS_LIMIT = { rows: 200, cols: 50, cellChars: 500, chars: 20_000 } as const;

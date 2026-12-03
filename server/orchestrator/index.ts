@@ -11,6 +11,7 @@ import type { ToolHandler } from '../agents/toolResult';
 import { autoChallengeReasons, findSkeptic, resetAutoChallenge } from '../autoChallenge';
 import { resetActSession } from '../browser';
 import { bus, internal, notify } from '../bus';
+import { cleanCells } from '../cellAttachment';
 import { botModel } from '../claudeAuth';
 import { FAKE_AGENT } from '../config';
 import { withPageText } from '../docPreview';
@@ -894,9 +895,12 @@ async function recordVerdict(msg: ChatMessage, project: Project | null) {
 
 // ---------------------------------------------------------------- public API
 
-/** The attachments a message keeps: document pages get their text, malformed ones are dropped. */
+/** The attachments a message keeps: document pages get their text, cells are capped, malformed ones are dropped. */
 function keptAttachments(list: Attachment[] | undefined): Attachment[] | undefined {
-  const kept = (list || []).map(withPageText).filter((a): a is Attachment => a !== null);
+  const kept = (list || [])
+    .map(withPageText)
+    .map((a) => a && cleanCells(a))
+    .filter((a): a is Attachment => a !== null);
   return kept.length ? kept : undefined;
 }
 
