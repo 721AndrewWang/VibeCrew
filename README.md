@@ -50,7 +50,7 @@ The difference: in Crew, an agent's "computer" is your project folder. The right
 - Node.js 22.12 or newer (Node 24 is used for development)
 - On Linux you also need a C/C++ toolchain: the terminal component node-pty has no prebuilt binaries for Linux, so `npm install` compiles it on the spot (without the toolchain the whole install fails). Ubuntu: `sudo apt install build-essential python3`
 - Google Chrome or Chromium (used for agent screenshots and browser tests; Crew works without it, only those two features are unavailable)
-- The sandbox (recommended to keep on) needs `bubblewrap` and `socat` on Linux: `sudo apt install bubblewrap socat`. Without them agents still work, but their commands are not isolated, and the Settings page warns you
+- The sandbox (recommended to keep on) needs `bubblewrap` and `socat` on Linux: `sudo apt install bubblewrap socat`. Crew uses them only from `/usr/bin`, `/bin` or `/usr/local/bin` (in that order), never from PATH, because they run outside the sandbox; set `CREW_BWRAP` / `CREW_SOCAT` to use copies elsewhere. Without them agents still work, but their commands are not isolated, and the Settings page warns you
 - The desktop app (AppImage) also needs FUSE 2: `libfuse2t64` on Ubuntu 24.04
 - Linux / macOS (Windows is untested)
 
@@ -169,6 +169,7 @@ After that the menu launches `/opt/Crew/crew`, and "Settings → Desktop app" sh
 | `CREW_PROJECTS` | Default parent directory for new projects, default `~/CrewProjects` |
 | `CREW_CLAUDE_PATH` | Path to the `claude` executable |
 | `CREW_CHROME_PATH` | Path to the Chrome/Chromium executable |
+| `CREW_BWRAP`, `CREW_SOCAT` | Absolute paths to `bwrap` and `socat` for the sandbox, when they are not in `/usr/bin`, `/bin` or `/usr/local/bin` (PATH is not searched) |
 | `CREW_FAKE_AGENT=1` | Demo mode: no model calls, agents are simulated by a script (for UI development) |
 
 On first run or when packaging, the desktop build downloads Electron (about 110 MB) and the AppImage tools from their official sources. To use a mirror instead, set the `ELECTRON_MIRROR` and `ELECTRON_BUILDER_BINARIES_MIRROR` environment variables.

@@ -16,6 +16,7 @@ import {
 import type { ContextUsage, Effort } from '../../shared/types';
 import { APP_VERSION, findClaudeExecutable } from '../config';
 import { logger } from '../log';
+import { sandboxEnv } from '../sandbox';
 import { fetchedNote } from '../untrusted';
 import { wrapUpNote } from './wrapUp';
 
@@ -116,6 +117,8 @@ export interface AgentSession {
 export class BotSession implements AgentSession {
   private input = new InputQueue<SDKUserMessage>();
   private q: Query;
+  /** Why the session could not start (its sandbox could not be set up): every run() fails with it. */
+  private startError?: Error;
 
   setPermissionMode(mode: NonNullable<Options['permissionMode']>) {
     if (!this.closed) void this.q.setPermissionMode(mode).catch(() => {});
@@ -165,6 +168,18 @@ export class BotSession implements AgentSession {
     private onSessionId: (id: string) => void,
   ) {
     const claude = findClaudeExecutable();
+    // PATH leads to the bwrap and socat Crew checked, which Claude Code then runs. A sandboxed
+    // session that can't be pointed at them never starts: Claude Code would search PATH instead.
+    let env: Record<string, string>;
+    try {
+      env = sandboxEnv(cfg.env, !!cfg.sandbox);
+    } catch (e) {
+      log.warn((e as Error).message);
+      this.startError = e as Error;
+      this.closed = true;
+      this.q = undefined as unknown as Query;
+      return;
+    }
     const options: Options = {
       cwd: cfg.cwd,
       model: cfg.model || undefined,
@@ -245,7 +260,7 @@ export class BotSession implements AgentSession {
       sandbox: cfg.sandbox,
       disallowedTools: ['AskUserQuestion'],
       pathToClaudeCodeExecutable: claude ?? undefined,
-      env: { ...cfg.env, CLAUDE_AGENT_SDK_CLIENT_APP: `crew/${APP_VERSION}` },
+      env: { ...env, CLAUDE_AGENT_SDK_CLIENT_APP: `crew/${APP_VERSION}` },
       stderr: (d) => {
         this.stderrTail = (this.stderrTail + d).slice(-4000);
       },
@@ -301,6 +316,7 @@ export class BotSession implements AgentSession {
   }
 
   run(content: UserContent, hooks: TurnHooks): Promise<SDKResultMessage> {
+    if (this.startError) return Promise.reject(this.startError);
     if (this.closed) return Promise.reject(new Error('The session is closed'));
     if (this.active) return Promise.reject(new Error('The session is busy'));
     this.lastUsed = Date.now();
