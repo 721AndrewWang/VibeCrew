@@ -14,7 +14,7 @@ export { requireWorkspace, type Workspace, workspaceOf } from './common';
 export { checkGit, createSpeculativeWorkspace, createWorkerWorkspace } from './create';
 export { detachWorkspace, disposeWorkspace, reconcileWorkspaces, retireWorkerWorkspace } from './remove';
 export { runSetup } from './setup';
-export { workspaceDiff, workspaceStatus } from './status';
+export { workspaceDiff, workspaceDocDiff, workspaceStatus } from './status';
 
 // ---------------------------------------------------------------- public operations
 // One git operation per chat at a time, and never while a bot turn runs or waits there.

@@ -18,6 +18,7 @@ import { BOT_TEMPLATES, MODEL_OPTIONS, PLUGINS } from './data/catalog';
 import { PROVIDER_PRESETS } from './data/providers';
 import { devServer, devServerStates } from './devserver';
 import { docPreview, docPreviewPage } from './docPreview';
+import { documentText, headDocDiff, isTextDoc } from './docText';
 import { approveDraft, createDraft, discardDraft, listDrafts } from './drafts';
 import { assertWorkspaceIdle, createBot, createGroup, deleteBot, deleteChat, updateBot, updateChat } from './entities';
 import { frictionReport } from './friction';
@@ -95,7 +96,19 @@ import { normalizeSuperAgent } from './triggers/fastPath';
 import { IMAGE_MIMES, saveUpload, uploadFile } from './uploads';
 import { usageOf } from './usage';
 import { acceptProposal, askWatchdog, dismissWatch, invalidateWatchdog, rejectProposal, syncWatchdog, tick, watchdogOverview } from './watchdog';
-import { abortSync, commitWorkspace, createWorkspace, mergeWorkspace, removeWorkspace, resolveConflicts, suggestCommitMessage, syncWorkspace, workspaceDiff, workspaceStatus } from './workspaces';
+import {
+  abortSync,
+  commitWorkspace,
+  createWorkspace,
+  mergeWorkspace,
+  removeWorkspace,
+  resolveConflicts,
+  suggestCommitMessage,
+  syncWorkspace,
+  workspaceDiff,
+  workspaceDocDiff,
+  workspaceStatus,
+} from './workspaces';
 
 const log = logger('api');
 
@@ -534,11 +547,13 @@ export function apiRouter() {
     res.json({ ok: true });
   });
   r.get('/chats/:id/turns', (req, res) => res.json(listTurns(req.params.id)));
-  r.get('/chats/:id/turns/:turnId/diff', (req, res) => {
+  r.get('/chats/:id/turns/:turnId/diff', async (req, res) => {
     const d = turnFileDiff(req.params.id, req.params.turnId, str(req.query.path));
     if (!d) throw new HttpError(404, 'No record for this file');
     let current: string | null | undefined;
     const project = turnProject(req.params.id, req.params.turnId);
+    // A Word or PowerPoint file is compared by its text, so its bytes are no use as text here.
+    if (project && isTextDoc(d.path)) return res.json({ ...d, currentText: await documentText(resolveInProject(project, d.path)) });
     if (project) {
       try {
         current = fs.readFileSync(resolveInProject(project, d.path), 'utf8');
@@ -574,7 +589,11 @@ export function apiRouter() {
     await removeWorkspace(req.params.id, req.query.deleteBranch === '1');
     res.json({ ok: true });
   });
-  r.get('/chats/:id/workspace/diff', async (req, res) => res.json({ diff: await workspaceDiff(req.params.id, str(req.query.path)) }));
+  r.get('/chats/:id/workspace/diff', async (req, res) => {
+    const rel = str(req.query.path);
+    if (isTextDoc(rel)) return res.json({ diff: '', doc: await workspaceDocDiff(req.params.id, rel) });
+    res.json({ diff: await workspaceDiff(req.params.id, rel) });
+  });
   r.post('/chats/:id/workspace/merge', async (req, res) => res.json(await mergeWorkspace(req.params.id, str(req.body?.message) || undefined)));
   r.post('/chats/:id/workspace/commit-message', async (req, res) => res.json({ message: await suggestCommitMessage(req.params.id) }));
   r.post('/chats/:id/workspace/sync', async (req, res) => res.json(await syncWorkspace(req.params.id)));
@@ -691,6 +710,8 @@ export function apiRouter() {
   r.get('/projects/:id/git/diff', async (req, res) => {
     const p = getProject(req.params.id);
     const file = str(req.query.path);
+    // git names files from the top of the repo, and a rename as "old -> new".
+    if (isTextDoc(file.split(' -> ').pop() ?? file)) return res.json({ diff: '', doc: await headDocDiff(p.path, file) });
     const out = await git(p, ['diff', 'HEAD', '--', file]).catch(() => '');
     if (out) return res.json({ diff: out });
     // Untracked file: show it as all-new.

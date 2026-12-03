@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { WorkspaceInfo, WorkspaceStatus } from '../../shared/types';
+import { type DocText, documentText, gitDocText } from '../docText';
 import { isMerging, statusLines, zList } from '../gitops';
 import { configOf, gitIn, HttpError } from '../projects';
 import { requireWorkspace } from './common';
@@ -78,4 +79,21 @@ export async function workspaceDiff(chatId: string, rel: string): Promise<string
   } catch {
     return '';
   }
+}
+
+/** A Word or PowerPoint file's text at the branch point and now, for comparing the two. */
+export async function workspaceDocDiff(chatId: string, rel: string): Promise<{ before: DocText; after: DocText }> {
+  const { info } = requireWorkspace(chatId);
+  const root = path.resolve(info.worktree);
+  const abs = path.resolve(root, rel);
+  if (!abs.startsWith(root + path.sep)) throw new HttpError(400, 'Path is outside the workspace');
+  const base = await mergeBase(info);
+  // A renamed document is compared with its old name at the branch point.
+  const tokens = zList(await gitIn(root, ['diff', '--name-status', '-z', '-M', base]).catch(() => ''));
+  let from = rel;
+  for (let i = 0; i < tokens.length; i += tokens[i][0] === 'R' || tokens[i][0] === 'C' ? 3 : 2) {
+    if (tokens[i][0] === 'R' && tokens[i + 2] === rel) from = tokens[i + 1];
+  }
+  const [before, after] = await Promise.all([gitDocText(root, base, from), documentText(abs)]);
+  return { before, after };
 }

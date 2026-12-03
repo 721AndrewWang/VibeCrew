@@ -530,6 +530,12 @@ export interface TurnFile {
   binary?: boolean;
   tooLarge?: boolean;
   source: 'tool' | 'watch';
+  /**
+   * For Word and PowerPoint files: their text before and after the turn (null = did not exist,
+   * undefined = not known), so the change can be shown even though the file itself is binary.
+   */
+  textBefore?: string | null;
+  textAfter?: string | null;
 }
 
 export interface TurnRecord {

@@ -358,11 +358,17 @@ export async function gitStatus(project: Project) {
     return { repo: false as const };
   }
   const branch = (await git(project, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim();
-  const porcelain = await git(project, ['-c', 'core.quotePath=false', 'status', '--porcelain=v1', '-uall']);
-  const files = porcelain
-    .split('\n')
-    .filter(Boolean)
-    .map((l) => ({ code: l.slice(0, 2), path: l.slice(3).replace(/^"|"$/g, '') }));
+  // -z: names come unquoted, whatever they contain; a rename is "XY new" followed by the old name.
+  const entries = (await git(project, ['status', '--porcelain=v1', '-z', '-uall'])).split('\0');
+  const files: { code: string; path: string }[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const l = entries[i];
+    if (!l) continue;
+    const code = l.slice(0, 2);
+    // The R or C is in the first column for a staged rename, the second for one only in the worktree.
+    if (/[RC]/.test(code)) files.push({ code, path: `${entries[++i]} -> ${l.slice(3)}` });
+    else files.push({ code, path: l.slice(3) });
+  }
   const log = await git(project, ['log', '-8', '--pretty=format:%h%x09%s%x09%cr']).catch(() => '');
   const commits = log
     .split('\n')

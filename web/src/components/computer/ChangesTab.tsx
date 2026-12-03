@@ -1,7 +1,7 @@
 import { ChevronRight, FileCode2, GitBranch, GitCommitHorizontal, GitMerge, RefreshCw, Scale, Sparkles, Trash2, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Chat, Project, TurnSummary, WorkspaceStatus } from '../../../../shared/types';
-import { api, type GitStatus, type TurnDiff } from '../../api';
+import { api, type FileDiff, type GitStatus, type TurnDiff } from '../../api';
 import { loadTurns, openFileInEditor, sendMessage, toast, useStore } from '../../store';
 import { cx, fmtWhen } from '../../utils';
 import { closeWorkspace } from '../../workspace';
@@ -9,6 +9,40 @@ import { Avatar, confirmDialog, Glyph } from '../ui';
 import { DiffView, UnifiedDiff } from './DiffView';
 
 const STATUS_LABEL = { added: 'Added', modified: 'Modified', deleted: 'Deleted', unknown: 'Changed by command', renamed: 'Renamed' } as const;
+
+/**
+ * A Word or PowerPoint file compared by its body text (null: not there; undefined: couldn't be
+ * read). Formatting, images, layout, headers and notes aren't part of it, so the note says so.
+ */
+function DocTextDiff({ before, after, changedSince }: { before?: string | null; after?: string | null; changedSince?: boolean }) {
+  if (before == null && after == null)
+    return (
+      <div className="muted pad">
+        {before === null && after === null ? "Crew couldn't find this document, before or after the change." : "Crew couldn't read this document, so its text can't be compared."}
+      </div>
+    );
+  if (before === undefined) return <div className="muted pad">Crew couldn't read the earlier version of this document, so there is nothing to compare it with.</div>;
+  if (after === undefined)
+    return <div className="muted pad">Crew couldn't read this version of the document (it may be damaged, password-protected or very large), so its text can't be compared.</div>;
+  return (
+    <>
+      <div className="diff-note">
+        <Glyph emoji="📄" size={12} /> Comparing the document's body text. Changes to formatting, images, layout, headers and speaker notes don't show here.
+      </div>
+      {changedSince && (
+        <div className="diff-note">
+          <Glyph emoji="⚠️" size={12} /> This document was changed again after this turn. Below are only the changes from this turn.
+        </div>
+      )}
+      {before === after ? <div className="muted pad">The body text didn't change; only formatting, images, layout, headers or notes did.</div> : <DiffView before={before ?? ''} after={after ?? ''} />}
+    </>
+  );
+}
+
+/** A unified diff, or the text comparison of a Word or PowerPoint file. */
+function FileDiffView({ d }: { d: FileDiff }) {
+  return d.doc ? <DocTextDiff before={d.doc.before} after={d.doc.after} /> : <UnifiedDiff text={d.diff} />;
+}
 
 function TurnFileDiff({ chatId, turnId, path }: { chatId: string; turnId: string; path: string }) {
   const [d, setD] = useState<TurnDiff | null>(null);
@@ -26,6 +60,8 @@ function TurnFileDiff({ chatId, turnId, path }: { chatId: string; turnId: string
         <span className="spinner" />
       </div>
     );
+  if (d.textBefore !== undefined || d.textAfter !== undefined)
+    return <DocTextDiff before={d.textBefore} after={d.textAfter} changedSince={d.currentText !== undefined && d.textAfter !== undefined && d.currentText !== d.textAfter} />;
   if (d.binary || d.tooLarge) return <div className="muted pad">{d.binary ? 'Binary file, no diff available' : 'File too large, no snapshot saved'}</div>;
   if (d.before === undefined)
     return <div className="muted pad">This file was changed by a command (like npm install or a script). There is no snapshot from before, so no diff or automatic revert is available.</div>;
@@ -137,7 +173,7 @@ function GitSection({ project, active }: { project: Project; active: boolean }) 
   const [st, setSt] = useState<GitStatus | null>(null);
   const [msg, setMsg] = useState('');
   const [open, setOpen] = useState<string | null>(null);
-  const [diff, setDiff] = useState('');
+  const [diff, setDiff] = useState<FileDiff>({ diff: '' });
   const [busy, setBusy] = useState(false);
 
   const refresh = () =>
@@ -158,8 +194,8 @@ function GitSection({ project, active }: { project: Project; active: boolean }) 
     if (!open) return;
     api
       .gitDiff(project.id, open)
-      .then((r) => setDiff(r.diff))
-      .catch(() => setDiff(''));
+      .then(setDiff)
+      .catch(() => setDiff({ diff: '' }));
   }, [open, filesVersion, project.id]);
 
   const commit = async () => {
@@ -198,7 +234,7 @@ function GitSection({ project, active }: { project: Project; active: boolean }) 
                 <span className={cx('fstat', f.code.includes('?') || f.code.includes('A') ? 'added' : f.code.includes('D') ? 'deleted' : 'modified')}>{f.code.trim() || 'M'}</span>
                 <span className="fpath">{f.path}</span>
               </button>
-              {open === f.path && <UnifiedDiff text={diff} />}
+              {open === f.path && <FileDiffView d={diff} />}
             </div>
           ))}
         </div>
@@ -243,7 +279,7 @@ function WorkspaceSection({ chat, project, active }: { chat: Chat; project: Proj
   const [st, setSt] = useState<WorkspaceStatus | null>(null);
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<string | null>(null);
-  const [diff, setDiff] = useState('');
+  const [diff, setDiff] = useState<FileDiff>({ diff: '' });
   const [msg, setMsg] = useState('');
   const [conflicts, setConflicts] = useState<string[] | null>(null);
   const [busy, setBusy] = useState<'' | 'merge' | 'sync' | 'resolve' | 'abort' | 'suggest'>('');
@@ -285,8 +321,8 @@ function WorkspaceSection({ chat, project, active }: { chat: Chat; project: Proj
     if (!open) return;
     api
       .workspaceDiff(chat.id, open)
-      .then((r) => setDiff(r.diff))
-      .catch(() => setDiff(''));
+      .then(setDiff)
+      .catch(() => setDiff({ diff: '' }));
   }, [open, filesVersion, st, chat.id]);
 
   const act = async (kind: 'merge' | 'sync' | 'resolve' | 'abort') => {
@@ -393,7 +429,7 @@ function WorkspaceSection({ chat, project, active }: { chat: Chat; project: Proj
                       </span>
                     )}
                   </button>
-                  {open === f.path && <UnifiedDiff text={diff} />}
+                  {open === f.path && <FileDiffView d={diff} />}
                 </div>
               ))}
             </div>
