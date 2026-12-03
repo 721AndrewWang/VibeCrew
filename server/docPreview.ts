@@ -130,12 +130,70 @@ function sandboxArgs(work: string): string[] {
   return args;
 }
 
+// The sandbox sees the system's own folders read-only; /usr/local/bin holds tools installed by hand.
+const SANDBOX_PATH = '/usr/bin:/bin:/usr/local/bin';
+
+const INSTALL = {
+  bwrap: 'Install it (on Debian or Ubuntu: sudo apt install bubblewrap) and open the document again.',
+  soffice: 'Install LibreOffice (on Debian or Ubuntu: sudo apt install libreoffice-writer libreoffice-impress) and open the document again.',
+  poppler: 'Install poppler (on Debian or Ubuntu: sudo apt install poppler-utils) and open the document again.',
+};
+const TOOL_INSTALL: Record<string, string> = { soffice: INSTALL.soffice, pdfinfo: INSTALL.poppler, pdftoppm: INSTALL.poppler, pdftotext: INSTALL.poppler };
+
+// bwrap runs outside the sandbox, so it is looked up only in the system's own folders (root's to
+// write), never on PATH: a folder there an agent can write to (~/.local/bin) could hold a fake one.
+// The distribution's own first: some machines give the user /usr/local.
+// CREW_BWRAP names it elsewhere; only whoever starts Crew sets that.
+export const BWRAP_DIRS = ['/usr/bin', '/bin', '/usr/local/bin'];
+
+function executable(p: string): boolean {
+  try {
+    fs.accessSync(p, fs.constants.X_OK);
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The bubblewrap to run, or the error to show when there is none. */
+function findBwrap(): string | HttpError {
+  const named = process.env.CREW_BWRAP?.trim();
+  if (named) {
+    if (executable(named)) return named;
+    return new HttpError(501, `CREW_BWRAP (${named}) is not an executable file, so documents can't be previewed. Point it at bwrap, or unset it to use the system's.`);
+  }
+  const found = BWRAP_DIRS.map((d) => path.join(d, 'bwrap')).find(executable);
+  return found || new HttpError(501, `bubblewrap (bwrap) is not installed, so documents can't be previewed safely. ${INSTALL.bwrap}`);
+}
+
+/**
+ * The machine's failure, not the document's: a tool bwrap could not run or the sandbox not starting
+ * (bwrap's own messages start with "bwrap: "), or a tool missing a library it links to. Anything else
+ * came from the tool and is about the document.
+ */
+function sandboxFailure(stderr: string): HttpError | null {
+  const lib = stderr.match(/^([^\s:]+): error while loading shared libraries: ([^\s:]+)/m);
+  if (lib) return new HttpError(501, `${lib[1]} could not start: the library ${lib[2]} is missing, so documents can't be previewed. Reinstalling LibreOffice or poppler usually brings it back.`);
+  const line = stderr.split('\n').find((l) => l.startsWith('bwrap: '));
+  if (!line) return null;
+  const exec = line.match(/^bwrap: execvp (\S+): (.+)$/);
+  if (exec) {
+    const [, tool, reason] = exec;
+    if (/No such file or directory/.test(reason)) return new HttpError(501, `${tool} is not installed, so documents can't be previewed. ${TOOL_INSTALL[tool] || ''}`.trim());
+    // It is there: an install hint would send the user the wrong way.
+    return new HttpError(501, `${tool} could not be run (${reason.trim().slice(0, 200)}), so documents can't be previewed. Check that it is an executable file.`);
+  }
+  return new HttpError(501, `The sandbox that renders documents could not start (${line.slice(7).trim().slice(0, 200)}), so documents can't be previewed on this machine.`);
+}
+
 /** Runs a command in the sandbox; on timeout the whole sandbox (every process in it) is killed. */
 function sandboxed(work: string, argv: string[], ms: number): Promise<string> {
   return new Promise((resolve, reject) => {
     if (ms <= 0) return reject(new HttpError(504, 'Rendering the document took too long'));
-    const env = { PATH: '/usr/bin:/bin', HOME: '/work', TMPDIR: '/tmp', LANG: process.env.LANG || 'C.UTF-8' };
-    const child = spawn('bwrap', [...sandboxArgs(work), ...argv], { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const bwrap = findBwrap();
+    if (bwrap instanceof HttpError) return reject(bwrap);
+    const env = { PATH: SANDBOX_PATH, HOME: '/work', TMPDIR: '/tmp', LANG: process.env.LANG || 'C.UTF-8' };
+    const child = spawn(bwrap, [...sandboxArgs(work), ...argv], { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     // Raw bytes, decoded once at the end: a chunk can end in the middle of a UTF-8 character.
     const out: Buffer[] = [];
     let outBytes = 0;
@@ -160,13 +218,14 @@ function sandboxed(work: string, argv: string[], ms: number): Promise<string> {
     }, ms);
     child.on('error', (e: NodeJS.ErrnoException) => {
       clearTimeout(timer);
-      reject(e.code === 'ENOENT' ? new HttpError(501, "bubblewrap (bwrap) is not installed, so documents can't be previewed safely") : e);
+      reject(e.code === 'ENOENT' ? new HttpError(501, `bubblewrap (bwrap) is not installed, so documents can't be previewed safely. ${INSTALL.bwrap}`) : e);
     });
     child.on('close', (code) => {
       clearTimeout(timer);
       if (timedOut) return reject(new HttpError(504, 'Rendering the document took too long'));
       if (code === 0) return resolve(Buffer.concat(out).subarray(0, MAX_OUTPUT).toString('utf8'));
-      if (/execvp|No such file/.test(err)) return reject(new HttpError(501, `${argv[0]} is not installed, so documents can't be previewed`));
+      const failure = sandboxFailure(err);
+      if (failure) return reject(failure);
       reject(new HttpError(422, `The document could not be rendered: ${err.trim().slice(0, 300)}`));
     });
   });

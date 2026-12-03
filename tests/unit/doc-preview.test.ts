@@ -4,25 +4,21 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DATA } from '../../server/config';
-import { docPageText, docPreview, docPreviewPage, docPreviewStats, isPreviewable } from '../../server/docPreview';
+import { BWRAP_DIRS, docPageText, docPreview, docPreviewPage, docPreviewStats, isPreviewable } from '../../server/docPreview';
 import { credentialPath } from '../../server/guard';
 import { guardContext } from '../../server/safety';
 import type { Project } from '../../shared/types';
 
 const FIXTURES = path.join(__dirname, '..', 'fixtures', 'docs');
 
-function has(cmd: string): boolean {
-  try {
-    execFileSync('which', [cmd], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
+/** Where the preview looks: the sandbox's PATH for its tools, the system's own folders for bwrap. */
+function inSystem(cmd: string): boolean {
+  return ['/usr/bin', '/bin', '/usr/local/bin'].some((d) => fs.existsSync(path.join(d, cmd)));
 }
 // Rendering needs LibreOffice, poppler and bubblewrap; machines without them skip these.
-const canRender = has('soffice') && has('pdftoppm') && has('pdfinfo') && has('bwrap');
+const canRender = ['soffice', 'pdftoppm', 'pdfinfo', 'bwrap'].every(inSystem);
 
 let dir: string;
 let outside: string;
@@ -102,6 +98,125 @@ describe('docPreview guards', () => {
   it('refuses a key that is not one of its own', () => {
     for (const key of ['../../etc', 'A'.repeat(64), 'a'.repeat(63), '']) expect(() => docPreviewPage(key, 1), key).toThrow(expect.objectContaining({ status: 400 }));
     expect(() => docPreviewPage(KEY, 1)).toThrow(expect.objectContaining({ status: 404 }));
+  });
+});
+
+// Missing tools and a sandbox that cannot start are the machine's problem, not the document's: the
+// user is told which tool to install (501), and only the document's own failures say it could not
+// be rendered (422). A fake bwrap, named by CREW_BWRAP, prints what the real one prints in each case.
+describe('docPreview on a machine without its tools', () => {
+  let bin: string;
+  let savedPath: string | undefined;
+  let savedBwrap: string | undefined;
+  const savedDirs = [...BWRAP_DIRS];
+  beforeEach(() => {
+    bin = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-docprev-bin-'));
+    savedPath = process.env.PATH;
+    savedBwrap = process.env.CREW_BWRAP;
+  });
+  afterEach(() => {
+    process.env.PATH = savedPath;
+    BWRAP_DIRS.splice(0, BWRAP_DIRS.length, ...savedDirs);
+    if (savedBwrap === undefined) delete process.env.CREW_BWRAP;
+    else process.env.CREW_BWRAP = savedBwrap;
+    fs.rmSync(bin, { recursive: true, force: true });
+  });
+
+  /** A bwrap that prints `stderr` and exits 1; it records the PATH it was given in bin/path. */
+  function fakeBwrap(stderr: string) {
+    const script = `#!/bin/sh\necho "$PATH" > '${bin}/path'\nprintf '%s\\n' '${stderr.replace(/'/g, "'\\''")}' >&2\nexit 1\n`;
+    fs.writeFileSync(path.join(bin, 'bwrap'), script, { mode: 0o755 });
+    process.env.CREW_BWRAP = path.join(bin, 'bwrap');
+  }
+
+  /** A copy of a fixture with different bytes, so the content-hash cache never answers for it. */
+  function fresh(fixture: string): string {
+    const name = `fresh-${crypto.randomUUID()}${path.extname(fixture)}`;
+    fs.writeFileSync(path.join(dir, name), Buffer.concat([fs.readFileSync(path.join(FIXTURES, fixture)), crypto.randomBytes(16)]));
+    return name;
+  }
+
+  it('says bubblewrap is missing, and how to install it', async () => {
+    // No bwrap in the system's folders: the lookup searches only the empty bin folder.
+    delete process.env.CREW_BWRAP;
+    BWRAP_DIRS.splice(0, BWRAP_DIRS.length, bin);
+    const err = await docPreview(project, fresh('two-pages.docx')).catch((e) => e);
+    expect(err).toMatchObject({ status: 501 });
+    expect(err.message).toMatch(/bubblewrap/);
+    expect(err.message).toMatch(/apt install bubblewrap/);
+  });
+
+  it('lets the sandbox find tools in /usr/local/bin', async () => {
+    fakeBwrap('bwrap: execvp soffice: No such file or directory');
+    await docPreview(project, fresh('two-pages.docx')).catch(() => {});
+    expect(fs.readFileSync(path.join(bin, 'path'), 'utf8').trim().split(':')).toContain('/usr/local/bin');
+  });
+
+  // bwrap runs outside the sandbox: one planted in a folder on PATH an agent can write to (~/.local/bin,
+  // say) would run unconfined. Only the system's own folders, or CREW_BWRAP, are trusted.
+  it.skipIf(!canRender)('ignores a bwrap planted on PATH', async () => {
+    fakeBwrap('bwrap: execvp soffice: No such file or directory');
+    delete process.env.CREW_BWRAP;
+    process.env.PATH = `${bin}:${savedPath}`;
+    const info = await docPreview(project, fresh('two-pages-pdf.pdf'));
+    expect(info.pages).toBeGreaterThan(0);
+    expect(fs.existsSync(path.join(bin, 'path'))).toBe(false);
+  });
+
+  it('names LibreOffice when soffice is missing', async () => {
+    fakeBwrap('bwrap: execvp soffice: No such file or directory');
+    const err = await docPreview(project, fresh('two-pages.docx')).catch((e) => e);
+    expect(err).toMatchObject({ status: 501 });
+    expect(err.message).toMatch(/LibreOffice/);
+    expect(err.message).toMatch(/apt install libreoffice/);
+  });
+
+  it('names poppler when pdfinfo is missing', async () => {
+    fakeBwrap('bwrap: execvp pdfinfo: No such file or directory');
+    const err = await docPreview(project, fresh('two-pages-pdf.pdf')).catch((e) => e);
+    expect(err).toMatchObject({ status: 501 });
+    expect(err.message).toMatch(/poppler/);
+    expect(err.message).toMatch(/apt install poppler-utils/);
+  });
+
+  it('names a tool that is there but cannot be run, and not the sandbox', async () => {
+    fakeBwrap('bwrap: execvp pdfinfo: Permission denied');
+    const err = await docPreview(project, fresh('two-pages-pdf.pdf')).catch((e) => e);
+    expect(err).toMatchObject({ status: 501 });
+    expect(err.message).toMatch(/pdfinfo could not be run \(Permission denied\)/);
+    expect(err.message).not.toMatch(/sandbox/i);
+    // It is installed: telling the user to install it would send them the wrong way.
+    expect(err.message).not.toMatch(/install/i);
+  });
+
+  it('names CREW_BWRAP when it points at nothing, not a missing bubblewrap', async () => {
+    process.env.CREW_BWRAP = path.join(bin, 'nowhere', 'bwrap');
+    const err = await docPreview(project, fresh('two-pages-pdf.pdf')).catch((e) => e);
+    expect(err).toMatchObject({ status: 501 });
+    expect(err.message).toContain(`CREW_BWRAP (${path.join(bin, 'nowhere', 'bwrap')})`);
+    expect(err.message).not.toMatch(/apt install/);
+  });
+
+  it('counts a tool that cannot load its libraries as a machine problem', async () => {
+    fakeBwrap('pdfinfo: error while loading shared libraries: libpoppler.so.134: cannot open shared object file: No such file or directory');
+    const err = await docPreview(project, fresh('two-pages-pdf.pdf')).catch((e) => e);
+    expect(err).toMatchObject({ status: 501 });
+    expect(err.message).toMatch(/libpoppler\.so\.134/);
+    expect(err.message).toMatch(/reinstall/i);
+  });
+
+  it('says the sandbox could not start when bubblewrap itself fails', async () => {
+    fakeBwrap('bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces.');
+    const err = await docPreview(project, fresh('two-pages-pdf.pdf')).catch((e) => e);
+    expect(err).toMatchObject({ status: 501 });
+    expect(err.message).toMatch(/sandbox/i);
+    expect(err.message).toMatch(/user namespaces/);
+  });
+
+  it("keeps a tool's own error about a missing file a rendering error, not a missing tool", async () => {
+    fakeBwrap("I/O Error: Couldn't open file '/work/doc.pdf': No such file or directory.");
+    const err = await docPreview(project, fresh('two-pages-pdf.pdf')).catch((e) => e);
+    expect(err).toMatchObject({ status: 422 });
   });
 });
 
