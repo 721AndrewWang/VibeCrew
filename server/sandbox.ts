@@ -4,7 +4,9 @@
 // auto-allows a command just because it is sandboxed, so Crew's own gate still decides.
 
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import type { SandboxStatus } from '../shared/types';
 import { DATA, HOME_DIR } from './config';
 import { CREDENTIAL_PATHS } from './guard';
@@ -44,6 +46,108 @@ export function cleanDomains(list: unknown): string[] {
   return [...out].slice(0, 200);
 }
 
+// bwrap and socat run outside the sandbox (bwrap builds it; socat bridges its network to Claude
+// Code's proxy), so a fake one is a way out: they are looked up only in the system's own folders
+// (root's to write), never on PATH, where a folder an agent can write to (~/.local/bin) could hold
+// one. The distribution's own first: some machines give the user /usr/local. CREW_BWRAP and
+// CREW_SOCAT name them elsewhere; only whoever starts Crew sets those (cleanEnv strips CREW_*
+// from everything Crew starts).
+export const BWRAP_DIRS = ['/usr/bin', '/bin', '/usr/local/bin'];
+
+type TrustedBin = 'bwrap' | 'socat';
+const OVERRIDE: Record<TrustedBin, string> = { bwrap: 'CREW_BWRAP', socat: 'CREW_SOCAT' };
+
+function executableFile(p: string): boolean {
+  try {
+    fs.accessSync(p, fs.constants.X_OK);
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The bwrap or socat the sandbox may run: the override's (an absolute path to an executable file)
+ * when it is set, else the first in `dirs`; null when there is none. PATH is never consulted.
+ */
+export function findTrustedBin(bin: TrustedBin, env: NodeJS.ProcessEnv = process.env, dirs: string[] = BWRAP_DIRS): string | null {
+  const named = env[OVERRIDE[bin]]?.trim();
+  if (named) return path.isAbsolute(named) && executableFile(named) ? named : null;
+  return dirs.map((d) => path.join(d, bin)).find(executableFile) ?? null;
+}
+
+/**
+ * Claude Code finds bwrap and socat on its own PATH: its `sandbox.bwrapPath` and `socatPath` are
+ * honored only from managed settings (/etc/claude-code), which Crew cannot write. So every session's
+ * PATH starts with this folder of links to the binaries found above. It is in Crew's data folder,
+ * which no agent may write (the guard, and the sandbox's own denyWrite).
+ */
+export const SANDBOX_BIN = path.join(HOME_DIR, 'sandbox-bin');
+
+/**
+ * Makes `dir` hold links named after `bins` to their paths, replacing any other file or link of
+ * those names or of the binaries' names. Dot-files (another Crew's link being made) and folders stay.
+ */
+export function linkTrustedBins(dir: string, bins: Partial<Record<TrustedBin, string>>): void {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const want = new Map(Object.entries(bins).filter((e): e is [string, string] => !!e[1]));
+  for (const name of Object.keys(OVERRIDE)) {
+    if (want.has(name)) continue;
+    const p = path.join(dir, name);
+    try {
+      if (!fs.lstatSync(p).isDirectory()) fs.rmSync(p, { force: true });
+    } catch {
+      /* not there */
+    }
+  }
+  for (const [name, target] of want) {
+    const link = path.join(dir, name);
+    try {
+      if (fs.lstatSync(link).isSymbolicLink() && fs.readlinkSync(link) === target) continue;
+    } catch {
+      /* not there yet */
+    }
+    // A new link renamed over the old entry: there is never a moment without one.
+    const tmp = path.join(dir, `.${name}.${process.pid}.tmp`);
+    fs.rmSync(tmp, { force: true });
+    fs.symlinkSync(target, tmp);
+    fs.renameSync(tmp, link);
+  }
+}
+
+/** `envPath` with `dir` first (and nowhere else). */
+export function withTrustedPath(envPath: string | undefined, dir: string): string {
+  return [dir, ...(envPath || '').split(':').filter((p) => p && p !== dir)].join(':');
+}
+
+/**
+ * A Claude Code session's environment on Linux: PATH starts with SANDBOX_BIN, freshly linked to the
+ * trusted bwrap and socat, so what Claude Code runs is what Crew checked. Every session gets it
+ * (cheap, and whatever runs bwrap finds the right one). A sandboxed session (`sandboxed`) fails
+ * closed: if both cannot be linked it throws, rather than leave Claude Code to search PATH.
+ */
+export function sandboxEnv(
+  env: Record<string, string>,
+  sandboxed: boolean,
+  opts: { dir?: string; find?: (bin: TrustedBin) => string | null; platform?: NodeJS.Platform } = {},
+): Record<string, string> {
+  const { dir = SANDBOX_BIN, find = (bin: TrustedBin) => findTrustedBin(bin), platform = process.platform } = opts;
+  if (platform !== 'linux') return env;
+  const bwrap = find('bwrap') ?? undefined;
+  const socat = find('socat') ?? undefined;
+  if (sandboxed && (!bwrap || !socat)) throw new Error(`The sandbox cannot start: no trusted ${!bwrap ? 'bwrap' : 'socat'} in ${BWRAP_DIRS.join(', ')} (or ${OVERRIDE[!bwrap ? 'bwrap' : 'socat']}).`);
+  if (!bwrap && !socat) return env;
+  try {
+    linkTrustedBins(dir, { bwrap, socat });
+  } catch (e) {
+    const why = `cannot link bwrap and socat into ${dir}: ${(e as Error).message}`;
+    if (sandboxed) throw new Error(`The sandbox cannot start: ${why}`);
+    log.warn(why);
+    return env;
+  }
+  return { ...env, PATH: withTrustedPath(env.PATH, dir) };
+}
+
 let cached: SandboxStatus | null = null;
 
 /** Whether the sandbox can run here (bubblewrap and socat present and working). Cached; refresh to re-check. */
@@ -72,32 +176,51 @@ const RESTRICTED_HINT =
 const NESTED_HINT =
   "bubblewrap starts, but cannot set up the nested user namespace Claude Code's sandbox needs, so every sandboxed command would fail. On Ubuntu 24.04 this is AppArmor's restriction on unprivileged user namespaces: run sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 (or give bwrap an AppArmor profile that allows it), then check again.";
 
-/** Whether the sandbox can start here, by running what it runs. Pure apart from `exec`. */
-export function probeSandbox(platform: NodeJS.Platform, exec: ProbeExec = execProbe): SandboxStatus {
+/** Why a missing binary is missing: the override names something that is not one, or the system has none. */
+function missingHint(missing: TrustedBin[], env: NodeJS.ProcessEnv): string {
+  const named = missing.filter((bin) => env[OVERRIDE[bin]]?.trim());
+  if (named.length)
+    return named.map((bin) => `${OVERRIDE[bin]} (${env[OVERRIDE[bin]]?.trim()}) is not an absolute path to an executable file. Point it at ${bin}, or unset it to use the system's.`).join(' ');
+  const pkgs = missing.map((bin) => (bin === 'bwrap' ? 'bubblewrap' : bin));
+  return `Missing ${pkgs.join(' and ')} in ${BWRAP_DIRS.join(', ')} (PATH is not searched: a copy there could be planted). On Ubuntu, run: sudo apt install ${pkgs.join(' ')}`;
+}
+
+/**
+ * Whether the sandbox can start here, by running what it runs. Pure apart from `exec` and `find`
+ * (where the trusted bwrap and socat are).
+ */
+export function probeSandbox(
+  platform: NodeJS.Platform,
+  exec: ProbeExec = execProbe,
+  find: (bin: TrustedBin) => string | null = (bin) => findTrustedBin(bin),
+  env: NodeJS.ProcessEnv = process.env,
+): SandboxStatus {
   if (platform !== 'linux' && platform !== 'darwin') return { available: false, missing: [], hint: 'The sandbox only supports Linux and macOS.' };
   if (platform !== 'linux') return { available: true, missing: [] };
-  const has = (bin: string) => {
-    try {
-      exec('which', [bin]);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  const missing = ['bwrap', 'socat'].filter((bin) => !has(bin)).map((bin) => (bin === 'bwrap' ? 'bubblewrap' : bin));
-  if (missing.length) return { available: false, missing, hint: `Missing ${missing.join(' and ')}. On Ubuntu, run: sudo apt install ${missing.join(' ')}` };
+  const bwrap = find('bwrap');
+  const absent = (['bwrap', 'socat'] as const).filter((bin) => (bin === 'bwrap' ? !bwrap : !find(bin)));
+  // What to install: not a binary whose override names something else (the hint says so).
+  const missing = absent.filter((bin) => !env[OVERRIDE[bin]]?.trim()).map((bin) => (bin === 'bwrap' ? 'bubblewrap' : bin));
+  if (!bwrap || absent.length) return { available: false, missing, hint: missingHint([...absent], env) };
   // User namespaces may be restricted (Ubuntu 24.04 does unless bwrap has its AppArmor profile).
   try {
-    exec('bwrap', ['--ro-bind', '/', '/', '--unshare-all', '--', '/bin/true']);
+    exec(bwrap, ['--ro-bind', '/', '/', '--unshare-all', '--', '/bin/true']);
   } catch (e) {
     log.warn('bwrap cannot create a sandbox:', (e as Error).message);
     return { available: false, missing, hint: RESTRICTED_HINT };
   }
   // The nested namespace, set up the way Claude Code's seccomp helper does (it writes setgroups and
   // the id maps). Without util-linux's unshare there is nothing to try it with; bwrap alone decides.
-  if (has('unshare')) {
+  // (unshare runs inside bwrap, so finding it on PATH is safe.)
+  let hasUnshare = true;
+  try {
+    exec('which', ['unshare']);
+  } catch {
+    hasUnshare = false;
+  }
+  if (hasUnshare) {
     try {
-      exec('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--unshare-all', '--die-with-parent', '--', 'unshare', '--user', '--map-root-user', '/bin/true']);
+      exec(bwrap, ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--unshare-all', '--die-with-parent', '--', 'unshare', '--user', '--map-root-user', '/bin/true']);
     } catch (e) {
       log.warn('bwrap cannot create a nested user namespace:', (e as Error).message);
       return { available: false, missing, hint: NESTED_HINT };

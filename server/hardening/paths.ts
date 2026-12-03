@@ -140,12 +140,13 @@ export function procSecret(text: string): string | null {
   return text.match(PROC_SECRET)?.[0] ?? null;
 }
 
-/** Shell start-up files and folders in the home directory that run code later, outside Crew. */
+/** Start-up files and folders in the home directory that run code (or set its variables) later, outside Crew. */
 const HOME_RUNS_LATER = [
   '.bashrc',
   '.bash_profile',
   '.bash_login',
   '.bash_logout',
+  '.bash_aliases',
   '.profile',
   '.zshrc',
   '.zshenv',
@@ -158,6 +159,13 @@ const HOME_RUNS_LATER = [
   '.config/fish',
   '.config/autostart',
   '.config/systemd',
+  // Variables for the next login (systemd's environment.d, PAM): PATH, LD_PRELOAD, CREW_BWRAP for
+  // whatever starts next, Crew included.
+  '.config/environment.d',
+  '.pam_environment',
+  '.xprofile',
+  '.xsessionrc',
+  '.config/plasma-workspace/env',
   'Library/LaunchAgents',
   '.gitconfig',
   '.config/git',

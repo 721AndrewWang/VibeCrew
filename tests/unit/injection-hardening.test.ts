@@ -171,7 +171,17 @@ describe("the sandbox's filesystem and credential rules", () => {
         '/nonexistent/.crew/skills',
         // Made on the first document preview: denied before it exists, so a bot can't plant a page image.
         '/nonexistent/.crew/doc-previews',
+        // Links to the bwrap and socat Claude Code runs, first on its PATH: a bot that could swap
+        // one would run its own program outside the sandbox.
+        '/nonexistent/.crew/sandbox-bin',
         '/home/u/.bashrc',
+        // Variables for the next login, so for the next Crew launch too (PATH, LD_PRELOAD, CREW_BWRAP).
+        '/home/u/.config/environment.d',
+        '/home/u/.pam_environment',
+        '/home/u/.bash_aliases',
+        '/home/u/.xprofile',
+        '/home/u/.xsessionrc',
+        '/home/u/.config/plasma-workspace/env',
         '/home/u/.claude',
         '/w/app/.claude',
         '/w/app/.mcp.json',

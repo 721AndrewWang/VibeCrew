@@ -9,8 +9,27 @@ import path from 'node:path';
 /** Variables a command never needs: Claude Code keeps them for itself. */
 export const MODEL_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'];
 
-/** Shell start-up files in the home folder (run later, outside Crew). */
-const HOME_STARTUP = ['.bashrc', '.bash_profile', '.bash_login', '.profile', '.zshrc', '.zshenv', '.zprofile', '.zlogin', '.gitconfig'];
+/**
+ * Shell start-up files in the home folder (run later, outside Crew), and the files that set the
+ * variables of the next login (PATH, LD_PRELOAD, CREW_BWRAP for the next Crew launch).
+ */
+const HOME_STARTUP = [
+  '.bashrc',
+  '.bash_profile',
+  '.bash_login',
+  '.profile',
+  '.zshrc',
+  '.zshenv',
+  '.zprofile',
+  '.zlogin',
+  '.gitconfig',
+  '.bash_aliases',
+  '.config/environment.d',
+  '.pam_environment',
+  '.xprofile',
+  '.xsessionrc',
+  '.config/plasma-workspace/env',
+];
 
 export interface PolicyInput {
   home: string;
@@ -81,6 +100,7 @@ function crewEntries(crewHome: string): string[] {
     'backups',
     'logs',
     'doc-previews',
+    'sandbox-bin',
   ];
   let present: string[] = [];
   try {
