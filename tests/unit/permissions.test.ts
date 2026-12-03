@@ -10,6 +10,67 @@ describe('splitCommand', () => {
   it('splits on ; && || | and newlines, not inside quotes', () => {
     expect(splitCommand(`cd a && git log | head; echo 'x;y' || true`).map((s) => s.trim())).toEqual(['cd a', 'git log', 'head', "echo 'x;y'", 'true']);
   });
+
+  // Each of these runs `rm -rf ~` in bash (checked with bash -c); an allow rule for the first
+  // command must not cover it.
+  const hidden: [string, string][] = [
+    ['backslash inside single quotes is literal', `CI='\\' npm test ; rm -rf ~ ; echo 'x'`],
+    ['an escaped backslash ends a double-quoted string', `npm test "a\\\\" ; rm -rf ~ ; echo "x"`],
+    ['a single & sends a command to the background', 'npm test & rm -rf ~'],
+    ['an escaped quote outside quotes opens nothing', `npm test \\' ; rm -rf ~ ; echo "'"`],
+    ['a quote in a comment opens nothing', `npm test # it's\nrm -rf ~`],
+    [`$'…' strings take backslash escapes`, `npm test $'\\'' ; rm -rf ~ ; echo "'"`],
+    ['quotes inside $(…) in a double-quoted string are their own', `npm test "$(echo "'")" ; rm -rf ~ ; echo "'"`],
+    ['quotes inside `…` in a double-quoted string are their own', 'npm test "`echo "\'"`" ; rm -rf ~ ; echo "\'"'],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell payload, not a template
+    ['quotes inside ${…} in a double-quoted string are their own', `npm test "\${y:-"'"}" ; rm -rf ~ ; echo "'"`],
+    ['a single quote inside a double-quoted string is literal', `npm test "\${x}'" ; rm -rf ~ ; echo "'"`],
+    ['a quote in a heredoc body opens nothing', `npm test <<'EOF'\n'\nEOF\nrm -rf ~`],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell payload, not a template
+    ['a # right after ${…} is not a comment', 'npm test ${x}#; rm -rf ~'],
+    ['a # right after $(…) is not a comment', 'npm test $(true)#; rm -rf ~'],
+    ['a # right after <(…) is not a comment', 'npm test <(true)#; rm -rf ~'],
+    ['a # right after $((…)) is not a comment', 'npm test $((1))#; rm -rf ~'],
+    ['a # after a subshell is a comment', `(npm test)#'\nrm -rf ~`],
+    ['a comment inside `…` ends at the backtick', 'npm test `# `; rm -rf ~'],
+    [`$'…' inside \${…} takes backslash escapes`, `npm test \${x:-$'\\''}; rm -rf ~`],
+    ['the first backtick ends `…` even inside quotes', `npm test "\`echo '\`'"; rm -rf ~; echo '"'`],
+    ['a heredoc delimiter bash reads differently does not end the body early', `npm test <<$'E'\nE\nrm -rf ~`],
+    ['quotes in a heredoc delimiter are read like any others', 'npm test <<E"\\"" & rm -rf ~'],
+    [`$'…' in a heredoc delimiter is read like any other`, `npm test <<E$'\\'' & rm -rf ~`],
+    ['only space and tab end a word before a #, not a carriage return', 'npm test a\r#; rm -rf ~'],
+    ['only space and tab end a word before a #, not a vertical tab', 'npm test a\v#; rm -rf ~'],
+    ['a line continuation leaves the next # starting a word', `npm test \\\n#'\nrm -rf ~\n#'`],
+    ['a line continuation can join << into a heredoc', `npm test <\\\n<E\necho '\nE\nrm -rf ~\n#'`],
+    ['a # after a ((…)) command is a comment', `((1))#'\nrm -rf ~\n#'`],
+    ["a case pattern's ) does not close $(…)", 'npm test $(case x in x) true;; esac)# & rm -rf ~'],
+    ["a # after a case pattern's ) is a comment", `case x in x)#'\nrm -rf ~;; esac`],
+  ];
+
+  it('finds $( joined by a line continuation', () => {
+    for (const cmd of ['echo $\\\n(rm -rf ~)', 'echo "$\\\n(rm -rf ~)"']) expect(rulesAllow(['Bash(git status)'], 'Bash', bash(cmd), cwd), cmd).toBe(false);
+  });
+
+  it('reads << in arithmetic as a shift, not a heredoc', () => {
+    for (const cmd of [`npm test $((1<<2))\necho 'a;b'; rm -rf ~`, `npm test $[1<<2]\necho 'a;b'; rm -rf ~`, `(( x = 1<<2 ))\necho 'a;b'; rm -rf ~`]) {
+      expect(splitCommand(cmd), cmd).toEqual(expect.arrayContaining(["echo 'a;b'", 'rm -rf ~']));
+    }
+  });
+  for (const [why, cmd] of hidden) {
+    it(`finds the hidden command: ${why}`, () => {
+      expect(splitCommand(cmd)).toContain('rm -rf ~');
+      expect(rulesAllow(['Bash(npm test:*)'], 'Bash', bash(cmd), cwd)).toBe(false);
+    });
+  }
+
+  it('keeps quoted separators, escapes and redirections inside one part', () => {
+    expect(splitCommand(`echo "a \\" ; b" 'c ; d' e\\;f`)).toEqual([`echo "a \\" ; b" 'c ; d' e\\;f`]);
+    expect(splitCommand('npm test 2>&1 &> log >&2 <&0')).toEqual(['npm test 2>&1 &> log >&2 <&0']);
+    expect(splitCommand('a |& b & c')).toEqual(['a', 'b', 'c']);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell payload, not a template
+    expect(splitCommand('echo $# ${#x} a#b')).toEqual(['echo $# ${#x} a#b']);
+    expect(splitCommand('cat <<< "x ; y"')).toEqual(['cat <<< "x ; y"']);
+  });
 });
 
 describe('harmless', () => {

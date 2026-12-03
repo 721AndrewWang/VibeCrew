@@ -11,7 +11,7 @@
 import path from 'node:path';
 import type { GuardVerdict } from '../shared/types';
 import { EDIT_TOOLS, harmless } from './agents/permissions';
-import { cdTarget, deny, hardenedToolVerdict, hardenedVerdict, type Segment, splitSegments } from './hardening/commands';
+import { cdTarget, deny, hardenedToolVerdict, hardenedVerdict, type Segment, scanShell, splitSegments } from './hardening/commands';
 import { expandHome, type PathContext, within } from './hardening/paths';
 
 export interface GuardContext {
@@ -186,40 +186,9 @@ export function commandOf(words: string[]): string[] {
   return w;
 }
 
-/** Commands nested inside a command: $(…), `…` and <(…). */
+/** Commands nested inside a command, outermost only: $(…), `…`, <(…) and >(…) (see `scanShell`). */
 export function substitutions(cmd: string): string[] {
-  const out: string[] = [];
-  let quote: string | null = null;
-  for (let i = 0; i < cmd.length; i++) {
-    const c = cmd[i];
-    if (quote === "'") {
-      if (c === "'") quote = null;
-      continue;
-    }
-    if (c === "'" && !quote) {
-      quote = "'";
-      continue;
-    }
-    if (c === '"') quote = quote === '"' ? null : '"';
-    if (c === '`') {
-      const end = cmd.indexOf('`', i + 1);
-      if (end < 0) break;
-      out.push(cmd.slice(i + 1, end));
-      i = end;
-      continue;
-    }
-    if ((c === '$' || c === '<' || c === '>') && cmd[i + 1] === '(' && cmd[i + 2] !== '(') {
-      let depth = 0;
-      let j = i + 1;
-      for (; j < cmd.length; j++) {
-        if (cmd[j] === '(') depth++;
-        else if (cmd[j] === ')' && --depth === 0) break;
-      }
-      out.push(cmd.slice(i + 2, j));
-      i = j;
-    }
-  }
-  return out.filter((s) => s.trim());
+  return scanShell(cmd).substitutions;
 }
 
 // ---------------------------------------------------------------- credentials
