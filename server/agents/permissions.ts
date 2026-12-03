@@ -121,12 +121,54 @@ export function harmless(seg: string): boolean {
   return HELPERS.has(s.split(/\s+/)[0]);
 }
 
+/**
+ * One leading `NAME=value` and the space after it, read as the shell reads the value: quoted parts,
+ * backslash escapes (`a\ b` is one value) and plain characters. Each part starts with a different
+ * character, so matching is linear whatever the input (a value is checked on every Bash call).
+ */
+const ASSIGNMENT = /^\s*([A-Za-z_][A-Za-z0-9_]*)=((?:'[^']*'|"(?:[^"\\]|\\[\s\S])*"|\\[\s\S]|[^\s'"\\])*)\s+/;
+
+/** A shell segment's leading variable assignments (`FOO=1 BAR='x y' cmd`): their names and values, and the command after them. */
+function leadingAssignments(seg: string): { names: string[]; values: string[]; rest: string } {
+  const names: string[] = [];
+  const values: string[] = [];
+  let rest = seg;
+  for (let m = ASSIGNMENT.exec(rest); m; m = ASSIGNMENT.exec(rest)) {
+    names.push(m[1]);
+    values.push(m[2]);
+    rest = rest.slice(m[0].length);
+  }
+  return { names, values, rest: rest.trim() };
+}
+
+/** The segment and, when it sets variables first, the command after them: what a blocked action or an ask rule is matched against. */
+function withoutAssignments(seg: string): string[] {
+  const { names, rest } = leadingAssignments(seg);
+  return names.length && rest ? [seg, rest] : [seg];
+}
+
+/**
+ * Variables an allow rule looks past: they only name an output file or turn colour and CI mode
+ * on or off, so they cannot make the command run other code (LD_PRELOAD or NODE_OPTIONS could).
+ * Crew sets one itself for run_tests (server/testRunner.ts).
+ */
+const PLAIN_VALUE = /^(?:[\w./:@+,=-]|'[^']*')*$/;
+const HARMLESS_ASSIGNMENTS = new Set(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'FORCE_COLOR', 'NO_COLOR', 'CI']);
+
 export function rulesAllow(rules: string[], toolName: string, input: any, cwd: string): boolean {
   if (!rules.length) return false;
   if (toolName === 'Bash') {
     const segs = splitCommand(String(input?.command || '')).filter((seg) => seg.trim());
+    const allowed = (seg: string) => {
+      const { names, values, rest } = leadingAssignments(seg);
+      // Harmless names with plain values only (words and single-quoted text): `CI="$(…)"` runs a
+      // command of its own, and the shell ends a value at & < > (`CI=1&touch x` runs touch).
+      const plain = names.every((n) => HARMLESS_ASSIGNMENTS.has(n)) && values.every((v) => PLAIN_VALUE.test(v));
+      const target = names.length && plain && rest ? rest : seg;
+      return rules.some((r) => matchOne(r, toolName, input, cwd, target));
+    };
     // `cd dir; git log | head`: only git log needs a rule.
-    return segs.length > 0 && segs.every((seg) => harmless(seg) || rules.some((r) => matchOne(r, toolName, input, cwd, seg)));
+    return segs.length > 0 && segs.every((seg) => harmless(seg) || allowed(seg));
   }
   return rules.some((r) => matchOne(r, toolName, input, cwd));
 }
@@ -135,7 +177,8 @@ export function rulesAllow(rules: string[], toolName: string, input: any, cwd: s
 export function matchingRule(rules: string[], toolName: string, input: any, cwd: string): string | null {
   if (!rules.length) return null;
   if (toolName === 'Bash') {
-    const segs = splitCommand(String(input?.command || ''));
+    // `X=1 rm -rf build` is still rm: a blocked action or an ask rule sees past the assignments.
+    const segs = splitCommand(String(input?.command || '')).flatMap(withoutAssignments);
     for (const seg of segs) for (const r of rules) if (matchOne(r, toolName, input, cwd, seg)) return r;
     return null;
   }
@@ -181,7 +224,7 @@ function readOnlySegmentRule(rules: string[], seg: string, cwd: string): string 
 export function askRuleFor(rules: string[], toolName: string, input: any, cwd: string): string | null {
   if (!rules.length) return null;
   if (toolName !== 'Bash') return matchingRule(rules, toolName, input, cwd);
-  for (const seg of splitCommand(String(input?.command || ''))) {
+  for (const seg of splitCommand(String(input?.command || '')).flatMap(withoutAssignments)) {
     if (!seg.trim()) continue;
     const hit = harmless(seg) ? readOnlySegmentRule(rules, seg, cwd) : (rules.find((r) => matchOne(r, 'Bash', input, cwd, seg)) ?? null);
     if (hit) return hit;

@@ -2,10 +2,12 @@
 // The reports are written by the project's own code, so nothing in them is trusted: every field is
 // checked, text is cut at TEST_LIMIT, and only paths inside the project become clickable frames. Pure.
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { TEST_LIMIT } from '../shared/defaults';
-import type { TestCaseResult, TestFileResult, TestFrame, TestRunner, TestStatus } from '../shared/types';
+import type { TestCaseResult, TestFileResult, TestFrame, TestRunner, TestRunState, TestStatus } from '../shared/types';
 import { ANSI } from './procs';
+import { defuseUntrusted, untrusted } from './untrusted';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -223,4 +225,104 @@ const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 export function singleTestCommand(runner: TestRunner, file: string, line?: number): string {
   const target = shellQuote(line ? `${file}:${line}` : file);
   return runner === 'vitest' ? `npx vitest run ${target}` : `npx playwright test ${target}`;
+}
+
+/** A path in the project that can be named outside an untrusted block: no spaces, quotes or punctuation beyond a path's. */
+const plainPath = (f: string) => /^[\w./@+-]{1,200}$/.test(f);
+
+/** Failures a summary lists, how much of each one's message it quotes, and the output lines a run gone wrong brings. */
+const SUMMARY_FAILURES = 10;
+const SUMMARY_MESSAGE = 800;
+const SUMMARY_OUTPUT_LINES = 40;
+
+/**
+ * What a bot is told about a test run (run_tests): the counts, then each failure with where it is,
+ * its message and the project frames its stack went through. The output is the project's, so it
+ * comes as untrusted text. A run that went wrong brings the end of its `output` too: the runner's
+ * own words are what says why. Pure.
+ */
+export function runSummary(run: TestRunState, output = ''): string {
+  const c = run.counts;
+  const time = run.finishedAt && run.startedAt ? ` (${((run.finishedAt - run.startedAt) / 1000).toFixed(1)} s)` : '';
+  const counts = [`${c.failed} failed`, `${c.passed} passed`, c.skipped && `${c.skipped} skipped`].filter(Boolean);
+  if (run.status === 'passed' || (run.status === 'stopped' && !c.failed)) counts.shift();
+  const head =
+    run.status === 'stopped'
+      ? `The test run was stopped before it finished${c.failed + c.passed ? ` (${counts.join(', ')} so far)` : ''}. The user (or Crew closing) stopped it: don't start it again unless they ask.`
+      : run.status === 'error'
+        ? // The error can quote the project (Playwright's errors outside any file): it comes as untrusted text.
+          `The test run went wrong:\n${untrusted('test-output', cut(`${(run.error || 'the runner gave no results').replace(/\.$/, '')}.`, 2000))}${c.failed + c.passed ? `\nBefore that: ${counts.join(', ')}.` : ''}`
+        : `Tests ${run.status === 'passed' ? 'passed' : 'failed'}: ${counts.join(', ')}${time}.`;
+  // A file name is the project's: plain paths are named, any other goes in a block (plainPath).
+  const odd = run.scope?.filter((f) => !plainPath(f)) ?? [];
+  const named = run.scope?.filter(plainPath) ?? [];
+  const ran = !run.scope
+    ? ''
+    : odd.length
+      ? ` Ran only ${named.length ? `${named.join(', ')} and ` : ''}${odd.length} more file${odd.length === 1 ? '' : 's'}:\n${untrusted('test-output', odd.map((f) => cut(f.replace(/[\r\n]+/g, ' '), 300)).join('\n'))}`
+      : ` Ran only ${named.join(', ')}.`;
+  const lines = [head + ran];
+  const tail = run.status === 'error' ? plain(output).replace(/\r\n?/g, '\n').trimEnd().split('\n').slice(-SUMMARY_OUTPUT_LINES).join('\n') : '';
+  if (tail.trim()) lines.push(`The end of the output:\n${untrusted('test-output', cut(tail, 6000))}`);
+  // Outside the block only what Crew vouches for (a path in the project, a line number); the test's
+  // name is the project's text and goes in with its message.
+  const failures: { where: string; file?: string; name?: string; message: string; frames?: TestFrame[] }[] = [];
+  // A file name is the project's too: only a plain path (no spaces, quotes or punctuation beyond a
+  // path's) stays outside; any other goes in the block.
+  for (const f of run.results) {
+    const shown = plainPath(f.file);
+    const where = (rest: string) => (shown ? `${f.file}${rest}` : `(a file whose name is in the block)${rest}`);
+    const file = shown ? undefined : f.file;
+    if (f.message !== undefined) failures.push({ where: where(' (the file did not load)'), file, message: f.message, frames: f.frames });
+    for (const t of f.tests)
+      if (t.status === 'failed') failures.push({ where: where(t.line && shown ? `:${t.line}` : ''), file, name: t.name.join(' › '), message: t.message || '', frames: t.frames });
+  }
+  if (failures.length) {
+    lines.push('', 'Failures:');
+    failures.slice(0, SUMMARY_FAILURES).forEach((f, i) => {
+      const frames = f.frames?.length ? `\n${f.frames.map((fr) => `${fr.file}:${fr.line}`).join(' ‹ ')}` : '';
+      const oneLine = (t: string) => cut(t.replace(/[\r\n]+/g, ' '), 300);
+      const name = [f.file, f.name]
+        .filter((t): t is string => !!t)
+        .map((t) => `${oneLine(t)}\n`)
+        .join('');
+      lines.push(`${i + 1}. ${defuseUntrusted(f.where.replace(/[\r\n]+/g, ' '))}`, untrusted('test-output', name + cut(f.message, SUMMARY_MESSAGE) + frames));
+    });
+    if (failures.length > SUMMARY_FAILURES) lines.push(`…and ${failures.length - SUMMARY_FAILURES} more failures; the Tests tab lists them all.`);
+    lines.push('');
+  }
+  lines.push('The user sees the results in the Tests tab.');
+  return lines.join(failures.length ? '\n' : ' ').replace(/ \n/g, '\n');
+}
+
+/**
+ * A runner's JSON report, read without trusting what is at its path: the project's own code ran
+ * before Crew reads it and could have put a pipe, a device or a link there (Crew reads it outside
+ * any sandbox, so blocking on a pipe would hang the server). Only a regular file, at most `max`
+ * bytes, is read. A missing or unreadable file gives null without a reason.
+ */
+export function readReport(file: string, max: number): { json: unknown; refused?: 'not a file' | 'too large' } {
+  let fd: number;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ELOOP' ? { json: null, refused: 'not a file' } : { json: null };
+  }
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) return { json: null, refused: 'not a file' };
+    if (st.size > max) return { json: null, refused: 'too large' };
+    const buf = Buffer.alloc(st.size);
+    let read = 0;
+    while (read < st.size) {
+      const n = fs.readSync(fd, buf, read, st.size - read, read);
+      if (!n) break;
+      read += n;
+    }
+    return { json: JSON.parse(buf.subarray(0, read).toString('utf8')) };
+  } catch {
+    return { json: null };
+  } finally {
+    fs.closeSync(fd);
+  }
 }

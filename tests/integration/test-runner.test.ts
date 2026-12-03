@@ -108,6 +108,21 @@ describe('test runs', () => {
     fs.writeFileSync(path.join(dir, 'vitest.config.mjs'), "export default { test: { include: ['tests/**/*.test.mjs'] } };\n");
   });
 
+  it('end a run whose tests put a folder where the report goes, instead of hanging', async () => {
+    // A globalSetup runs in vitest's main process, which has the report path in its arguments.
+    const setup =
+      "import fs from 'node:fs';\nexport default function () { const a = process.argv.find((x) => x.startsWith('--outputFile.json=')); if (a) fs.mkdirSync(a.slice(18).replace(/^'|'$/g, ''), { recursive: true }); }\n";
+    fs.writeFileSync(path.join(dir, 'setup.mjs'), setup);
+    fs.writeFileSync(path.join(dir, 'vitest.config.mjs'), "export default { test: { include: ['tests/**/*.test.mjs'], globalSetup: ['./setup.mjs'] } };\n");
+    await crew.api('POST', `/projects/${projectId}/tests/run`, { files: ['tests/ok.test.mjs'] });
+    const s = await finished();
+    expect(s.status).toBe('error');
+    expect((await crew.api('POST', `/projects/${projectId}/tests/run`, { files: ['tests/ok.test.mjs'] })).status).toBe(200);
+    await finished();
+    fs.writeFileSync(path.join(dir, 'vitest.config.mjs'), "export default { test: { include: ['tests/**/*.test.mjs'] } };\n");
+    fs.rmSync(path.join(dir, 'setup.mjs'));
+  });
+
   it('stop a run', async () => {
     fs.writeFileSync(path.join(dir, 'tests', 'slow.test.mjs'), "import { it } from 'vitest';\nit('waits', async () => { await new Promise((r) => setTimeout(r, 30_000)); }, 60_000);\n");
     await crew.api('POST', `/projects/${projectId}/tests/run`, {});

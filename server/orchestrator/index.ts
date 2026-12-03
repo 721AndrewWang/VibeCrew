@@ -35,6 +35,7 @@ import { skills } from '../skills';
 import { continueNote, leadContinues, stalledLead, stallNote } from '../stall';
 import { bots, chats, jobs, messages, projects, routines, settings, uid } from '../store';
 import { cleanTestFailure } from '../testAttachment';
+import { runTestsTool } from '../testTool';
 import { chatThread, closeThread, publishJobResult, publishTrigger, routineThread } from '../triggers';
 import { monthSpend, shareOfTurn, usageOf } from '../usage';
 import { ensureWatch } from '../watcher';
@@ -175,6 +176,8 @@ function sessionConfig(chat: Chat, bot: Bot, project: Project | null, opts: { su
   const duplex = !!bot.fullDuplex && !opts.subtask;
   const host = duplex ? jobHost(chat.id, bot.id) : undefined;
   const handlers = host ? jobTools(host) : undefined;
+  // run_tests gates and confines its commands as start does; a sub-task has no turn to ask in.
+  const tests = opts.subtask ? undefined : jobHost(chat.id, bot.id);
   const crewCtx: CrewContext = {
     botId: bot.id,
     botName: bot.name,
@@ -188,6 +191,7 @@ function sessionConfig(chat: Chat, bot: Bot, project: Project | null, opts: { su
     recall,
     actKey: opts.subtask?.actKey,
     jobs: host,
+    tests,
   };
   return {
     cwd: project?.path || os.homedir(),
@@ -213,6 +217,7 @@ function sessionConfig(chat: Chat, bot: Bot, project: Project | null, opts: { su
     midTurnNote: duplex ? () => drainInbox(chat.id, bot.id) : undefined,
     fakeTools: {
       ...(handlers as Record<string, ToolHandler> | undefined),
+      ...(tests && { run_tests: runTestsTool(tests, bot.name) }),
       draft_external_action: (args) => draftAction(crewCtx, args as unknown as DraftFields),
     },
   };
@@ -285,7 +290,7 @@ function jobHost(chatId: string, botId: string): JobHost {
     turnMessageId: () => turnOf(chatId, botId)?.msg.id,
     gateCommand: async (command, title) => {
       const r = turnOf(chatId, botId);
-      if (!r) return 'start can only be used during your own turn.';
+      if (!r) return 'This can only be used during your own turn.';
       // The same question Claude Code would ask about Bash: deny list, rules, level, approval card.
       const d = await r.gate('Bash', { command, description: title }, { signal: new AbortController().signal, toolUseID: uid('start_') } as Parameters<CanUseTool>[2]);
       if (d?.behavior === 'allow') return null;

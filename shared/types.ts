@@ -540,6 +540,8 @@ export interface TestRunState {
   status: TestRunStatus;
   /** The runners this project has, whether or not a run has happened. */
   runners: TestRunner[];
+  /** The bot that started the run (run_tests); absent when the user did. */
+  by?: string;
   /** The files the last run was limited to; absent when it ran everything. */
   scope?: string[];
   commands?: string[];

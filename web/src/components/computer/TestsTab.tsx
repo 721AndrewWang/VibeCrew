@@ -190,7 +190,14 @@ export function TestsTab({ chat, project, active }: { chat: Chat; project: Proje
   const summary =
     run.status === 'idle'
       ? `${run.runners.map((r) => RUNNER_LABEL[r]).join(' and ')} · not run yet`
-      : [!running && part, c.failed && `${c.failed} failed`, `${c.passed} passed`, c.skipped && `${c.skipped} skipped`, run.finishedAt && run.startedAt && seconds(run.finishedAt - run.startedAt)]
+      : [
+          !running && run.by && `Run by ${run.by}`,
+          !running && part,
+          c.failed && `${c.failed} failed`,
+          `${c.passed} passed`,
+          c.skipped && `${c.skipped} skipped`,
+          run.finishedAt && run.startedAt && seconds(run.finishedAt - run.startedAt),
+        ]
           .filter(Boolean)
           .join(' · ');
   return (
@@ -213,7 +220,7 @@ export function TestsTab({ chat, project, active }: { chat: Chat; project: Proje
         <span className={cx('tests-status', run.status)}>
           {running && <span className="spinner tiny" />}
           {running
-            ? `Running${run.scope ? ` ${run.scope.length} file${run.scope.length === 1 ? '' : 's'}` : ''}… ${c.failed + c.passed ? summary : ''}`
+            ? `${run.by ? `${run.by} is running` : 'Running'}${run.scope ? ` ${run.scope.length} file${run.scope.length === 1 ? '' : 's'}` : ''}… ${c.failed + c.passed ? summary : ''}`
             : run.status === 'stopped'
               ? `Stopped · ${summary}`
               : summary}

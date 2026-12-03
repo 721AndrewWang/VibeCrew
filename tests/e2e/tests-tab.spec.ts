@@ -74,6 +74,26 @@ test.describe('Tests tab', () => {
     await expect(page.locator('.comp-tab', { hasText: 'Tests' }).locator('.tab-badge')).toHaveCount(0);
   });
 
+  test("shows a bot's own run, with the bot's name", async ({ page, crew }) => {
+    const b = await crew.api('GET', '/bootstrap');
+    const dir = b.projects[0].path;
+    const chief = b.bots.find((x: { name: string }) => x.name === 'Chief');
+    const chatId = b.chats.find((c: { kind: string; botIds: string[] }) => c.kind === 'dm' && c.botIds[0] === chief.id).id;
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'app', private: true, devDependencies: { vitest: '*' } }));
+    fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(dir, 'node_modules'));
+    fs.writeFileSync(path.join(dir, 'vitest.config.mjs'), "export default { test: { include: ['tests/**/*.test.mjs'] } };\n");
+    fs.mkdirSync(path.join(dir, 'tests'));
+    fs.writeFileSync(path.join(dir, 'tests', 'math.test.mjs'), "import { expect, it } from 'vitest';\nit('compares', () => { expect(1).toBe(2); });\n");
+
+    await openChat(page, crew, chatId);
+    await page.locator('.comp-tab', { hasText: 'Tests' }).click();
+    await page.locator('.composer textarea').fill('please run the tests');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.tests-status')).toHaveText(/^Run by Chief · 1 failed · 0 passed · /, { timeout: 60_000 });
+    await expect(page.locator('.t-test.failed .t-name')).toHaveText('compares');
+    await expect(page.locator('.msg.bot').last()).toContainText('Tests failed: 1 failed', { timeout: 30_000 });
+  });
+
   test('says when a project has no test runner', async ({ page, crew }) => {
     const b = await crew.api('GET', '/bootstrap');
     await openChat(page, crew, b.chats[0].id);

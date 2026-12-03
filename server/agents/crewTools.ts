@@ -10,6 +10,7 @@ import { type JobHost, jobTools } from '../jobs/tools';
 import { ANSI } from '../procs';
 import { RECALL_TOOL, recallText } from '../recall';
 import { bots, messages, projects } from '../store';
+import { RUN_TESTS_HELP, runTestsTool } from '../testTool';
 import { untrusted } from '../untrusted';
 import { appendMemory } from './prompts';
 import type { ToolHandler } from './toolResult';
@@ -33,6 +34,8 @@ export interface CrewContext {
   recall?: boolean;
   /** Full duplex (ADR 004): the start/stop/status tools, for a bot with fullDuplex on. Workers and sub-tasks never get them. */
   jobs?: JobHost;
+  /** run_tests: how the bot's commands are gated and confined, read at each call. A bot's own turns get it; sub-tasks don't. */
+  tests?: JobHost;
   /** The Worker's id, for drafts and the audit log (ADR 007). */
   workerId?: string;
   /**
@@ -332,6 +335,16 @@ export function crewServer(ctx: CrewContext) {
           }
         },
       ),
+      ...(ctx.tests && !ctx.speculative
+        ? [
+            tool(
+              'run_tests',
+              RUN_TESTS_HELP,
+              { files: z.array(z.string()).max(200).optional().describe('Test files to run, relative to the project; leave out to run them all') },
+              call(runTestsTool(ctx.tests, ctx.botName)),
+            ),
+          ]
+        : []),
       ...(ctx.speculative
         ? [
             tool(

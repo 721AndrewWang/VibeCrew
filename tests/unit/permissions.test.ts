@@ -269,3 +269,45 @@ describe('the default must-ask rules', () => {
     }
   });
 });
+
+describe('variables set before a command', () => {
+  const pw = { command: "PLAYWRIGHT_JSON_OUTPUT_NAME='/home/a b/node_modules/.cache/crew-tests/x.json' npx playwright test --reporter=list,json" };
+
+  it('do not hide the command from a blocked action or an ask rule', () => {
+    expect(matchingRule(['Bash(npx playwright*)'], 'Bash', pw, '/p')).toBe('Bash(npx playwright*)');
+    expect(matchingRule(['Bash(rm *)'], 'Bash', { command: 'FOO=1 BAR="x y" rm -rf build' }, '/p')).toBe('Bash(rm *)');
+    expect(matchingRule(['Bash(rm *)'], 'Bash', { command: 'ls; X=1 rm -rf build' }, '/p')).toBe('Bash(rm *)');
+  });
+
+  it('take no time to read, however a value is written', () => {
+    const t = Date.now();
+    for (const command of [`A=${'x'.repeat(5000)}`, `A=${"'\\''".repeat(2000)}x`, `A=${'"a"b'.repeat(2000)}`]) matchingRule(['Bash(rm *)'], 'Bash', { command }, '/p');
+    expect(Date.now() - t).toBeLessThan(200);
+  });
+
+  it('do not hide the command from an ask rule either', () => {
+    expect(askRuleFor(['Bash(rm -rf*)'], 'Bash', { command: 'X=1 rm -rf build' }, '/p')).toBe('Bash(rm -rf*)');
+  });
+
+  it('are read the way the shell reads them', () => {
+    // An escaped space keeps "npx" in the value: the shell runs playwright, and no allow rule for npx covers it.
+    expect(rulesAllow(['Bash(npx playwright test *)'], 'Bash', { command: 'CI=a\\ npx playwright test x' }, '/p')).toBe(false);
+    expect(matchingRule(['Bash(rm *)'], 'Bash', { command: 'X=a\\ b rm -rf /' }, '/p')).toBe('Bash(rm *)');
+  });
+
+  it('are not looked past by an allow rule when a value runs a command', () => {
+    expect(rulesAllow(['Bash(npx playwright test *)'], 'Bash', { command: 'CI="$(touch /tmp/pwned)" npx playwright test x' }, '/p')).toBe(false);
+    expect(rulesAllow(['Bash(npx playwright test *)'], 'Bash', { command: 'CI=`touch /tmp/pwned` npx playwright test x' }, '/p')).toBe(false);
+    // The shell ends a value at &, < and >: what follows is another command, or a redirection.
+    expect(rulesAllow(['Bash(npm test)'], 'Bash', { command: 'CI=1&touch npm test' }, '/p')).toBe(false);
+    expect(rulesAllow(['Bash(npm test)'], 'Bash', { command: 'CI=1>/tmp/clobber npm test' }, '/p')).toBe(false);
+    expect(rulesAllow(['Bash(npm test)'], 'Bash', { command: 'CI=1 npm test' }, '/p')).toBe(true);
+  });
+
+  it('are let through an allow rule only when they are harmless ones', () => {
+    expect(rulesAllow(['Bash(npx playwright test *)'], 'Bash', pw, '/p')).toBe(true);
+    expect(rulesAllow(['Bash(npx vitest *)'], 'Bash', { command: 'CI= FORCE_COLOR=1 npx vitest run' }, '/p')).toBe(true);
+    expect(rulesAllow(['Bash(npx vitest *)'], 'Bash', { command: 'LD_PRELOAD=/tmp/x.so npx vitest run' }, '/p')).toBe(false);
+    expect(rulesAllow(['Bash(npx vitest *)'], 'Bash', { command: 'CI=1 NODE_OPTIONS=--require=/tmp/x.js npx vitest run' }, '/p')).toBe(false);
+  });
+});
