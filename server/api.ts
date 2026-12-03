@@ -18,7 +18,7 @@ import { BOT_TEMPLATES, MODEL_OPTIONS, PLUGINS } from './data/catalog';
 import { PROVIDER_PRESETS } from './data/providers';
 import { devServer, devServerStates } from './devserver';
 import { docPreview, docPreviewPage } from './docPreview';
-import { documentText, headDocDiff, isTextDoc } from './docText';
+import { documentText, headDocDiff, isTextDoc, sheetPreview } from './docText';
 import { approveDraft, createDraft, discardDraft, listDrafts } from './drafts';
 import { assertWorkspaceIdle, createBot, createGroup, deleteBot, deleteChat, updateBot, updateChat } from './entities';
 import { frictionReport } from './friction';
@@ -682,6 +682,24 @@ export function apiRouter() {
   r.get('/projects/:id/raw', (req, res) => {
     const abs = resolveInProject(getProject(req.params.id), str(req.query.path));
     res.sendFile(abs, { dotfiles: 'allow' });
+  });
+  // Excel preview: one sheet at a time, as a grid of what its cells show (server/docText).
+  r.get('/projects/:id/sheet-preview', async (req, res) => {
+    const rel = str(req.query.path);
+    if (!/\.xlsx$/i.test(rel)) throw new HttpError(415, 'Only .xlsx files can be shown as sheets');
+    const sheet = Number(req.query.sheet ?? -1);
+    const r = await sheetPreview(resolveInProject(getProject(req.params.id), rel), { sheet: Number.isInteger(sheet) ? sheet : -1 });
+    if ('workbook' in r) return res.json(r.workbook);
+    const why: Record<typeof r.reason, [number, string]> = {
+      missing: [404, 'File not found'],
+      link: [422, "This file is a link to somewhere else. Crew doesn't follow links when it shows files."],
+      'not-a-file': [400, 'This is not a file'],
+      'too-big': [413, 'This workbook is too large to show here (over 50 MB).'],
+      unreadable: [422, "This Excel file can't be read. It may be damaged, password-protected, or an older .xls saved as .xlsx."],
+      timeout: [503, 'Reading this workbook took too long. Try again in a moment.'],
+    };
+    const [status, message] = why[r.reason];
+    throw new HttpError(status, message);
   });
   // Document preview: Word, PowerPoint and PDF pages as images (server/docPreview).
   r.get('/projects/:id/doc-preview', async (req, res) => res.json(await docPreview(getProject(req.params.id), str(req.query.path))));

@@ -1191,6 +1191,99 @@ button.term-tab {
   gap: 16px;
 }
 
+.sheet-preview {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  background: var(--bg-sunken);
+}
+
+.sheet-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.sheet-tab {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sheet-tab.active {
+  color: var(--text);
+  border-color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.sheet-tab.hidden-sheet {
+  font-style: italic;
+}
+
+.sheet-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.sheet-grid {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-grid th,
+.sheet-grid td {
+  padding: 3px 8px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.sheet-grid td.num {
+  text-align: right;
+}
+
+.sheet-grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-sunken);
+  color: var(--text-3);
+  font-weight: 500;
+  text-align: center;
+}
+
+.sheet-grid tbody th {
+  position: sticky;
+  left: 0;
+  background: var(--bg-sunken);
+  color: var(--text-3);
+  font-weight: 500;
+  text-align: right;
+}
+
+.sheet-grid thead th.corner {
+  left: 0;
+  z-index: 2;
+}
+
 .doc-preview-status,
 .doc-preview-note,
 .doc-preview-error {
