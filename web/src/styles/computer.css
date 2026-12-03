@@ -1380,3 +1380,8 @@ button.term-tab {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+.editor-head .seg {
+  display: inline-flex;
+  gap: 2px;
+}

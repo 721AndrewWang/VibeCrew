@@ -1,4 +1,5 @@
-import { type KeyboardEvent, type MouseEvent, memo, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type MouseEvent, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { parseCsv } from '../../../../shared/csv';
 import type { Workbook } from '../../../../shared/types';
 import { api } from '../../api';
 import { cx } from '../../utils';
@@ -10,10 +11,22 @@ const NUMBER = /^[-(]?[$€£¥]?\s?[\d,]*\.?\d+(%|E[+-]?\d+)?\)?$/i;
  * An Excel file as a grid, one sheet at a time, with a tab for each sheet. The server reads the
  * cells (server/docText) and sends only the sheet asked for; `version` changes when the file
  * changed on disk, which loads it again while the current grid stays on screen. Give it a `key`
- * per file, so another file starts from nothing. With `onPick`, cells can be selected (click, drag,
- * Shift+click, or a row or column header) and attached to the message being written.
+ * per file, so another file starts from nothing. With `onPick`, cells can be picked (see SheetGrid).
  */
-export function SheetPreview({ projectId, path, version, onPick }: { projectId: string; path: string; version: number; onPick?: (cells: PickedCells) => void }) {
+export function SheetPreview({
+  projectId,
+  path,
+  version,
+  empty,
+  onPick,
+}: {
+  projectId: string;
+  path: string;
+  version: number;
+  /** What an empty sheet says. */
+  empty?: string;
+  onPick?: (cells: PickedCells) => void;
+}) {
   const [wb, setWb] = useState<Workbook | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -46,8 +59,85 @@ export function SheetPreview({ projectId, path, version, onPick }: { projectId: 
   }, [projectId, path, version, sheet]);
 
   const shown = wb?.shown;
-  const cols = shown?.rows.reduce((m, r) => Math.max(m, r.length), 0) ?? 0;
-  const rowCount = shown?.rows.length ?? 0;
+  return (
+    <div className="sheet-preview">
+      {wb && wb.sheets.length > 1 && (
+        <div className="sheet-tabs" role="tablist" aria-label="Sheets">
+          {wb.sheets.map((s, i) => (
+            <button
+              key={i}
+              type="button"
+              role="tab"
+              aria-selected={i === shown?.index}
+              className={cx('sheet-tab', i === shown?.index && 'active', s.hidden && 'hidden-sheet')}
+              title={s.hidden ? 'Hidden in Excel' : undefined}
+              onClick={() => setSheet(i)}
+            >
+              {s.name}
+              {s.hidden && ' (hidden)'}
+            </button>
+          ))}
+        </div>
+      )}
+      {loading && (
+        <div className="doc-preview-status" role="status">
+          <span className="spinner" aria-hidden /> {wb ? 'Updating…' : 'Reading the file…'}
+        </div>
+      )}
+      {error && !loading && (
+        <div className="doc-preview-error" role="alert">
+          {error}
+        </div>
+      )}
+      {wb && shown && <SheetGrid key={shown.index} shown={shown} name={wb.sheets[shown.index]?.name ?? ''} empty={empty} onPick={onPick} />}
+    </div>
+  );
+}
+
+/**
+ * A CSV or TSV file's text as a table, parsed here (shared/csv), so it follows edits made in the
+ * text view before they are saved.
+ */
+export function CsvTable({ text, path, unsaved, onPick }: { text: string; path: string; unsaved?: boolean; onPick?: (cells: PickedCells) => void }) {
+  const shown = useMemo((): Workbook['shown'] => {
+    const t = parseCsv(text, { delimiter: /\.tsv$/i.test(path) ? '\t' : undefined, maxRows: 1000, maxCols: 100 });
+    return { index: 0, rows: t.rows, rowCount: t.rows.length, colCount: t.colCount, truncated: t.more || t.colCount > 100, ...(t.more && { more: true }) };
+  }, [text, path]);
+  const name = (path.split('/').pop() ?? path).replace(/\.(csv|tsv)$/i, '');
+  return (
+    <div className="sheet-preview">
+      <SheetGrid
+        shown={shown}
+        name={name}
+        onPick={onPick}
+        empty="This file is empty."
+        held={unsaved ? 'Save the file to attach its cells: the bot reads the file, not these unsaved edits.' : undefined}
+      />
+    </div>
+  );
+}
+
+/**
+ * One sheet's cells as a grid with row and column headers. With `onPick`, cells can be selected
+ * (click, drag, Shift+click, or a row or column header), copied with Ctrl/Cmd+C, and attached to
+ * the message being written. Give it a `key` per sheet, so another sheet starts unselected.
+ */
+function SheetGrid({
+  shown,
+  name,
+  onPick,
+  empty = 'This sheet is empty.',
+  held,
+}: {
+  shown: Workbook['shown'];
+  name: string;
+  onPick?: (cells: PickedCells) => void;
+  empty?: string;
+  /** Why the cells can't be attached right now; selecting and copying still work. */
+  held?: string;
+}) {
+  const cols = shown.rows.reduce((m, r) => Math.max(m, r.length), 0);
+  const rowCount = shown.rows.length;
 
   // The selection: where it started and where it ends now, on the sheet shown.
   const [sel, setSel] = useState<{ anchor: Cell; focus: Cell } | null>(null);
@@ -61,10 +151,7 @@ export function SheetPreview({ projectId, path, version, onPick }: { projectId: 
   }, []);
   const bounds = sel && onPick ? boundsOf(sel.anchor, sel.focus) : null;
   const live = bounds && bounds.r1 < rowCount && bounds.c1 < cols ? bounds : null;
-  // Another sheet, or a reload that no longer reaches the selection, starts without one.
-  const shownIndex = shown?.index;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a different sheet is the signal to drop it
-  useEffect(() => setSel(null), [shownIndex]);
+  // A reload that no longer reaches the selection drops it (another sheet is another grid: see `key`).
   const stale = !!bounds && !live;
   useEffect(() => {
     if (stale) setSel(null);
@@ -103,7 +190,7 @@ export function SheetPreview({ projectId, path, version, onPick }: { projectId: 
     if (e.key === 'Escape' && sel) {
       setSel(null);
       e.stopPropagation();
-    } else if (live && shown && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c') {
+    } else if (live && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c') {
       e.preventDefault();
       // The grid's own text can't be selected while it picks cells, so Ctrl+C copies the selection.
       const block = shown.rows.slice(live.r0, live.r1 + 1).map((r) => Array.from({ length: live.c1 - live.c0 + 1 }, (_, i) => r[live.c0 + i] ?? ''));
@@ -111,70 +198,46 @@ export function SheetPreview({ projectId, path, version, onPick }: { projectId: 
     }
   };
   const attach = () => {
-    if (!live || !shown || !wb || !onPick) return;
+    if (!live || !onPick || held) return;
     const { rows, cut } = cellsIn(shown.rows, live);
-    onPick({ sheet: wb.sheets[shown.index]?.name ?? '', range: rangeName(live), rows, cut });
+    onPick({ sheet: name, range: rangeName(live), rows, cut });
   };
 
+  const count = live ? (live.r1 - live.r0 + 1) * (live.c1 - live.c0 + 1) : 0;
   return (
-    <div className="sheet-preview">
-      {wb && wb.sheets.length > 1 && (
-        <div className="sheet-tabs" role="tablist" aria-label="Sheets">
-          {wb.sheets.map((s, i) => (
-            <button
-              key={i}
-              type="button"
-              role="tab"
-              aria-selected={i === shown?.index}
-              className={cx('sheet-tab', i === shown?.index && 'active', s.hidden && 'hidden-sheet')}
-              title={s.hidden ? 'Hidden in Excel' : undefined}
-              onClick={() => setSheet(i)}
-            >
-              {s.name}
-              {s.hidden && ' (hidden)'}
-            </button>
-          ))}
-        </div>
-      )}
-      {loading && (
-        <div className="doc-preview-status" role="status">
-          <span className="spinner" aria-hidden /> {wb ? 'Updating…' : 'Reading the workbook…'}
-        </div>
-      )}
-      {error && !loading && (
-        <div className="doc-preview-error" role="alert">
-          {error}
-        </div>
-      )}
-      {shown?.truncated && (
+    <>
+      {shown.truncated && shown.rows.length > 0 && (
         <p className="doc-preview-note">
-          Showing the first {shown.rows.length} rows and {cols} columns of {shown.rowCount} × {shown.colCount}.
+          {shown.more
+            ? `Showing the first ${shown.rows.length} rows${cols < shown.colCount ? ` and ${cols} of ${shown.colCount} columns` : ''}; the file has more.`
+            : `Showing the first ${shown.rows.length} rows and ${cols} columns of ${shown.rowCount} × ${shown.colCount}.`}
         </p>
       )}
-      {wb && shown && !shown.rows.length && <p className="doc-preview-note">This sheet is empty.</p>}
-      {shown && shown.rows.length > 0 && onPick && (
+      {!shown.rows.length && <p className="doc-preview-note">{shown.more ? 'The first row is too long to show here.' : empty}</p>}
+      {shown.rows.length > 0 && onPick && (
         <div className="sheet-selbar">
           {live ? (
             <>
               <span className="sheet-range">{rangeName(live)}</span>
-              <span className="sheet-count">{(live.r1 - live.r0 + 1) * (live.c1 - live.c0 + 1) === 1 ? '1 cell' : `${(live.r1 - live.r0 + 1) * (live.c1 - live.c0 + 1)} cells`}</span>
-              <button type="button" className="btn sm" onClick={attach}>
+              <span className="sheet-count">{count === 1 ? '1 cell' : `${count} cells`}</span>
+              <button type="button" className="btn sm" onClick={attach} disabled={!!held} title={held}>
                 Attach to message
               </button>
               <button type="button" className="btn sm ghost" onClick={() => setSel(null)}>
                 Clear
               </button>
+              {held && <span className="sheet-hint">{held}</span>}
             </>
           ) : (
             <span className="sheet-hint">Select cells to attach them to your message.</span>
           )}
         </div>
       )}
-      {shown && shown.rows.length > 0 && (
+      {shown.rows.length > 0 && (
         <div className="sheet-scroll">
           <table
             className={cx('sheet-grid', onPick && 'pickable')}
-            aria-label={wb?.sheets[shown.index]?.name}
+            aria-label={name}
             onMouseDown={onDown}
             onMouseMove={onMove}
             onKeyDown={onPick ? onKey : undefined}
@@ -198,7 +261,7 @@ export function SheetPreview({ projectId, path, version, onPick }: { projectId: 
           </table>
         </div>
       )}
-    </div>
+    </>
   );
 }
 
