@@ -35,7 +35,7 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
   const segments: Segment[] = [];
   const substitutions: string[] = [];
   const stack: Frame[] = [];
-  const heredocs: { delim: string | null; strip: boolean }[] = [];
+  const heredocs: { delim: string | null; strip: boolean; quoted: boolean }[] = [];
   let cur = '';
   let after: Segment['after'] = '';
   let wordStart = true;
@@ -47,11 +47,14 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
   };
   const close = (end: number) => {
     const f = stack.pop();
-    if (f?.subst && !stack.some((s) => s.subst)) substitutions.push(cmd.slice(f.start, end));
+    if (!f?.subst || stack.some((s) => s.subst)) return;
+    // Inside `…` bash reads \` \$ and \\ as the plain characters before running the text: `echo \`id\``.
+    const body = cmd.slice(f.start, end);
+    substitutions.push(f.kind === 'bt' ? body.replace(/\\([\\`$])/g, '$1') : body);
   };
   const inside = (kind: Frame['kind']) => stack.some((f) => f.kind === kind);
   const separator = (op: string): Segment['after'] => (op === '|&' ? '|' : (op as Segment['after']));
-  const bodyLine = (line: string) => {
+  const bodyLine = (line: string, quoted: boolean) => {
     const re = /&&|\|\||\|&|[;&|]/g;
     let last = 0;
     for (let m = re.exec(line); m; m = re.exec(line)) {
@@ -61,8 +64,9 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
     }
     cur = line.slice(last);
     push('\n');
-    // $(…) in an unquoted body runs; flag it in any body, to be safe.
-    substitutions.push(...scanShell(line).substitutions);
+    // $(…) in an unquoted body runs. A body whose delimiter is quoted ('E' or "E") is text: commit
+    // messages written with <<'EOF' would otherwise be read as running what they mention.
+    if (!quoted) substitutions.push(...scanShell(line).substitutions);
   };
   // Opens $(( $( ${ $[ or ` at i, if there is one; returns how many characters it took.
   const opensNested = (i: number, inDq: boolean): number => {
@@ -266,7 +270,7 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
       // other differently, and a body without one never ends here (it is split as data to the end).
       const op = cmd[i + 2] === '-' ? '<<-' : '<<';
       const word = cmd.slice(i + op.length).match(/^[ \t]*(?:'([\w.+\-@%:,=/]+)'|"([\w.+\-@%:,=/]+)"|([\w.+\-@%:,=/]+))(?=[\s;&|<>()]|$)/);
-      heredocs.push({ delim: word ? (word[1] ?? word[2] ?? word[3]) : null, strip: op === '<<-' });
+      heredocs.push({ delim: word ? (word[1] ?? word[2] ?? word[3]) : null, strip: op === '<<-', quoted: !!word && word[3] === undefined });
       cur += op;
       i += op.length - 1;
       wordStart = true;
@@ -290,14 +294,25 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
       push('\n');
       let k = i + 1;
       for (const h of heredocs.splice(0)) {
+        const body: string[] = [];
+        let ended = false;
+        // Bash may end a body at a line that only starts with the delimiter (`EOF)` inside $(…)).
+        let doubt = false;
         while (k < cmd.length) {
           const end = cmd.indexOf('\n', k);
           const stop = end < 0 ? cmd.length : end;
           const line = cmd.slice(k, stop);
           k = stop + 1;
-          if (h.delim !== null && (h.strip ? line.replace(/^\t+/, '') : line) === h.delim) break;
-          bodyLine(line);
+          const bare = h.strip ? line.replace(/^\t+/, '') : line;
+          if (h.delim !== null && bare === h.delim) {
+            ended = true;
+            break;
+          }
+          if (h.delim && bare.startsWith(h.delim)) doubt = true;
+          body.push(line);
         }
+        // Text only when it surely is: a quoted delimiter, found where bash finds it.
+        for (const line of body) bodyLine(line, h.quoted && ended && !doubt);
       }
       i = k - 1;
       continue;

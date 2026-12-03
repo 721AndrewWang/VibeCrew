@@ -372,3 +372,165 @@ describe('variables set before a command', () => {
     expect(rulesAllow(['Bash(npx vitest *)'], 'Bash', { command: 'CI=1 NODE_OPTIONS=--require=/tmp/x.js npx vitest run' }, '/p')).toBe(false);
   });
 });
+
+describe('commands inside substitutions', () => {
+  const allow = (rules: string[], command: string) => rulesAllow(rules, 'Bash', { command }, cwd);
+
+  it('are not covered by the rule for the command around them', () => {
+    expect(allow(['Bash(npm test:*)'], 'npm test $(rm -rf ~)')).toBe(false);
+    expect(allow(['Bash(npm test:*)'], 'npm test `rm -rf ~`')).toBe(false);
+    expect(allow(['Bash(npm test:*)'], 'npm test <(rm -rf ~)')).toBe(false);
+    expect(allow(['Bash(npm test:*)'], 'npm test >(rm -rf ~)')).toBe(false);
+    expect(allow(['Bash(npm test:*)'], 'npm test "$(true; rm -rf ~)"')).toBe(false);
+    // Nested: the inner command needs a rule of its own too.
+    expect(allow(['Bash(npm test:*)', 'Bash(echo:*)'], 'npm test $(echo $(rm -rf ~))')).toBe(false);
+  });
+
+  it('are allowed when a rule covers them or they only read', () => {
+    expect(allow(['Bash(npm test:*)', 'Bash(git rev-parse:*)'], 'npm test $(git rev-parse HEAD)')).toBe(true);
+    expect(allow(['Bash(npm test:*)'], 'npm test $(cat files.txt)')).toBe(true);
+    expect(allow(['Bash(npm test:*)'], 'npm test `pwd`')).toBe(true);
+    expect(allow(['Bash(diff:*)'], 'diff <(ls a) <(ls b)')).toBe(true);
+  });
+
+  it('are matched by ask rules and blocked actions', () => {
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash('echo $(git push)'), cwd)).toBe('Bash(git push:*)');
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash('npm test `git push`'), cwd)).toBe('Bash(git push:*)');
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash('cat <(git push)'), cwd)).toBe('Bash(git push:*)');
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash('X="$(git push)" npm test'), cwd)).toBe('Bash(git push:*)');
+    expect(matchingRule(['Bash(rm:*)'], 'Bash', bash('npm test $(echo $(rm -rf ~))'), cwd)).toBe('Bash(rm:*)');
+  });
+
+  it('take little time to read, however deep they nest', () => {
+    const t = Date.now();
+    for (const command of [`${'$('.repeat(2000)}rm -rf ~${')'.repeat(2000)}`, `${'echo "$('.repeat(1000)}x${')"'.repeat(1000)}`, '`a` '.repeat(3000)]) {
+      rulesAllow(['Bash(echo:*)'], 'Bash', { command }, cwd);
+      askRuleFor(['Bash(rm:*)'], 'Bash', { command }, cwd);
+    }
+    // 2.6 s before the depth limit; well under a second with it, even with the suite running alongside.
+    expect(Date.now() - t).toBeLessThan(1000);
+    // Past the depth read in full, an allow rule covers nothing and ask rules still see the command.
+    const deep = (n: number, inner: string) => `${'echo $('.repeat(n)}${inner}${')'.repeat(n)}`;
+    expect(rulesAllow(['Bash(echo:*)'], 'Bash', bash(deep(3, 'pwd')), cwd)).toBe(true);
+    expect(rulesAllow(['Bash(echo:*)'], 'Bash', bash(deep(200, 'pwd')), cwd)).toBe(false);
+    for (const inner of ['rm -rf ~', 'true; rm -rf ~', '`rm -rf ~`', 'cat <(rm -rf ~)']) expect(askRuleFor(['Bash(rm:*)'], 'Bash', bash(deep(200, inner)), cwd), inner).toBe('Bash(rm:*)');
+  });
+
+  it('are read inside backticks the way bash reads them', () => {
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash('echo `echo \\`git push\\``'), cwd)).toBe('Bash(git push:*)');
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash('echo `echo \\$(git push)`'), cwd)).toBe('Bash(git push:*)');
+  });
+
+  it('are not read in a heredoc body bash leaves as text', () => {
+    const msg = (body: string) => `git commit -m "$(cat <<'EOF'\n${body}\nEOF\n)"`;
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash(msg('Let a bot run `git push` safely')), cwd)).toBe(null);
+    expect(matchingRule(['Bash(rm -rf *)'], 'Bash', bash(`gh pr create --body "$(cat <<'EOF'\nNever \`rm -rf build\` here\nEOF\n)"`), cwd)).toBe(null);
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash(`cat <<"EOF" > notes.md\nRun $(git push) to ship\nEOF`), cwd)).toBe(null);
+    // Inside $(…) bash ends the body at `EOF)` (checked with bash 5.2); what follows runs.
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash(`x=$(cat <<'EOF'\nhi\nEOF)\necho $(git push)`), cwd)).toBe('Bash(git push:*)');
+    // A body that never reaches its delimiter is read as if it could run.
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash(`cat <<'EOF'\nRun $(git push)`), cwd)).toBe('Bash(git push:*)');
+    // Unquoted, the body's $(…) runs.
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash('cat <<EOF > notes.md\nRun $(git push) to ship\nEOF'), cwd)).toBe('Bash(git push:*)');
+  });
+
+  it('make a part not harmless, process substitution included', () => {
+    expect(harmless('cat <(rm -rf ~)')).toBe(false);
+    expect(decide(bot(), 'edits', 'Bash', bash('cat <(rm -rf ~)'), cwd, {}).behavior).toBe('ask');
+  });
+});
+
+describe('shell reserved words and grouping', () => {
+  const forms = [
+    'if true; then git push; fi',
+    'if false; then :; else git push; fi',
+    'while git push; do :; done',
+    '{ git push; }',
+    '! git push',
+    '(git push)',
+    '(cd a && git push)',
+    'time git push',
+    'for i in 1; do git push; done',
+    'if X=1 git push; then :; fi',
+    'case x in a) git push;; esac',
+    'case x in a) true;; b|c) git push;; esac',
+  ];
+
+  it('do not hide a command from an ask rule', () => {
+    for (const cmd of forms) {
+      expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash(cmd), cwd), cmd).toBe('Bash(git push:*)');
+      expect(matchingRule(['Bash(git push:*)'], 'Bash', bash(cmd), cwd), cmd).toBe('Bash(git push:*)');
+      expect(decide(bot(), 'auto', 'Bash', bash(cmd), cwd, {}).behavior, cmd).toBe('ask');
+    }
+  });
+
+  it('do not hide a command inside a substitution either', () => {
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash('echo $(if true; then git push; fi)'), cwd)).toBe('Bash(git push:*)');
+  });
+
+  it('let the rules "always allow" suggested cover the command', () => {
+    for (const cmd of ['{ npm test; npm run lint; } 2>&1 | tail -20', '(cd app && npm run dev)', 'if [ -f package.json ]; then make build; fi', '! git diff --quiet']) {
+      const rules = suggestRules('Bash', bash(cmd), cwd);
+      // `[ -f … ]` is a test, not a helper: it needs a rule of its own.
+      const extra = cmd.startsWith('if') ? ['Bash([ *)'] : [];
+      expect(rulesAllow([...rules, ...extra], 'Bash', bash(cmd), cwd), `${cmd} with ${rules}`).toBe(true);
+    }
+  });
+
+  it('do not make a name or a variable look like the command that runs', () => {
+    // Each runs `touch pwned` in bash (checked with bash -c).
+    const hidden: [string, string][] = [
+      ['Bash(npm test:*)', 'npm test; coproc cat { touch pwned; }'],
+      ['Bash(npm test:*)', 'npm test; coproc cat ( touch pwned )'],
+      ['Bash(make:*)', 'coproc make { touch pwned; }'],
+      ['Bash(npm test:*)', 'npm test; cat () { touch pwned; }; cat'],
+      ['Bash(npm test:*)', 'npm test; cat () ( touch pwned ); cat'],
+      ['Bash(make:*)', "make='a[$(touch pwned)]'; (( make ))"],
+      ['Bash(npm test:*)', 'case x in (npm test) touch pwned;; esac'],
+      ['Bash(npm test:*)', 'if (npm test) then touch pwned; fi'],
+      ['Bash(npm test:*)', 'if (npm test)then(touch pwned);fi'],
+      ['Bash(npm test:*)', 'while (npm test)do touch pwned;done'],
+    ];
+    for (const [rule, cmd] of hidden) expect(rulesAllow([rule, 'Bash(case:*)', 'Bash(esac:*)'], 'Bash', bash(cmd), cwd), cmd).toBe(false);
+    // Quoted and escaped brackets are only text.
+    expect(rulesAllow(['Bash(git commit:*)'], 'Bash', bash('git commit -m "fix(ui): x" -m \'a (b\' -m c\\)'), cwd)).toBe(true);
+  });
+
+  it('do not hide a command in a coprocess or a function body from an ask rule', () => {
+    for (const cmd of [
+      'coproc git push',
+      'coproc p { git push; }',
+      'f() { git push; }; f',
+      'f(){ git push; }; f',
+      'function f { git push; }; f',
+      'function f() (git push); f',
+      'f () ( git push ); f',
+      'if(git push); then :; fi',
+      'if true; then(git push); fi',
+      'if (true)then(git push);fi',
+      'until(true)do git push;done',
+      'time(git push)',
+      '!(git push)',
+      'case x in x) case y in y) git push;; esac;; esac',
+      'case x in @(x|y)) git push;; esac',
+      '>/dev/null git push',
+      '2>&1 git push',
+      '</dev/null git push',
+    ]) {
+      expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash(cmd), cwd), cmd).toBe('Bash(git push:*)');
+    }
+  });
+
+  it('do not make quoted text that mentions a case look like one', () => {
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash('git commit -m "Handle the case where a) git push is rejected"'), cwd)).toBe(null);
+    expect(matchingRule(['Bash(rm -rf *)'], 'Bash', bash('git commit -m "Fix case where 1) rm -rf build"'), cwd)).toBe(null);
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash('git commit -m "fix (then git push)"'), cwd)).toBe(null);
+  });
+
+  it('do not let an allow rule cover a redirection after the group', () => {
+    expect(rulesAllow(['Bash(npm test:*)'], 'Bash', bash('{ npm test; } > ~/.bashrc'), cwd)).toBe(false);
+    // (`(npm test) > x` is `npm test > x`, which a prefix rule covers like any other arguments.)
+    expect(rulesAllow(['Bash(echo:*)', 'Bash(for:*)'], 'Bash', bash('for i in 1; do echo; done > ~/.bashrc'), cwd)).toBe(false);
+    expect(rulesAllow(['Bash(echo:*)', 'Bash(for:*)'], 'Bash', bash('for i in 1; do echo; done 2>&1'), cwd)).toBe(true);
+  });
+});
