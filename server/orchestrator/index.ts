@@ -699,6 +699,12 @@ async function runTurn(job: Job) {
   const turn: Running = { job, msg, session, stream, gate, inbox: [], injected: new Set() };
   running.set(chat.id, turn);
   try {
+    // The project's documents, read before the bot can change them (the chat already counts as busy).
+    await recorder?.start();
+    if (stream.stopped) throw new Error('Stopped before the bot started');
+    // Settings changes or the idle sweep may have closed the session meanwhile: take the current one.
+    session = getSession(chat, bot, project);
+    turn.session = session;
     let result: Awaited<ReturnType<typeof session.run>>;
     try {
       result = await session.run(contentFor(session), hooks);
@@ -732,7 +738,7 @@ async function runTurn(job: Job) {
 
   if (project) lastTurnEnd.set(project.id, Date.now());
   settleMidTurn(chat.id, bot.id, turn);
-  const recorded = recorder?.finish();
+  const recorded = await recorder?.finish();
   if (recorded) {
     msg.changes = { files: recorded.files.map((f) => f.path) };
     bus.emit({ t: 'turn', turn: summarize(recorded) });

@@ -115,6 +115,17 @@ export interface TurnDiff {
   binary?: boolean;
   tooLarge?: boolean;
   source: 'tool' | 'watch';
+  /** Word and PowerPoint files: their text before and after the turn, and now. */
+  textBefore?: string | null;
+  textAfter?: string | null;
+  currentText?: string | null;
+}
+
+/** A file's changes: a unified diff, or for Word and PowerPoint files their text before and after. */
+export interface FileDiff {
+  diff: string;
+  /** null: the file isn't there; missing (undefined): it couldn't be read. */
+  doc?: { before?: string | null; after?: string | null };
 }
 
 export interface UploadResult {
@@ -166,7 +177,7 @@ export const api = {
   workspace: (chatId: string) => get<WorkspaceStatus>(`/api/chats/${chatId}/workspace`),
   createWorkspace: (chatId: string) => post<Project>(`/api/chats/${chatId}/workspace`),
   removeWorkspace: (chatId: string, deleteBranch = false) => del(`/api/chats/${chatId}/workspace${deleteBranch ? '?deleteBranch=1' : ''}`),
-  workspaceDiff: (chatId: string, path: string) => get<{ diff: string }>(`/api/chats/${chatId}/workspace/diff?path=${q(path)}`),
+  workspaceDiff: (chatId: string, path: string) => get<FileDiff>(`/api/chats/${chatId}/workspace/diff?path=${q(path)}`),
   mergeWorkspace: (chatId: string, message?: string) => post<WorkspaceMergeResult>(`/api/chats/${chatId}/workspace/merge`, { message }),
   suggestCommitMessage: (chatId: string) => post<{ message: string }>(`/api/chats/${chatId}/workspace/commit-message`, {}),
   syncWorkspace: (chatId: string) => post<WorkspaceMergeResult>(`/api/chats/${chatId}/workspace/sync`),
@@ -191,7 +202,7 @@ export const api = {
   devLogs: (id: string) => get<{ logs: string; state: DevServerState }>(`/api/projects/${id}/dev/logs`),
   terminals: (id: string) => get<{ id: string; title: string; exited: boolean }[]>(`/api/projects/${id}/terminals`),
   git: (id: string) => get<GitStatus>(`/api/projects/${id}/git`),
-  gitDiff: (id: string, path: string) => get<{ diff: string }>(`/api/projects/${id}/git/diff?path=${q(path)}`),
+  gitDiff: (id: string, path: string) => get<FileDiff>(`/api/projects/${id}/git/diff?path=${q(path)}`),
   commit: (id: string, message: string) => post<GitStatus>(`/api/projects/${id}/git/commit`, { message }),
   screenshot: (id: string, path: string, device: string, fullPage = false) => post<UploadResult>(`/api/projects/${id}/screenshot`, { path, device, fullPage }),
   fs: (path?: string) => get<{ path: string; parent: string | null; home: string; entries: { name: string; path: string; isProject: boolean }[] }>(`/api/fs${path ? `?path=${q(path)}` : ''}`),
