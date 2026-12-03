@@ -6,6 +6,12 @@ import { SERVER_ERROR_LIMIT } from '../../shared/defaults';
 // Python 3, Vite and Next.js print.
 
 const ROOT = '/home/u/app';
+/**
+ * Time a pathological input may take. These tests catch quadratic blowups, which took 8 to 15 s
+ * before they were fixed; a CI runner shares its CPUs with the whole suite, so it gets three times
+ * the local budget, still far below that.
+ */
+const budget = (ms: number) => (process.env.CI ? ms * 3 : ms);
 
 function collect(...chunks: string[]) {
   const c = new ErrorCollector(ROOT, () => 1000);
@@ -285,7 +291,7 @@ describe('output as real dev servers print it', () => {
     const t = Date.now();
     for (let i = 0; i < 400; i++) c.feed(big);
     c.feed('\u001b]0;' + 'y'.repeat(64 * 1024));
-    expect(Date.now() - t).toBeLessThan(1000);
+    expect(Date.now() - t).toBeLessThan(budget(1000));
     c.feed('\n\u001b[3');
     c.feed('1mError: split\u001b[0m\n');
     c.flush();
@@ -299,7 +305,7 @@ describe('colour codes', () => {
     const t = Date.now();
     c.feed(`${'\u001b]'.repeat(30_000)}\nError: after\n`);
     c.flush();
-    expect(Date.now() - t).toBeLessThan(500);
+    expect(Date.now() - t).toBeLessThan(budget(500));
     expect(c.list().map((e) => e.title)).toEqual(['Error: after']);
   });
 });
@@ -312,6 +318,6 @@ describe('frames a project could write to stall Crew', () => {
     c.feed(`Error: x\n${`${line}\n`.repeat(60)}`);
     c.feed(`Error: y\n${`    at ${'/'.repeat(64 * 1024)}\n`.repeat(60)}`);
     c.flush();
-    expect(Date.now() - t).toBeLessThan(1000);
+    expect(Date.now() - t).toBeLessThan(budget(1000));
   });
 });
