@@ -18,7 +18,7 @@ import { initIfNeeded } from './entities';
 import { stopGateway, syncGateway } from './gateway';
 import { closeGithub, startGithub } from './github';
 import { stopBroker, syncBroker } from './hardening/broker';
-import { agentPeer, fence, refuse } from './hardening/fence';
+import { agentPeer, DEV_REQUEST_HEADER, fence, refuse, refuseDevRequests } from './hardening/fence';
 import { redactForUi } from './hardening/redactor';
 import { installRedaction, redactResponses } from './hardening/secrets';
 import { recoverJobs, stopAllJobs } from './jobs';
@@ -45,6 +45,7 @@ installRedaction();
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', false);
+app.use(refuseDevRequests);
 app.use(guard);
 // Processes Crew started (agents, their commands) may not drive Crew itself (ADR 104).
 app.use('/api', fence);
@@ -89,9 +90,9 @@ server.on('upgrade', (req, socket, head) => {
     socket.destroy();
     return;
   }
-  const agent = agentPeer(req.socket);
+  const agent = req.headers[DEV_REQUEST_HEADER] !== undefined ? -1 : agentPeer(req.socket);
   if (agent !== null) {
-    refuse(agent, 'WebSocket /ws');
+    if (agent > 0) refuse(agent, 'WebSocket /ws');
     socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
     socket.destroy();
     return;

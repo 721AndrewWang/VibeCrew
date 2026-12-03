@@ -200,7 +200,12 @@ export type Attachment =
    */
   | { kind: 'test'; id: ID; runner: TestRunner; file: string; titles: string[]; line?: number; message: string; stack?: string; cut?: boolean }
   /** An error from the dev server's output the user picked in the Terminal tab: as it was printed, and how often. */
-  | { kind: 'server_error'; id: ID; title: string; text: string; count?: number; cut?: boolean };
+  | { kind: 'server_error'; id: ID; title: string; text: string; count?: number; cut?: boolean }
+  /**
+   * A request from the API tab and what came back: `request` and `response` as text (first line,
+   * headers, body), `status` when a response came, and what the dev server printed meanwhile.
+   */
+  | { kind: 'http'; id: ID; method: string; path: string; status?: number; request: string; response: string; serverErrors?: string; cut?: boolean };
 
 export interface TextPart {
   type: 'text';

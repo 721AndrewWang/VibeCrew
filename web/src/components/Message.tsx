@@ -12,6 +12,7 @@ import {
   Network,
   Radio,
   Route,
+  Send,
   ServerCrash,
   ShieldCheck,
   Table2,
@@ -101,6 +102,11 @@ export function AttachmentChips({ items, onRemove, projectId }: { items: Attachm
             icon = <ServerCrash size={13} />;
             label = a.title;
             title = a.text;
+            break;
+          case 'http':
+            icon = <Send size={13} />;
+            label = `${a.method} ${a.path}${a.status ? ` · ${a.status}` : ''}`;
+            title = `${a.request.slice(0, 600)}\n\n${a.response.slice(0, 1400)}`;
             break;
           case 'recording':
             icon = <Film size={13} />;

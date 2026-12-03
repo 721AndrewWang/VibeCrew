@@ -28,7 +28,7 @@ function newId() {
 }
 
 /** One error from the dev server's output: its first line and count; open, the lines it took, the project's places in it, and attach. */
-function ServerErrorItem({ chat, project, error }: { chat: Chat; project: Project; error: ServerError }) {
+export function ServerErrorItem({ chat, project, error }: { chat: Chat; project: Project; error: ServerError }) {
   const [open, setOpen] = useState(false);
   const attach = () => {
     addAttachment(chat.id, { kind: 'server_error', id: attachmentId(), title: error.title, text: error.text, count: error.count });

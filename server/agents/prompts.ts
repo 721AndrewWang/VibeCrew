@@ -183,6 +183,7 @@ export function buildSystemAppend(opts: { bot: Bot; chat: Chat; project: Project
         ]
       : []),
     '  - dev_server: the dev server the preview depends on.',
+    '  - api_request: after changing an API, call it on the dev server (a path, not a URL) and read the response and the errors the server printed.',
     ...(worker?.speculative
       ? ['  - speculative_result: report whether you reproduced the problem, which files are your reproduction, and a short summary.']
       : ['  - remember: save what is worth keeping long term (user preferences, project conventions, pitfalls you hit).']),
@@ -247,6 +248,7 @@ const defuseDocumentPage = tagDefuser('document_page');
 const defuseSheetCells = tagDefuser('sheet_cells');
 const defuseTestFailure = tagDefuser('test_failure');
 const defuseServerError = tagDefuser('server_error');
+const defuseHttpExchange = tagDefuser('http_exchange');
 /** One cell's value on one line of the table: tabs and line breaks would move it to another cell. */
 const cellText = (v: string) => v.replace(/[\t\n\v\f\r\u0085\u2028\u2029]+/g, ' ');
 /** The column letters of a 1-based column number, and the reverse. */
@@ -362,6 +364,30 @@ function attachmentBlock(a: Attachment, budget = { left: PAGE_TEXT_BUDGET }): st
         lines.push(defuseServerError(untrusted('server-output', text)));
       }
       lines.push('</server_error>');
+      return lines.join('\n');
+    }
+    case 'http': {
+      const status = a.status ? ` status="${a.status}"` : '';
+      const lines = [
+        `<http_exchange method="${attr(String(a.method))}" path="${pathAttr(String(a.path))}"${status}>`,
+        "The user sent this request to the project's dev server from the API tab. Below is what was sent, what came back, and what the dev server printed meanwhile, as they were then; the code may have changed since. After a fix, send it again with api_request to check.",
+      ];
+      if (a.cut) lines.push('(Parts were shortened; send the request again to see all of it.)');
+      const parts: [string, string | undefined][] = [
+        ['http-request', a.request],
+        ['http-response', a.response],
+        ['server-output', a.serverErrors],
+      ];
+      for (const [source, text] of parts) {
+        if (!text) continue;
+        if (text.length > budget.left) {
+          lines.push(`(The ${source.replace('http-', '')} was left out to keep the message short.)`);
+          continue;
+        }
+        budget.left -= text.length;
+        lines.push(defuseHttpExchange(untrusted(source, text)));
+      }
+      lines.push('</http_exchange>');
       return lines.join('\n');
     }
     case 'recording':

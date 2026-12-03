@@ -105,6 +105,39 @@ function owner(inode: string, pids: number[]): number | null {
   return null;
 }
 
+/**
+ * Whether this local TCP port is the tree's alone: at least one process in `root`'s tree (it, or a
+ * process below it) listens on it, and nothing else does, on any address. Linux lets 127.0.0.2:P sit
+ * beside 127.0.0.1:P, so one listener of the tree's says nothing about where a connection to P lands.
+ * null where /proc can't tell (not Linux).
+ */
+export function listensInTree(port: number, root: number, procNet = '/proc/net'): boolean | null {
+  if (process.platform !== 'linux') return null;
+  const inodes: string[] = [];
+  for (const f of ['tcp', 'tcp6']) {
+    let text: string;
+    try {
+      text = fs.readFileSync(`${procNet}/${f}`, 'utf8');
+    } catch {
+      continue;
+    }
+    for (const line of text.split('\n').slice(1)) {
+      const cols = line.trim().split(/\s+/);
+      // State 0A: listening.
+      if (cols.length >= 10 && cols[3] === '0A' && Number.parseInt(cols[1].split(':').at(-1) || '', 16) === port && cols[9] !== '0') inodes.push(cols[9]);
+    }
+  }
+  const pids = [root, ...descendants(root)];
+  return inodes.length > 0 && inodes.every((inode) => owner(inode, pids) !== null);
+}
+
+/**
+ * Set on every request Crew sends to a project's dev server (server/apiRequest), and refused by Crew's
+ * own API: such a request comes from Crew's own process, which the fence would otherwise trust as the
+ * user's, so however its address was steered, it can't act for the user.
+ */
+export const DEV_REQUEST_HEADER = 'x-crew-dev-request';
+
 const verdicts = new WeakMap<net.Socket, number | null>();
 
 /** The pid of the process Crew started that is on the other end of this connection, or null. */
@@ -137,6 +170,17 @@ export function refuse(pid: number, what: string): string {
   log.warn(`refused ${what} from ${who}`);
   audit({ event: 'blocked', rule: 'crew-api', actor: {}, command: what, detail: `From ${who}: Crew's API is not open to agent processes.` });
   return FENCE_MESSAGE;
+}
+
+/**
+ * Express middleware for every path, before anything else: a request Crew sent to a dev server never
+ * gets an answer from Crew itself (the page's answer sets the access cookie; /api acts as the user).
+ */
+export function refuseDevRequests(req: Request, res: Response, next: NextFunction) {
+  if (req.headers[DEV_REQUEST_HEADER] === undefined) return next();
+  log.warn(`refused ${req.method} ${req.originalUrl}: a request Crew sent to a dev server`);
+  audit({ event: 'blocked', rule: 'crew-api', actor: {}, command: `${req.method} ${req.originalUrl}`, detail: 'A request Crew sent for the API tab or api_request reached Crew itself.' });
+  res.status(403).json({ error: FENCE_MESSAGE });
 }
 
 /** Express middleware for /api. */
