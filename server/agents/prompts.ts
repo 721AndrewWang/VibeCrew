@@ -184,6 +184,7 @@ export function buildSystemAppend(opts: { bot: Bot; chat: Chat; project: Project
       : []),
     '  - dev_server: the dev server the preview depends on.',
     '  - api_request: after changing an API, call it on the dev server (a path, not a URL) and read the response and the errors the server printed.',
+    '  - chart: after producing or changing an Excel or CSV file of numbers, look at it as a chart and check its numbers.',
     ...(worker?.speculative
       ? ['  - speculative_result: report whether you reproduced the problem, which files are your reproduction, and a short summary.']
       : ['  - remember: save what is worth keeping long term (user preferences, project conventions, pitfalls you hit).']),
@@ -249,6 +250,7 @@ const defuseSheetCells = tagDefuser('sheet_cells');
 const defuseTestFailure = tagDefuser('test_failure');
 const defuseServerError = tagDefuser('server_error');
 const defuseHttpExchange = tagDefuser('http_exchange');
+const defuseChart = tagDefuser('chart');
 /** One cell's value on one line of the table: tabs and line breaks would move it to another cell. */
 const cellText = (v: string) => v.replace(/[\t\n\v\f\r\u0085\u2028\u2029]+/g, ' ');
 /** The column letters of a 1-based column number, and the reverse. */
@@ -388,6 +390,21 @@ function attachmentBlock(a: Attachment, budget = { left: PAGE_TEXT_BUDGET }): st
         lines.push(defuseHttpExchange(untrusted(source, text)));
       }
       lines.push('</http_exchange>');
+      return lines.join('\n');
+    }
+    case 'chart': {
+      const lines = [
+        `<chart file="${pathAttr(String(a.path))}" type="${a.type}">`,
+        'The user drew this chart of the file in the Files tab. Its sheet, axis, series and numbers are below, as they were then; the file may have changed since. Use the chart tool to look at it yourself, before and after a change.',
+      ];
+      if (a.cut) lines.push('(Parts were shortened; draw it with the chart tool to see all of it.)');
+      const text = [a.sheet ? `sheet: ${a.sheet}` : '', String(a.summary)].filter(Boolean).join('\n');
+      if (text.length > budget.left) lines.push('(The numbers were left out to keep the message short. Draw it with the chart tool.)');
+      else {
+        budget.left -= text.length;
+        lines.push(defuseChart(untrusted('chart-data', text)));
+      }
+      lines.push('</chart>');
       return lines.join('\n');
     }
     case 'recording':

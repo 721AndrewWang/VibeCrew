@@ -189,6 +189,24 @@ export async function screenshot(opts: { projectId: string; path?: string; devic
   }
 }
 
+/**
+ * An SVG drawn as a PNG of `width` × `height` (a chart for a bot, shared/chart): with scripts off and
+ * every request refused, so whatever the markup holds it can only be a picture.
+ */
+export async function renderSvg(svg: string, width: number, height: number): Promise<Buffer> {
+  const b = await getBrowser();
+  touch();
+  const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 1, javaScriptEnabled: false, offline: true });
+  try {
+    const page = await ctx.newPage();
+    await page.route('**/*', (route) => route.abort());
+    await page.setContent(`<!doctype html><html><body style="margin:0">${svg}</body></html>`, { waitUntil: 'load', timeout: 10_000 });
+    return await page.screenshot({ clip: { x: 0, y: 0, width, height }, timeout: 10_000 });
+  } finally {
+    await ctx.close().catch(() => {});
+  }
+}
+
 export async function consoleCheck(opts: { projectId: string; path?: string; waitMs?: number; colorScheme?: ColorScheme }) {
   const url = await resolveUrl(opts.projectId, opts.path);
   const ctx = await newContext('desktop', opts.colorScheme);

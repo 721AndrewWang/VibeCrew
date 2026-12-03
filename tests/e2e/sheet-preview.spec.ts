@@ -187,6 +187,8 @@ test.describe('Excel files', () => {
     await expect(grid.locator('tbody tr').nth(1).locator('td')).toHaveText(['房租', '3400'], { timeout: 15_000 });
     await expect(grid.locator('tbody tr').first().locator('td')).toHaveText(['项目', '金额']);
     // Its text can't be edited here: saving it would lose the characters the browser couldn't read.
-    await expect(page.getByRole('group', { name: 'Show as' })).toHaveCount(0);
+    // (It can still be shown as a chart, so the switch is there, without Text.)
+    await expect(page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'Text' })).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'Chart' })).toHaveCount(1);
   });
 });
