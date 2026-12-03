@@ -34,7 +34,7 @@ import { sandboxOptions } from '../sandbox';
 import { skills } from '../skills';
 import { continueNote, leadContinues, stalledLead, stallNote } from '../stall';
 import { bots, chats, jobs, messages, projects, routines, settings, uid } from '../store';
-import { cleanServerError, cleanTestFailure } from '../testAttachment';
+import { cleanHttpExchange, cleanServerError, cleanTestFailure } from '../testAttachment';
 import { runTestsTool } from '../testTool';
 import { chatThread, closeThread, publishJobResult, publishTrigger, routineThread } from '../triggers';
 import { monthSpend, shareOfTurn, usageOf } from '../usage';
@@ -908,6 +908,7 @@ function keptAttachments(list: Attachment[] | undefined): Attachment[] | undefin
     .map((a) => a && cleanCells(a))
     .map((a) => a && cleanTestFailure(a))
     .map((a) => a && cleanServerError(a))
+    .map((a) => a && cleanHttpExchange(a))
     .filter((a): a is Attachment => a !== null);
   return kept.length ? kept : undefined;
 }

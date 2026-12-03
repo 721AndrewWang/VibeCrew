@@ -1,6 +1,8 @@
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { METHODS, parseHeaders } from '../../shared/http';
 import type { ConsoleEntry, Speculation } from '../../shared/types';
+import { exchangeText, sendRequest } from '../apiRequest';
 import { act, consoleCheck, debugTarget, screenshot } from '../browser';
 import { notify } from '../bus';
 import { asyncGuide, asyncProfileFor, asyncRefusal, shapeAsync } from '../channels/profiles';
@@ -317,6 +319,25 @@ export function crewServer(ctx: CrewContext) {
             ),
           ]
         : []),
+      tool(
+        'api_request',
+        "Send an HTTP request to the project's running dev server and get the response, with the errors the server printed meanwhile. Give a path (/api/items?x=1), never a host. Use it to check an API after changing it.",
+        {
+          method: z.enum(METHODS),
+          path: z.string().describe('The path on the dev server, starting with /'),
+          // Text, not a map: a map's JSON schema (propertyNames) makes Claude Code drop every Crew tool.
+          headers: z.string().optional().describe('Headers, one "Name: value" per line'),
+          body: z.string().optional().describe('The request body, e.g. JSON text (set Content-Type in headers)'),
+        },
+        async (args) => {
+          try {
+            const { headers, ...rest } = args;
+            return text(exchangeText(await sendRequest(projectId(), { ...rest, ...(headers && { headers: parseHeaders(headers) }) })));
+          } catch (e) {
+            return fail(`Not sent: ${(e as Error).message}`);
+          }
+        },
+      ),
       tool(
         'dev_server',
         "Manage the project's dev server (the preview depends on it): start (installs missing dependencies automatically), stop, restart, status, logs for recent output, or errors it printed since it started.",

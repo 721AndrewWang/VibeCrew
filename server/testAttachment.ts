@@ -1,4 +1,5 @@
 import { SERVER_ERROR_LIMIT, TEST_LIMIT } from '../shared/defaults';
+import { HTTP_PART } from '../shared/http';
 import type { Attachment } from '../shared/types';
 
 // A failing test from the Tests tab, attached to a message. The text is what the user's own tab
@@ -50,6 +51,30 @@ export function cleanServerError(a: Attachment): Attachment | null {
     title: title.replace(ONE_LINE, ' ').slice(0, SERVER_ERROR_LIMIT.title),
     text: text.slice(0, SERVER_ERROR_LIMIT.text),
     ...(count !== undefined && { count }),
+  };
+  return cut ? { ...clean, cut: true } : clean;
+}
+
+const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+
+/** A request and its response as a client sent them (the API tab), checked and capped, or null when it is not one. */
+export function cleanHttpExchange(a: Attachment): Attachment | null {
+  if (a.kind !== 'http') return a;
+  const { id, method, path, status, request, response, serverErrors } = a as Record<string, unknown>;
+  if (typeof id !== 'string' || typeof method !== 'string' || !HTTP_METHODS.has(method)) return null;
+  if (typeof path !== 'string' || !path.startsWith('/') || path.length > 2000 || /[\s\u0000-\u001f\u007f]/.test(path)) return null;
+  if (status !== undefined && !(typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 999)) return null;
+  if (typeof request !== 'string' || typeof response !== 'string' || (serverErrors !== undefined && typeof serverErrors !== 'string')) return null;
+  const cut = a.cut === true || [request, response, serverErrors ?? ''].some((t) => t.length > HTTP_PART);
+  const clean: Attachment = {
+    kind: 'http',
+    id: id.slice(0, 100),
+    method,
+    path,
+    ...(status !== undefined && { status }),
+    request: request.slice(0, HTTP_PART),
+    response: response.slice(0, HTTP_PART),
+    ...(serverErrors && { serverErrors: serverErrors.slice(0, HTTP_PART) }),
   };
   return cut ? { ...clean, cut: true } : clean;
 }

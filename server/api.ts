@@ -8,6 +8,7 @@ import { WORKER_ACTIVE } from '../shared/status';
 import type { Attachment, AuditEntry, Bootstrap, FilteredSource, GatewayProvider, GatewaySettings, RecordedStep, SourceRule } from '../shared/types';
 import { memoryFile, readMemory } from './agents/prompts';
 import { forgetDocBackups, listTurns, loadTurn, revertTurn, turnFileDiff } from './agents/recorder';
+import { sendRequest } from './apiRequest';
 import { auditEntries } from './audit';
 import { hasBrowser, screenshot } from './browser';
 import { bus } from './bus';
@@ -728,6 +729,8 @@ export function apiRouter() {
     else throw new HttpError(400, 'Unknown action');
     res.json(ds.state);
   });
+  // The API tab: a request to the project's own dev server (server/apiRequest).
+  r.post('/projects/:id/request', async (req, res) => res.json(await sendRequest(req.params.id, req.body ?? {})));
   // Errors in the dev server's output (server/logErrors), for the Terminal tab.
   r.get('/projects/:id/dev/errors', (req, res) => {
     getProject(req.params.id);

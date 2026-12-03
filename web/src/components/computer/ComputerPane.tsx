@@ -1,10 +1,11 @@
-import { ChevronLeft, FileCode2, FlaskConical, FolderPlus, GitBranch, GitCompareArrows, Globe, Maximize2, Minimize2, Play, RotateCw, Square, SquareTerminal, X } from 'lucide-react';
+import { ChevronLeft, FileCode2, FlaskConical, FolderPlus, GitBranch, GitCompareArrows, Globe, Maximize2, Minimize2, Play, RotateCw, Send, Square, SquareTerminal, X } from 'lucide-react';
 import { useEffect } from 'react';
 import type { Chat } from '../../../../shared/types';
 import { api } from '../../api';
 import { applyDevErrors, type ComputerTab, chatProjectId, openModal, setComputer, toast, useStore } from '../../store';
 import { cx } from '../../utils';
 import { Glyph } from '../ui';
+import { ApiTab } from './ApiTab';
 import { BrowserTab } from './BrowserTab';
 import { ChangesTab } from './ChangesTab';
 import { FilesTab } from './FilesTab';
@@ -16,6 +17,7 @@ const TABS: { id: ComputerTab; label: string; icon: typeof Globe }[] = [
   { id: 'files', label: 'Files', icon: FileCode2 },
   { id: 'terminal', label: 'Terminal', icon: SquareTerminal },
   { id: 'tests', label: 'Tests', icon: FlaskConical },
+  { id: 'api', label: 'API', icon: Send },
   { id: 'changes', label: 'Changes', icon: GitCompareArrows },
 ];
 
@@ -149,6 +151,9 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
           </div>
           <div className={cx('comp-panel', tab !== 'tests' && 'hidden')}>
             <TestsTab key={project.id} chat={chat} project={project} active={visible && tab === 'tests'} />
+          </div>
+          <div className={cx('comp-panel', tab !== 'api' && 'hidden')}>
+            <ApiTab key={project.id} chat={chat} project={project} />
           </div>
           <div className={cx('comp-panel', tab !== 'changes' && 'hidden')}>
             <ChangesTab key={project.id} chat={chat} project={project} active={visible && tab === 'changes'} />

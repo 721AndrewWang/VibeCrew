@@ -1,3 +1,4 @@
+import type { ApiExchange } from '../../shared/http';
 import type {
   Attachment,
   AuditEntry,
@@ -204,6 +205,7 @@ export const api = {
   dev: (id: string, action: 'start' | 'stop' | 'restart') => post<DevServerState>(`/api/projects/${id}/dev/${action}`),
   devUrl: (id: string, url: string) => post<DevServerState>(`/api/projects/${id}/dev/url`, { url }),
   devLogs: (id: string) => get<{ logs: string; state: DevServerState }>(`/api/projects/${id}/dev/logs`),
+  sendRequest: (id: string, req: { method: string; path: string; headers?: Record<string, string>; body?: string }) => post<ApiExchange>(`/api/projects/${id}/request`, req),
   devErrors: (id: string) => get<{ errors: ServerError[]; version: number }>(`/api/projects/${id}/dev/errors`),
   clearDevErrors: (id: string) => del(`/api/projects/${id}/dev/errors`),
   tests: (id: string) => get<{ run: TestRunState }>(`/api/projects/${id}/tests`),

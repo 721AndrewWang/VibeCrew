@@ -42,7 +42,7 @@ import { desktop } from './desktop';
 import { firstNotice } from './utils';
 
 export type View = 'chat' | 'bots' | 'skills' | 'routines' | 'projects' | 'triggers' | 'activity' | 'watchdog' | 'settings';
-export type ComputerTab = 'browser' | 'files' | 'terminal' | 'tests' | 'changes';
+export type ComputerTab = 'browser' | 'files' | 'terminal' | 'tests' | 'api' | 'changes';
 export type Device = 'fill' | 'desktop' | 'tablet' | 'mobile';
 
 export interface PreviewUi {

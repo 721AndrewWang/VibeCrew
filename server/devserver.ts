@@ -36,6 +36,11 @@ class DevServer {
     this.state = { projectId, status: 'stopped' };
   }
 
+  /** The dev server's process (its group leader), while it runs. */
+  pid(): number | undefined {
+    return this.proc?.pid;
+  }
+
   /** Whether Crew has started this dev server since it began: only then are its errors read. */
   started(): boolean {
     return !!this.collector;
