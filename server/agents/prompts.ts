@@ -246,6 +246,7 @@ export function buildSystemAppend(opts: { bot: Bot; chat: Chat; project: Project
 const defuseDocumentPage = tagDefuser('document_page');
 const defuseSheetCells = tagDefuser('sheet_cells');
 const defuseTestFailure = tagDefuser('test_failure');
+const defuseServerError = tagDefuser('server_error');
 /** One cell's value on one line of the table: tabs and line breaks would move it to another cell. */
 const cellText = (v: string) => v.replace(/[\t\n\v\f\r\u0085\u2028\u2029]+/g, ' ');
 /** The column letters of a 1-based column number, and the reverse. */
@@ -345,6 +346,22 @@ function attachmentBlock(a: Attachment, budget = { left: PAGE_TEXT_BUDGET }): st
         lines.push(defuseTestFailure(untrusted('test-output', text)));
       }
       lines.push('</test_failure>');
+      return lines.join('\n');
+    }
+    case 'server_error': {
+      const count = a.count ? ` count="${a.count}"` : '';
+      const lines = [
+        `<server_error${count}>`,
+        "The user picked this error from the dev server's output. It is the output as it was printed; the code may have changed since, so read the files before editing them. After a fix, make the request that failed again (browser_act, or a shell command) and check with dev_server (action errors) that it no longer appears.",
+      ];
+      if (a.cut) lines.push('(The output was shortened; dev_server (action errors) has the rest.)');
+      const text = String(a.text);
+      if (text.length > budget.left) lines.push('(The output was left out to keep the message short. Use dev_server (action errors) to read it.)');
+      else {
+        budget.left -= text.length;
+        lines.push(defuseServerError(untrusted('server-output', text)));
+      }
+      lines.push('</server_error>');
       return lines.join('\n');
     }
     case 'recording':

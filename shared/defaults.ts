@@ -98,3 +98,6 @@ export const CELLS_LIMIT = { rows: 200, cols: 50, cellChars: 500, chars: 20_000 
  * of the project's own stack frames, and of a report at most `files` files of `tests` tests each.
  */
 export const TEST_LIMIT = { message: 4000, stack: 4000, frames: 20, name: 20, title: 500, files: 2000, tests: 2000 } as const;
+
+/** The dev server errors Crew keeps per project, and how much of each (server/logErrors). */
+export const SERVER_ERROR_LIMIT = { errors: 50, text: 4000, lines: 60, title: 300 } as const;

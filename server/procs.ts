@@ -4,7 +4,8 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { type CleanEnvOptions, cleanEnv } from './config';
 
-export const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07/g;
+/** A colour or cursor code (CSI), or a title or link code (OSC, ended by BEL or ST). An OSC never spans another ESC, which keeps matching linear. */
+export const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 
 /**
  * `bash -c command` in `cwd`, detached into its own process group, with the cleaned environment.

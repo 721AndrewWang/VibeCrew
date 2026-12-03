@@ -24,12 +24,17 @@ function inProject(file: string, root: string): string | null {
   return rel.split(path.sep).join('/');
 }
 
-const FRAME = /(?:file:\/\/)?(\/[^\s():'"]+?):(\d+):(\d+)/g;
+const FRAME = /(?:file:\/\/)?(\/[^\s():'"]{1,500}?):(\d{1,7}):(\d{1,7})/g;
 
 /** The frames of a stack trace that are in the project's own code (not node_modules), first first. */
 export function projectFrames(text: string, root: string): TestFrame[] {
   const out: TestFrame[] = [];
-  for (const m of text.matchAll(FRAME)) {
+  // A stack line is short: reading only the start of each keeps a long line the project wrote from costing much.
+  const lines = text
+    .split('\n')
+    .map((l) => l.slice(0, 1000))
+    .join('\n');
+  for (const m of lines.matchAll(FRAME)) {
     const file = inProject(m[1], root);
     if (!file || file.split('/').includes('node_modules')) continue;
     out.push({ file, line: Number(m[2]), column: Number(m[3]) });

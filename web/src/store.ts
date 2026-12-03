@@ -25,6 +25,7 @@ import type {
   RouterInfo,
   Routine,
   SandboxStatus,
+  ServerError,
   ServerEvent,
   Skill,
   Speculation,
@@ -114,6 +115,10 @@ export interface AppState {
   devServers: Record<string, DevServerState>;
   previews: Record<string, PreviewInfo>;
   devLogs: Record<string, string>;
+  /** The errors in each project's dev server output (server/logErrors), oldest first. */
+  devErrors: Record<string, ServerError[]>;
+  /** Per project, the version of the newest error list taken (from the server's counter): an older reply never replaces it. */
+  devErrorsVersion: Record<string, number>;
   /** Each project's last test run (the Tests tab loads it, then events keep it live), and its output. */
   tests: Record<string, TestRunState>;
   testLogs: Record<string, string>;
@@ -225,6 +230,8 @@ export const useStore = create<AppState>(() => ({
   devServers: {},
   previews: {},
   devLogs: {},
+  devErrors: {},
+  devErrorsVersion: {},
   tests: {},
   testLogs: {},
   msgs: {},
@@ -433,6 +440,9 @@ export function applyEvent(ev: ServerEvent) {
     }
     case 'tests':
       applyTestRun(ev.state, 'live');
+      break;
+    case 'devserver_errors':
+      applyDevErrors(ev.projectId, ev.errors, ev.version);
       break;
     case 'tests_log': {
       const cur = (s.testLogs[ev.projectId] || '') + ev.data;
@@ -704,6 +714,13 @@ export function applyTestRun(run: TestRunState, from: 'live' | 'start' | 'fetch'
     return;
   }
   set({ tests: { ...s.tests, [run.projectId]: run }, ...(!sameRun && from !== 'fetch' && { testLogs: { ...s.testLogs, [run.projectId]: '' } }) });
+}
+
+/** Takes a project's error list from an event or a fetch, unless a newer one has been taken already. */
+export function applyDevErrors(projectId: string, errors: ServerError[], version: number) {
+  const s = get();
+  if (version < (s.devErrorsVersion[projectId] ?? 0)) return;
+  set({ devErrors: { ...s.devErrors, [projectId]: errors }, devErrorsVersion: { ...s.devErrorsVersion, [projectId]: version } });
 }
 
 export function openFileInEditor(projectId: string, path: string, line?: number) {
