@@ -3,16 +3,17 @@ import { z } from 'zod';
 import { METHODS, parseHeaders } from '../../shared/http';
 import type { ConsoleEntry, Speculation } from '../../shared/types';
 import { exchangeText, sendRequest } from '../apiRequest';
-import { act, consoleCheck, debugTarget, screenshot } from '../browser';
+import { act, consoleCheck, debugTarget, hasBrowser, renderSvg, screenshot } from '../browser';
 import { notify } from '../bus';
 import { asyncGuide, asyncProfileFor, asyncRefusal, shapeAsync } from '../channels/profiles';
+import { chartConfined, chartPath } from '../chartFile';
 import { devServer } from '../devserver';
 import { createDraft, type DraftFields, showCommand } from '../drafts';
 import { type JobHost, jobTools } from '../jobs/tools';
 import { serverErrorsText } from '../logErrors';
 import { ANSI } from '../procs';
 import { RECALL_TOOL, recallText } from '../recall';
-import { bots, messages, projects } from '../store';
+import { bots, messages, projects, settings } from '../store';
 import { RUN_TESTS_HELP, runTestsTool } from '../testTool';
 import { untrusted } from '../untrusted';
 import { appendMemory } from './prompts';
@@ -319,6 +320,40 @@ export function crewServer(ctx: CrewContext) {
             ),
           ]
         : []),
+      tool(
+        'chart',
+        "Draw a chart of an Excel (.xlsx) or CSV file in the project and see it, with each series' count, range, mean, first and last values. Check data you produced or changed with it. Without x and y, it picks a chart the data suits.",
+        {
+          path: z.string().describe('The file, relative to the project'),
+          sheet: z.string().optional().describe('The sheet, for a workbook (default: the first shown)'),
+          type: z.enum(['line', 'bar', 'scatter']).optional(),
+          x: z.string().optional().describe('The x column: its header, its letter, or "row"'),
+          y: z.array(z.string()).max(5).optional().describe('The columns to draw: headers or letters'),
+        },
+        async (args) => {
+          try {
+            const project = projects.get(projectId());
+            if (!project) return fail('This conversation is not linked to a project.');
+            const abs = chartPath(project, args.path, settings.get().denyRules || [], { botId: ctx.botId, botName: ctx.botName, chatId: ctx.chatId });
+            const r = await chartConfined(abs, project.path, args);
+            const content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[] = [];
+            // The numbers come whether or not the picture can be drawn.
+            let drawn = false;
+            if (hasBrowser())
+              try {
+                content.push({ type: 'image', data: (await renderSvg(r.svg, 800, 450)).toString('base64'), mimeType: 'image/png' });
+                drawn = true;
+              } catch {
+                /* no picture: the numbers say it */
+              }
+            content.push({ type: 'text', text: drawn ? r.text : `${r.text}\n(The picture couldn't be drawn: these are the numbers only.)` });
+            return { content };
+          } catch (e) {
+            return fail(`No chart: ${(e as Error).message}`);
+          }
+        },
+        { annotations: { readOnlyHint: true } },
+      ),
       tool(
         'api_request',
         "Send an HTTP request to the project's running dev server and get the response, with the errors the server printed meanwhile. Give a path (/api/items?x=1), never a host. Use it to check an API after changing it.",

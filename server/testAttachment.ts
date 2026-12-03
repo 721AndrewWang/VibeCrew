@@ -78,3 +78,26 @@ export function cleanHttpExchange(a: Attachment): Attachment | null {
   };
   return cut ? { ...clean, cut: true } : clean;
 }
+
+/** A chart as a client sent it (the Files tab's chart view), checked and capped, or null when it is not one. */
+export function cleanChart(a: Attachment): Attachment | null {
+  if (a.kind !== 'chart') return a;
+  const { id, path, sheet, type, x, ys, summary } = a as Record<string, unknown>;
+  if (typeof id !== 'string' || typeof path !== 'string' || !relativeFile(path)) return null;
+  if (type !== 'line' && type !== 'bar' && type !== 'scatter') return null;
+  if (typeof x !== 'string' || typeof summary !== 'string' || (sheet !== undefined && typeof sheet !== 'string')) return null;
+  if (!Array.isArray(ys) || !ys.length || !ys.every((y) => typeof y === 'string')) return null;
+  const oneLine = (t: string, n: number) => t.replace(ONE_LINE, ' ').slice(0, n);
+  const cut = a.cut === true || summary.length > 4000 || ys.length > 5 || (ys as string[]).some((y) => y.length > 200) || x.length > 200;
+  const clean: Attachment = {
+    kind: 'chart',
+    id: id.slice(0, 100),
+    path,
+    ...(sheet !== undefined && { sheet: oneLine(sheet, 100) }),
+    type,
+    x: oneLine(x, 200),
+    ys: (ys as string[]).slice(0, 5).map((y) => oneLine(y, 200)),
+    summary: summary.slice(0, 4000),
+  };
+  return cut ? { ...clean, cut: true } : clean;
+}

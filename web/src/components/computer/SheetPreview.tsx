@@ -3,6 +3,7 @@ import { parseCsv } from '../../../../shared/csv';
 import type { Workbook } from '../../../../shared/types';
 import { api } from '../../api';
 import { cx } from '../../utils';
+import { ChartView, type PickedChart } from './ChartView';
 import { asTsv, boundsOf, type Cell, cellsIn, columnName, type PickedCells, rangeName } from './sheetSelection';
 
 const NUMBER = /^[-(]?[$€£¥]?\s?[\d,]*\.?\d+(%|E[+-]?\d+)?\)?$/i;
@@ -19,6 +20,7 @@ export function SheetPreview({
   version,
   empty,
   onPick,
+  chart,
 }: {
   projectId: string;
   path: string;
@@ -26,6 +28,8 @@ export function SheetPreview({
   /** What an empty sheet says. */
   empty?: string;
   onPick?: (cells: PickedCells) => void;
+  /** Shown as a chart instead of a grid; attaching one hands it here, with the sheet's name. */
+  chart?: { onAttach: (c: PickedChart, sheet?: string) => void };
 }) {
   const [wb, setWb] = useState<Workbook | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -89,7 +93,15 @@ export function SheetPreview({
           {error}
         </div>
       )}
-      {wb && shown && <SheetGrid key={shown.index} shown={shown} name={wb.sheets[shown.index]?.name ?? ''} empty={empty} onPick={onPick} />}
+      {wb && shown && chart && (
+        <ChartView
+          key={shown.index}
+          rows={shown.rows}
+          partial={shown.truncated || !!shown.more}
+          onAttach={(c) => chart.onAttach(c, wb.sheets.length > 1 || !/\.(csv|tsv)$/i.test(path) ? wb.sheets[shown.index]?.name : undefined)}
+        />
+      )}
+      {wb && shown && !chart && <SheetGrid key={shown.index} shown={shown} name={wb.sheets[shown.index]?.name ?? ''} empty={empty} onPick={onPick} />}
     </div>
   );
 }
@@ -98,7 +110,19 @@ export function SheetPreview({
  * A CSV or TSV file's text as a table, parsed here (shared/csv), so it follows edits made in the
  * text view before they are saved.
  */
-export function CsvTable({ text, path, unsaved, onPick }: { text: string; path: string; unsaved?: boolean; onPick?: (cells: PickedCells) => void }) {
+export function CsvTable({
+  text,
+  path,
+  unsaved,
+  onPick,
+  chart,
+}: {
+  text: string;
+  path: string;
+  unsaved?: boolean;
+  onPick?: (cells: PickedCells) => void;
+  chart?: { onAttach: (c: PickedChart) => void };
+}) {
   const shown = useMemo((): Workbook['shown'] => {
     const t = parseCsv(text, { delimiter: /\.tsv$/i.test(path) ? '\t' : undefined, maxRows: 1000, maxCols: 100 });
     return { index: 0, rows: t.rows, rowCount: t.rows.length, colCount: t.colCount, truncated: t.more || t.colCount > 100, ...(t.more && { more: true }) };
@@ -106,13 +130,22 @@ export function CsvTable({ text, path, unsaved, onPick }: { text: string; path: 
   const name = (path.split('/').pop() ?? path).replace(/\.(csv|tsv)$/i, '');
   return (
     <div className="sheet-preview">
-      <SheetGrid
-        shown={shown}
-        name={name}
-        onPick={onPick}
-        empty="This file is empty."
-        held={unsaved ? 'Save the file to attach its cells: the bot reads the file, not these unsaved edits.' : undefined}
-      />
+      {chart ? (
+        <ChartView
+          rows={shown.rows}
+          partial={shown.truncated}
+          held={unsaved ? 'Save the file to attach the chart: the bot reads the file, not these unsaved edits.' : undefined}
+          onAttach={chart.onAttach}
+        />
+      ) : (
+        <SheetGrid
+          shown={shown}
+          name={name}
+          onPick={onPick}
+          empty="This file is empty."
+          held={unsaved ? 'Save the file to attach its cells: the bot reads the file, not these unsaved edits.' : undefined}
+        />
+      )}
     </div>
   );
 }

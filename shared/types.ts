@@ -205,7 +205,9 @@ export type Attachment =
    * A request from the API tab and what came back: `request` and `response` as text (first line,
    * headers, body), `status` when a response came, and what the dev server printed meanwhile.
    */
-  | { kind: 'http'; id: ID; method: string; path: string; status?: number; request: string; response: string; serverErrors?: string; cut?: boolean };
+  | { kind: 'http'; id: ID; method: string; path: string; status?: number; request: string; response: string; serverErrors?: string; cut?: boolean }
+  /** A chart the user drew in the Files tab: the file (and sheet), the chart's kind and columns, and its numbers as lines (shared/chart statsLines). */
+  | { kind: 'chart'; id: ID; path: string; sheet?: string; type: 'line' | 'bar' | 'scatter'; x: string; ys: string[]; summary: string; cut?: boolean };
 
 export interface TextPart {
   type: 'text';

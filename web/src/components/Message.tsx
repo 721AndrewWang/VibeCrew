@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ChartLine,
   Check,
   ChevronRight,
   CircleSlash,
@@ -107,6 +108,12 @@ export function AttachmentChips({ items, onRemove, projectId }: { items: Attachm
             icon = <Send size={13} />;
             label = `${a.method} ${a.path}${a.status ? ` · ${a.status}` : ''}`;
             title = `${a.request.slice(0, 600)}\n\n${a.response.slice(0, 1400)}`;
+            break;
+          case 'chart':
+            icon = <ChartLine size={13} />;
+            label = `${a.path.split('/').pop()} · ${a.ys.join(', ')} by ${a.x}`;
+            title = a.summary;
+            if (projectId) onClick = () => openFileInEditor(projectId, a.path);
             break;
           case 'recording':
             icon = <Film size={13} />;

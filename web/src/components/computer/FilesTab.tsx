@@ -1,10 +1,11 @@
-import { AtSign, ChevronRight, File, FileCode2, FileText, Folder, FolderOpen, Globe, PanelLeft, RefreshCw, Save, Table2 } from 'lucide-react';
+import { AtSign, ChartLine, ChevronRight, File, FileCode2, FileText, Folder, FolderOpen, Globe, PanelLeft, RefreshCw, Save, Table2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Chat, Project } from '../../../../shared/types';
 import { api, type FileContent, type TreeEntry } from '../../api';
 import { addAttachment, attachmentId, setComputer, toast, updatePreview, useStore } from '../../store';
 import { cx, fmtBytes } from '../../utils';
 import { Glyph } from '../ui';
+import type { PickedChart } from './ChartView';
 import { CodeEditor } from './CodeEditor';
 import { DocPreview } from './DocPreview';
 import { CsvTable, SheetPreview } from './SheetPreview';
@@ -41,7 +42,7 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
   /** Bumped when the open document changes on disk, so its preview loads again. */
   const [docVersion, setDocVersion] = useState(0);
   /** How a CSV file is shown; kept from one file to the next. */
-  const [csvView, setCsvView] = useState<'table' | 'text'>('table');
+  const [csvView, setCsvView] = useState<'table' | 'text' | 'chart'>('table');
   /** A line to show in the open file, from an "open at line" request (a stack frame in the Tests tab). */
   const [goto, setGoto] = useState<{ path: string; line: number; nonce: number } | undefined>();
   const loaded = useRef(false);
@@ -177,7 +178,12 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
   // Windows-1252 file) gets no text view: saving it would write the lost characters back as "�".
   const csvOnServer = isCsv && !!shownFile && (shownFile.content === undefined || shownFile.content.includes('\uFFFD'));
   const csvHasText = isCsv && !!shownFile && !csvOnServer;
-  const csvTable = isCsv && !!shownFile && (csvView === 'table' || !csvHasText);
+  const csvTable = isCsv && !!shownFile && (csvView !== 'text' || !csvHasText);
+  const asChart = csvView === 'chart';
+  const pickChart = (path: string, c: PickedChart, sheet?: string) => {
+    addAttachment(chat.id, { kind: 'chart', id: attachmentId(), path, ...(sheet && { sheet }), ...c });
+    toast('Chart attached', `${path} · ${c.ys.join(', ')} by ${c.x}`, 'success');
+  };
   const pickCells = (path: string, { sheet, range, rows, cut }: PickedCells) => {
     addAttachment(chat.id, { kind: 'cells', id: attachmentId(), path, sheet, range, rows, ...(cut && { cut }) });
     toast('Cells attached', `${path} · ${sheet}!${range}${cut ? ' (first part only)' : ''}`, 'success');
@@ -229,14 +235,24 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
                   <Globe size={13} /> Preview
                 </button>
               )}
-              {csvHasText && (
+              {(isCsv || (openPath && SHEET_EXT.test(openPath))) && (
                 <div className="seg" role="group" aria-label="Show as">
-                  <button type="button" className={cx('btn sm ghost', csvView === 'table' && 'on')} aria-pressed={csvView === 'table'} onClick={() => setCsvView('table')}>
+                  <button
+                    type="button"
+                    className={cx('btn sm ghost', (csvView === 'table' || (csvView === 'text' && !csvHasText)) && 'on')}
+                    aria-pressed={csvView === 'table' || (csvView === 'text' && !csvHasText)}
+                    onClick={() => setCsvView('table')}
+                  >
                     <Table2 size={13} /> Table
                   </button>
-                  <button type="button" className={cx('btn sm ghost', csvView === 'text' && 'on')} aria-pressed={csvView === 'text'} onClick={() => setCsvView('text')}>
-                    <FileText size={13} /> Text
+                  <button type="button" className={cx('btn sm ghost', csvView === 'chart' && 'on')} aria-pressed={csvView === 'chart'} onClick={() => setCsvView('chart')}>
+                    <ChartLine size={13} /> Chart
                   </button>
+                  {csvHasText && (
+                    <button type="button" className={cx('btn sm ghost', csvView === 'text' && 'on')} aria-pressed={csvView === 'text'} onClick={() => setCsvView('text')}>
+                      <FileText size={13} /> Text
+                    </button>
+                  )}
                 </div>
               )}
               <button
@@ -282,14 +298,36 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
             />
           )}
           {openPath && file && file.path === openPath && SHEET_EXT.test(openPath) && (
-            <SheetPreview key={`${project.id}:${openPath}`} projectId={project.id} path={openPath} version={docVersion} onPick={(cells) => pickCells(openPath, cells)} />
+            <SheetPreview
+              key={`${project.id}:${openPath}`}
+              projectId={project.id}
+              path={openPath}
+              version={docVersion}
+              onPick={(cells) => pickCells(openPath, cells)}
+              chart={asChart ? { onAttach: (c, sheet) => pickChart(openPath, c, sheet) } : undefined}
+            />
           )}
           {openPath &&
             csvTable &&
             (csvOnServer ? (
-              <SheetPreview key={`${project.id}:${openPath}`} projectId={project.id} path={openPath} version={docVersion} empty="This file is empty." onPick={(cells) => pickCells(openPath, cells)} />
+              <SheetPreview
+                key={`${project.id}:${openPath}`}
+                projectId={project.id}
+                path={openPath}
+                version={docVersion}
+                empty="This file is empty."
+                onPick={(cells) => pickCells(openPath, cells)}
+                chart={asChart ? { onAttach: (c) => pickChart(openPath, c) } : undefined}
+              />
             ) : (
-              <CsvTable key={`${project.id}:${openPath}`} text={text} path={openPath} unsaved={dirty} onPick={(cells) => pickCells(openPath, cells)} />
+              <CsvTable
+                key={`${project.id}:${openPath}`}
+                text={text}
+                path={openPath}
+                unsaved={dirty}
+                onPick={(cells) => pickCells(openPath, cells)}
+                chart={asChart ? { onAttach: (c) => pickChart(openPath, c) } : undefined}
+              />
             ))}
           {openPath && file && file.path === openPath && !IMAGE_EXT.test(openPath) && !DOC_EXT.test(openPath) && !SHEET_EXT.test(openPath) && !isCsv && (file.binary || file.tooLarge) && (
             <div className="empty">
