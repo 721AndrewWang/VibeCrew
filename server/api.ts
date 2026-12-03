@@ -14,6 +14,7 @@ import { bus } from './bus';
 import { channelRoutes } from './channels';
 import { authStatus, checkAuth, testConnection } from './claudeAuth';
 import { APP_VERSION, lanAddress, tailscaleAddress } from './config';
+import { csvPreview } from './csvPreview';
 import { BOT_TEMPLATES, MODEL_OPTIONS, PLUGINS } from './data/catalog';
 import { PROVIDER_PRESETS } from './data/providers';
 import { devServer, devServerStates } from './devserver';
@@ -686,9 +687,10 @@ export function apiRouter() {
   // Excel preview: one sheet at a time, as a grid of what its cells show (server/docText).
   r.get('/projects/:id/sheet-preview', async (req, res) => {
     const rel = str(req.query.path);
-    if (!/\.xlsx$/i.test(rel)) throw new HttpError(415, 'Only .xlsx files can be shown as sheets');
+    if (!/\.(xlsx|csv|tsv)$/i.test(rel)) throw new HttpError(415, 'Only .xlsx, .csv and .tsv files can be shown as sheets');
     const sheet = Number(req.query.sheet ?? -1);
-    const r = await sheetPreview(resolveInProject(getProject(req.params.id), rel), { sheet: Number.isInteger(sheet) ? sheet : -1 });
+    const abs = resolveInProject(getProject(req.params.id), rel);
+    const r = /\.xlsx$/i.test(rel) ? await sheetPreview(abs, { sheet: Number.isInteger(sheet) ? sheet : -1 }) : await csvPreview(abs);
     if ('workbook' in r) return res.json(r.workbook);
     const why: Record<typeof r.reason, [number, string]> = {
       missing: [404, 'File not found'],
@@ -698,6 +700,7 @@ export function apiRouter() {
       unreadable: [422, "This Excel file can't be read. It may be damaged, password-protected, or an older .xls saved as .xlsx."],
       timeout: [503, 'Reading this workbook took too long. Try again in a moment.'],
     };
+    if (r.reason === 'unreadable' && !/\.xlsx$/i.test(rel)) throw new HttpError(422, "This file can't be read. Crew may not have permission to open it.");
     const [status, message] = why[r.reason];
     throw new HttpError(status, message);
   });

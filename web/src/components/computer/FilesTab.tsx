@@ -1,4 +1,4 @@
-import { AtSign, ChevronRight, File, FileCode2, Folder, FolderOpen, Globe, PanelLeft, RefreshCw, Save } from 'lucide-react';
+import { AtSign, ChevronRight, File, FileCode2, FileText, Folder, FolderOpen, Globe, PanelLeft, RefreshCw, Save, Table2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Chat, Project } from '../../../../shared/types';
 import { api, type FileContent, type TreeEntry } from '../../api';
@@ -7,12 +7,15 @@ import { cx, fmtBytes } from '../../utils';
 import { Glyph } from '../ui';
 import { CodeEditor } from './CodeEditor';
 import { DocPreview } from './DocPreview';
-import { SheetPreview } from './SheetPreview';
+import { CsvTable, SheetPreview } from './SheetPreview';
+import type { PickedCells } from './sheetSelection';
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg|avif|ico|bmp)$/i;
 /** Shown as page images by the server (server/docPreview), not as text. */
 const DOC_EXT = /\.(docx|pptx|pdf)$/i;
 const SHEET_EXT = /\.xlsx$/i;
+/** Text, but shown as a table unless the user asks for the text. */
+const CSV_EXT = /\.(csv|tsv)$/i;
 
 function fileIcon(name: string) {
   if (/\.(html?|vue|svelte|astro)$/i.test(name)) return <Globe size={14} className="fi html" />;
@@ -37,6 +40,8 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
   const [flash, setFlash] = useState<Set<string>>(new Set());
   /** Bumped when the open document changes on disk, so its preview loads again. */
   const [docVersion, setDocVersion] = useState(0);
+  /** How a CSV file is shown; kept from one file to the next. */
+  const [csvView, setCsvView] = useState<'table' | 'text'>('table');
   const loaded = useRef(false);
 
   const loadDir = useCallback(
@@ -87,7 +92,11 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
       setFlash(new Set(lastChanged));
       const t = setTimeout(() => setFlash(new Set()), 2500);
       if (openPath && lastChanged.includes(openPath) && (DOC_EXT.test(openPath) || SHEET_EXT.test(openPath))) setDocVersion((v) => v + 1);
-      else if (openPath && lastChanged.includes(openPath) && !dirty) void openFile(openPath, false);
+      else if (openPath && lastChanged.includes(openPath) && CSV_EXT.test(openPath)) {
+        // A CSV the server reads (large, or not UTF-8) loads again by version; one read here, by its text.
+        setDocVersion((v) => v + 1);
+        if (!dirty) void openFile(openPath, false);
+      } else if (openPath && lastChanged.includes(openPath) && !dirty) void openFile(openPath, false);
       return () => clearTimeout(t);
     }
   }, [filesVersion]);
@@ -156,6 +165,18 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
     ));
 
   const isHtml = openPath && /\.html?$/i.test(openPath);
+  const isCsv = !!openPath && CSV_EXT.test(openPath);
+  const shownFile = openPath && file && file.path === openPath ? file : null;
+  // The browser gets only UTF-8 text up to 2 MB; the server reads the rest for the table
+  // (server/csvPreview). Text with characters the browser couldn't decode (a GB18030 or
+  // Windows-1252 file) gets no text view: saving it would write the lost characters back as "�".
+  const csvOnServer = isCsv && !!shownFile && (shownFile.content === undefined || shownFile.content.includes('\uFFFD'));
+  const csvHasText = isCsv && !!shownFile && !csvOnServer;
+  const csvTable = isCsv && !!shownFile && (csvView === 'table' || !csvHasText);
+  const pickCells = (path: string, { sheet, range, rows, cut }: PickedCells) => {
+    addAttachment(chat.id, { kind: 'cells', id: attachmentId(), path, sheet, range, rows, ...(cut && { cut }) });
+    toast('Cells attached', `${path} · ${sheet}!${range}${cut ? ' (first part only)' : ''}`, 'success');
+  };
 
   return (
     <div className={cx('files', !treeOpen && 'tree-hidden')}>
@@ -170,7 +191,16 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
         </div>
         <div className="tree-body">{renderDir('', 0)}</div>
       </div>
-      <div className="editor-pane">
+      <div
+        className="editor-pane"
+        onKeyDown={(e) => {
+          // The editor saves on Ctrl/⌘+S itself; with a CSV shown as a table it is not there to.
+          if (csvTable && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+            e.preventDefault();
+            void save();
+          }
+        }}
+      >
         <div className="editor-head">
           <button className="icon-btn sm" title={treeOpen ? 'Hide file tree' : 'Show file tree'} onClick={() => setTreeOpen(!treeOpen)}>
             <PanelLeft size={14} />
@@ -193,6 +223,16 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
                 >
                   <Globe size={13} /> Preview
                 </button>
+              )}
+              {csvHasText && (
+                <div className="seg" role="group" aria-label="Show as">
+                  <button type="button" className={cx('btn sm ghost', csvView === 'table' && 'on')} aria-pressed={csvView === 'table'} onClick={() => setCsvView('table')}>
+                    <Table2 size={13} /> Table
+                  </button>
+                  <button type="button" className={cx('btn sm ghost', csvView === 'text' && 'on')} aria-pressed={csvView === 'text'} onClick={() => setCsvView('text')}>
+                    <FileText size={13} /> Text
+                  </button>
+                </div>
               )}
               <button
                 className="btn sm ghost"
@@ -237,24 +277,21 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
             />
           )}
           {openPath && file && file.path === openPath && SHEET_EXT.test(openPath) && (
-            <SheetPreview
-              key={`${project.id}:${openPath}`}
-              projectId={project.id}
-              path={openPath}
-              version={docVersion}
-              onPick={(cells) => {
-                const { sheet, range, rows, cut } = cells;
-                addAttachment(chat.id, { kind: 'cells', id: attachmentId(), path: openPath, sheet, range, rows, ...(cut && { cut }) });
-                toast('Cells attached', `${openPath} · ${cells.sheet}!${cells.range}${cells.cut ? ' (first part only)' : ''}`, 'success');
-              }}
-            />
+            <SheetPreview key={`${project.id}:${openPath}`} projectId={project.id} path={openPath} version={docVersion} onPick={(cells) => pickCells(openPath, cells)} />
           )}
-          {openPath && file && file.path === openPath && !IMAGE_EXT.test(openPath) && !DOC_EXT.test(openPath) && !SHEET_EXT.test(openPath) && (file.binary || file.tooLarge) && (
+          {openPath &&
+            csvTable &&
+            (csvOnServer ? (
+              <SheetPreview key={`${project.id}:${openPath}`} projectId={project.id} path={openPath} version={docVersion} empty="This file is empty." onPick={(cells) => pickCells(openPath, cells)} />
+            ) : (
+              <CsvTable key={`${project.id}:${openPath}`} text={text} path={openPath} unsaved={dirty} onPick={(cells) => pickCells(openPath, cells)} />
+            ))}
+          {openPath && file && file.path === openPath && !IMAGE_EXT.test(openPath) && !DOC_EXT.test(openPath) && !SHEET_EXT.test(openPath) && !isCsv && (file.binary || file.tooLarge) && (
             <div className="empty">
               <p>{file.tooLarge ? `File too large (${fmtBytes(file.size)}) to open here.` : 'This is a binary file and cannot be shown as text.'}</p>
             </div>
           )}
-          {openPath && file && file.path === openPath && file.content !== undefined && (
+          {openPath && file && file.path === openPath && file.content !== undefined && !csvTable && (
             <CodeEditor
               path={openPath}
               value={text}

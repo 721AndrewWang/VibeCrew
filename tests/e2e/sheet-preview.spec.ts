@@ -138,4 +138,55 @@ test.describe('Excel files', () => {
     ]);
     expect(sent.attachments[0].cut).toBeUndefined();
   });
+
+  test('show a CSV as a table, follow edits to its text, and read GB18030', async ({ page, crew }) => {
+    const b = await crew.api('GET', '/bootstrap');
+    const project = b.projects[0];
+    fs.writeFileSync(path.join(project.path, 'costs.csv'), 'Item,Amount\nRent,3400\n"Food, misc",612.5\n');
+    // 项目,金额 / 房租,3400, as Excel saves it on a Chinese system.
+    fs.writeFileSync(path.join(project.path, 'gb.csv'), Buffer.from([0xcf, 0xee, 0xc4, 0xbf, 0x2c, 0xbd, 0xf0, 0xb6, 0xee, 0x0a, 0xb7, 0xbf, 0xd7, 0xe2, 0x2c, 0x33, 0x34, 0x30, 0x30, 0x0a]));
+    await openChat(page, crew, b.chats[0].id);
+    await page.locator('.comp-tab', { hasText: 'Files' }).click();
+    await page.locator('.tree-row', { hasText: 'costs.csv' }).click();
+
+    const grid = page.locator('.sheet-grid');
+    await expect(grid).toBeVisible({ timeout: 15_000 });
+    await expect(grid.locator('thead th')).toHaveText(['', 'A', 'B']);
+    await expect(grid.locator('tbody tr').nth(2).locator('td')).toHaveText(['Food, misc', '612.5']);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'csv-table.png') });
+
+    // The text view edits the file; the table follows before it is saved.
+    await page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'Text' }).click();
+    await expect(grid).toHaveCount(0);
+    const editor = page.locator('.cm-content');
+    await editor.click();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type('Gas,80');
+    await page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'Table' }).click();
+    await expect(grid.locator('tbody tr').nth(3).locator('td')).toHaveText(['Gas', '80']);
+
+    // Unsaved, its cells can be selected but not attached: the bot would read other values.
+    await grid.locator('td[data-r="3"][data-c="0"]').click();
+    const attachButton = page.getByRole('button', { name: 'Attach to message' });
+    await expect(attachButton).toBeDisabled();
+    await expect(page.locator('.sheet-selbar')).toContainText('Save the file');
+    // Ctrl/⌘+S saves from the table too.
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect(attachButton).toBeEnabled();
+    expect(fs.readFileSync(path.join(project.path, 'costs.csv'), 'utf8')).toContain('Gas,80');
+
+    // Cells attach like an Excel file's, the file's name standing for the sheet.
+    await grid.locator('td[data-r="1"][data-c="0"]').click();
+    await grid.locator('td[data-r="1"][data-c="1"]').click({ modifiers: ['Shift'] });
+    await page.getByRole('button', { name: 'Attach to message' }).click();
+    await expect(page.locator('.composer .att-chip.att-cells')).toHaveText('costs.csv · costs!A2:B2');
+
+    // Not UTF-8: the server reads it for the table.
+    page.once('dialog', (d) => d.accept());
+    await page.locator('.tree-row', { hasText: 'gb.csv' }).click();
+    await expect(grid.locator('tbody tr').nth(1).locator('td')).toHaveText(['房租', '3400'], { timeout: 15_000 });
+    await expect(grid.locator('tbody tr').first().locator('td')).toHaveText(['项目', '金额']);
+    // Its text can't be edited here: saving it would lose the characters the browser couldn't read.
+    await expect(page.getByRole('group', { name: 'Show as' })).toHaveCount(0);
+  });
 });

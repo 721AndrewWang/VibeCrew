@@ -146,7 +146,7 @@ export interface ElementInfo {
 }
 
 /** A rendered document preview (GET /api/projects/:id/doc-preview). */
-/** An Excel workbook for the preview: the names of its sheets, and one sheet's cells as Excel shows them (server/docText). */
+/** An Excel workbook for the preview: the names of its sheets, and one sheet's cells as Excel shows them (server/docText). A CSV is one sheet (server/csvPreview). */
 export interface Workbook {
   sheets: { name: string; hidden?: boolean }[];
   shown: {
@@ -158,6 +158,8 @@ export interface Workbook {
     rowCount: number;
     colCount: number;
     truncated: boolean;
+    /** The file goes on past these rows, and rowCount counts only them (a CSV read in part). */
+    more?: boolean;
   };
 }
 
