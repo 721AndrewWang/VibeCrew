@@ -330,7 +330,12 @@ function attachmentBlock(a: Attachment, budget = { left: PAGE_TEXT_BUDGET }): st
       const lines = [
         `<test_failure runner="${a.runner}" file="${pathAttr(String(a.file))}"${line} test="${attr(a.titles.join(' › '))}">`,
         'The user picked this failing test in the Tests tab. The output is as the user saw it; the code may have changed since, so read the files before editing them.',
-        defuseTestFailure(defuseUntrusted(`To run just this test again: ${singleTestCommand(a.runner, String(a.file), a.line)}`)),
+        // run_tests puts the bot's check where the user is looking (the Tests tab); the command is for a bot without it.
+        defuseTestFailure(
+          defuseUntrusted(
+            `After changing the code, if you have the run_tests tool, check your fix with it (files: ${JSON.stringify([String(a.file)])}): the user sees the result in the Tests tab. Otherwise run just this one test in a shell: ${singleTestCommand(a.runner, String(a.file), a.line)}`,
+          ),
+        ),
       ];
       if (a.cut) lines.push('(The output was shortened; run the test to see all of it.)');
       const text = [a.message, a.stack].filter(Boolean).join('\n\n');

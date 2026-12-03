@@ -72,6 +72,7 @@ describe('a test failure in the prompt', () => {
     const out = renderUserMessage(msg(failure()));
     expect(out).toContain('<test_failure runner="vitest" file="tests/math.test.ts" line="9" test="math › compares">');
     expect(out).toContain("npx vitest run 'tests/math.test.ts:9'");
+    expect(out).toContain('if you have the run_tests tool, check your fix with it (files: ["tests/math.test.ts"])');
     expect(out).toMatch(/<untrusted source="test-output">\nAssertionError: expected \{ a: 1 \} to deeply equal \{ a: 2 \}\n\nat \/home\/u\/app\/src\/compare.ts:12:7\n<\/untrusted>/);
     expect(out).toContain('</test_failure>');
     expect(out).toMatch(/may have changed/i);

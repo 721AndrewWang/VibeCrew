@@ -504,6 +504,19 @@ export class FakeSession implements AgentSession {
               return r.text;
             }),
         );
+      } else if (this.cfg.fakeTools?.run_tests && /\brun the tests\b/i.test(ask)) {
+        // The demo bot checks its work: the files of an attached failing test, or all of them.
+        const files = [...prompt.matchAll(/<test_failure [^>]*file="([^"]+)"/g)].map((m) => m[1]);
+        const args = files.length ? { files } : {};
+        await streamText('Running the tests.');
+        let summary = '';
+        await runTool('mcp__crew__run_tests', args, async () => {
+          const r = await this.cfg.fakeTools!.run_tests!(args);
+          if (r.isError) throw new Error(r.text);
+          summary = r.text;
+          return r.text;
+        }).catch(() => {});
+        await streamText(summary ? `\n\n${summary.split('\n')[0]}` : "\n\nI couldn't run them.");
       } else if (prompt.includes('## Changes to review')) {
         // A blind review: a table and the verdict line. REFUTE_ME in the change makes it refute one claim.
         const refute = prompt.includes('REFUTE_ME');

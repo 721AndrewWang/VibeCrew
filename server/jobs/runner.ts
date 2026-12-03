@@ -32,7 +32,7 @@ export function plain(chunk: string): string {
 }
 
 /** Runs the command in its own process group in `cwd`; output streams as it comes. */
-export function runDirect(command: string, cwd: string, env: Record<string, string>, hooks: RunHooks, envOptions: CleanEnvOptions = {}): Run {
+export function runDirect(command: string, cwd: string, env: Record<string, string | undefined>, hooks: RunHooks, envOptions: CleanEnvOptions = {}): Run {
   let child: ChildProcess;
   try {
     child = spawnGroup(command, cwd, env, envOptions);
