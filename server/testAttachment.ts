@@ -1,4 +1,4 @@
-import { TEST_LIMIT } from '../shared/defaults';
+import { SERVER_ERROR_LIMIT, TEST_LIMIT } from '../shared/defaults';
 import type { Attachment } from '../shared/types';
 
 // A failing test from the Tests tab, attached to a message. The text is what the user's own tab
@@ -33,6 +33,23 @@ export function cleanTestFailure(a: Attachment): Attachment | null {
     ...(line !== undefined && { line }),
     message: message.slice(0, TEST_LIMIT.message),
     ...(stack && { stack: stack.slice(0, TEST_LIMIT.stack) }),
+  };
+  return cut ? { ...clean, cut: true } : clean;
+}
+
+/** A dev server error as a client sent it (the Terminal tab's Errors view), checked and capped, or null when it is not one. */
+export function cleanServerError(a: Attachment): Attachment | null {
+  if (a.kind !== 'server_error') return a;
+  const { id, title, text, count } = a as Record<string, unknown>;
+  if (typeof id !== 'string' || typeof title !== 'string' || !title.trim() || typeof text !== 'string') return null;
+  if (count !== undefined && !(typeof count === 'number' && Number.isInteger(count) && count > 0)) return null;
+  const cut = a.cut === true || title.length > SERVER_ERROR_LIMIT.title || text.length > SERVER_ERROR_LIMIT.text;
+  const clean: Attachment = {
+    kind: 'server_error',
+    id: id.slice(0, 100),
+    title: title.replace(ONE_LINE, ' ').slice(0, SERVER_ERROR_LIMIT.title),
+    text: text.slice(0, SERVER_ERROR_LIMIT.text),
+    ...(count !== undefined && { count }),
   };
   return cut ? { ...clean, cut: true } : clean;
 }

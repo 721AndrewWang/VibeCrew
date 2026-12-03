@@ -6,7 +6,7 @@ import { addAttachment, applyTestRun, attachmentId, openFileInEditor, toast, use
 import { cx } from '../../utils';
 import { Glyph } from '../ui';
 
-const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07/g;
+const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 const RUNNER_LABEL = { vitest: 'Vitest', playwright: 'Playwright' } as const;
 const ORDER: Record<TestStatus, number> = { failed: 0, passed: 1, skipped: 2 };
 

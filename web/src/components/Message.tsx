@@ -12,6 +12,7 @@ import {
   Network,
   Radio,
   Route,
+  ServerCrash,
   ShieldCheck,
   Table2,
   Timer,
@@ -95,6 +96,11 @@ export function AttachmentChips({ items, onRemove, projectId }: { items: Attachm
             label = `${a.file.split('/').pop()} · ${a.titles[a.titles.length - 1]}`;
             title = `${a.file}${a.line ? `:${a.line}` : ''}\n${a.titles.join(' › ')}\n\n${a.message}`;
             if (projectId) onClick = () => openFileInEditor(projectId, a.file, a.line);
+            break;
+          case 'server_error':
+            icon = <ServerCrash size={13} />;
+            label = a.title;
+            title = a.text;
             break;
           case 'recording':
             icon = <Film size={13} />;

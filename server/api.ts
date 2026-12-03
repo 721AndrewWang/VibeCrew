@@ -728,6 +728,16 @@ export function apiRouter() {
     else throw new HttpError(400, 'Unknown action');
     res.json(ds.state);
   });
+  // Errors in the dev server's output (server/logErrors), for the Terminal tab.
+  r.get('/projects/:id/dev/errors', (req, res) => {
+    getProject(req.params.id);
+    res.json(devServer(req.params.id).errors());
+  });
+  r.delete('/projects/:id/dev/errors', (req, res) => {
+    getProject(req.params.id);
+    devServer(req.params.id).clearErrors();
+    res.json({ ok: true });
+  });
   r.get('/projects/:id/dev/logs', (req, res) => res.json({ logs: devServer(req.params.id).logs(60_000), state: devServer(req.params.id).state }));
   // The Tests tab (server/testRunner).
   r.get('/projects/:id/tests', (req, res) => res.json({ run: testRun(req.params.id).current() }));

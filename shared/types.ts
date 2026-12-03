@@ -198,7 +198,9 @@ export type Attachment =
    * describe blocks then the test's own title (`titles`), `line` where the test starts. `message` and `stack`
    * are what the runner reported, as the user saw them. `cut` when they were shortened.
    */
-  | { kind: 'test'; id: ID; runner: TestRunner; file: string; titles: string[]; line?: number; message: string; stack?: string; cut?: boolean };
+  | { kind: 'test'; id: ID; runner: TestRunner; file: string; titles: string[]; line?: number; message: string; stack?: string; cut?: boolean }
+  /** An error from the dev server's output the user picked in the Terminal tab: as it was printed, and how often. */
+  | { kind: 'server_error'; id: ID; title: string; text: string; count?: number; cut?: boolean };
 
 export interface TextPart {
   type: 'text';
@@ -551,6 +553,18 @@ export interface TestRunState {
   counts: { passed: number; failed: number; skipped: number };
   /** Why the run gave no (or only part of its) results, e.g. the runner crashed before reporting. */
   error?: string;
+}
+
+/** An error the dev server printed (server/logErrors): its first line (a Python traceback's last), the lines it took, and where in the project. */
+export interface ServerError {
+  id: string;
+  title: string;
+  text: string;
+  frames?: TestFrame[];
+  /** The same error again (same title and first frame) is counted, not listed twice. */
+  count: number;
+  firstAt: number;
+  lastAt: number;
 }
 
 export interface PreviewInfo {
@@ -1739,6 +1753,7 @@ export type ServerEvent =
   | { t: 'project_deleted'; id: ID }
   | { t: 'devserver'; state: DevServerState }
   | { t: 'devserver_log'; projectId: ID; data: string }
+  | { t: 'devserver_errors'; projectId: ID; errors: ServerError[]; version: number }
   | { t: 'tests'; state: TestRunState }
   | { t: 'tests_log'; projectId: ID; data: string }
   | { t: 'preview'; info: PreviewInfo }

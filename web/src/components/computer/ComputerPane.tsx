@@ -1,7 +1,8 @@
 import { ChevronLeft, FileCode2, FlaskConical, FolderPlus, GitBranch, GitCompareArrows, Globe, Maximize2, Minimize2, Play, RotateCw, Square, SquareTerminal, X } from 'lucide-react';
+import { useEffect } from 'react';
 import type { Chat } from '../../../../shared/types';
 import { api } from '../../api';
-import { type ComputerTab, chatProjectId, openModal, setComputer, toast, useStore } from '../../store';
+import { applyDevErrors, type ComputerTab, chatProjectId, openModal, setComputer, toast, useStore } from '../../store';
 import { cx } from '../../utils';
 import { Glyph } from '../ui';
 import { BrowserTab } from './BrowserTab';
@@ -63,6 +64,17 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
   const errors = useStore((s) => (projectId ? (s.preview[projectId]?.console || []).filter((c) => c.level === 'error').length : 0));
   const testRun = useStore((s) => (projectId ? s.tests[projectId] : undefined));
   const failedTests = testRun && testRun.status !== 'running' ? testRun.counts.failed : 0;
+  const serverErrors = useStore((s) => (projectId ? (s.devErrors[projectId]?.length ?? 0) : 0));
+  const connected = useStore((s) => s.connected);
+  // The badge counts errors from the first look: load what the dev server printed before this page
+  // did, and again after a reconnect (the server may have restarted meanwhile).
+  useEffect(() => {
+    if (!projectId || !connected) return;
+    api
+      .devErrors(projectId)
+      .then(({ errors, version }) => applyDevErrors(projectId, errors, version))
+      .catch(() => {});
+  }, [projectId, connected]);
 
   return (
     <section className={cx('computer', !visible && 'hidden')}>
@@ -76,7 +88,13 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
               key={t.id}
               role="tab"
               title={t.label}
-              aria-label={t.id === 'tests' && failedTests > 0 ? `${t.label}, ${failedTests} failed` : t.label}
+              aria-label={
+                t.id === 'tests' && failedTests > 0
+                  ? `${t.label}, ${failedTests} failed`
+                  : t.id === 'terminal' && serverErrors > 0
+                    ? `${t.label}, ${serverErrors} server error${serverErrors === 1 ? '' : 's'}`
+                    : t.label
+              }
               className={cx('comp-tab', tab === t.id && 'on')}
               onClick={() => setComputer({ tab: t.id })}
             >
@@ -84,6 +102,7 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
               <span className="comp-tab-label">{t.label}</span>
               {t.id === 'browser' && errors > 0 && <span className="tab-badge">{errors}</span>}
               {t.id === 'tests' && failedTests > 0 && <span className="tab-badge">{failedTests}</span>}
+              {t.id === 'terminal' && serverErrors > 0 && <span className="tab-badge">{serverErrors}</span>}
               {t.id === 'tests' && testRun?.status === 'running' && <span className="spinner tiny" />}
             </button>
           ))}
@@ -126,7 +145,7 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
             <FilesTab key={project.id} chat={chat} project={project} active={visible && tab === 'files'} />
           </div>
           <div className={cx('comp-panel', tab !== 'terminal' && 'hidden')}>
-            <TerminalTab key={project.id} project={project} active={visible && tab === 'terminal'} />
+            <TerminalTab key={project.id} chat={chat} project={project} active={visible && tab === 'terminal'} />
           </div>
           <div className={cx('comp-panel', tab !== 'tests' && 'hidden')}>
             <TestsTab key={project.id} chat={chat} project={project} active={visible && tab === 'tests'} />

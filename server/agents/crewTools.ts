@@ -7,6 +7,7 @@ import { asyncGuide, asyncProfileFor, asyncRefusal, shapeAsync } from '../channe
 import { devServer } from '../devserver';
 import { createDraft, type DraftFields, showCommand } from '../drafts';
 import { type JobHost, jobTools } from '../jobs/tools';
+import { serverErrorsText } from '../logErrors';
 import { ANSI } from '../procs';
 import { RECALL_TOOL, recallText } from '../recall';
 import { bots, messages, projects } from '../store';
@@ -70,6 +71,15 @@ export async function draftAction(ctx: Pick<CrewContext, 'botId' | 'chatId' | 'p
   } catch (e) {
     return { text: `The draft was not saved: ${(e as Error).message}`, isError: true };
   }
+}
+
+/**
+ * The errors the dev server printed while a browser call ran (from `mark` on, once its output goes
+ * quiet), for the end of its result: '' when none, or when Crew didn't start the dev server.
+ */
+async function serverErrorsDuring(projectId: string, mark: number): Promise<string> {
+  const errors = await devServer(projectId).errorsAfter(mark);
+  return errors.length ? `\n\n${serverErrorsText(errors, "in the dev server's output while this ran")}` : '';
 }
 
 function text(t: string) {
@@ -188,6 +198,7 @@ export function crewServer(ctx: CrewContext) {
         },
         async (args) => {
           try {
+            const mark = devServer(projectId()).mark();
             const r = await screenshot({ projectId: projectId(), path: pagePath(args.path), device: args.device, fullPage: args.fullPage, selector: args.selector, colorScheme: args.colorScheme });
             const issues = r.logs.filter((l) => l.level === 'error' || l.level === 'warn');
             const where = r.url.replace(/^https?:\/\/[^/]+/, '') || '/';
@@ -196,7 +207,7 @@ export function crewServer(ctx: CrewContext) {
                 { type: 'image' as const, data: r.png.toString('base64'), mimeType: 'image/png' },
                 {
                   type: 'text' as const,
-                  text: `Page ${where} (${r.title || 'untitled'}), ${args.device || 'desktop'}${args.colorScheme === 'dark' ? ', dark mode' : ''}${r.truncated ? ', long page so only the first 3 screens were captured' : ''}.\n${issues.length ? `Console issues:\n${fmtLogs(issues)}` : 'No console errors or warnings.'}`,
+                  text: `Page ${where} (${r.title || 'untitled'}), ${args.device || 'desktop'}${args.colorScheme === 'dark' ? ', dark mode' : ''}${r.truncated ? ', long page so only the first 3 screens were captured' : ''}.\n${issues.length ? `Console issues:\n${fmtLogs(issues)}` : 'No console errors or warnings.'}${await serverErrorsDuring(projectId(), mark)}`,
                 },
               ],
             };
@@ -216,11 +227,13 @@ export function crewServer(ctx: CrewContext) {
         },
         async (args) => {
           try {
+            const mark = devServer(projectId()).mark();
             const r = await consoleCheck({ projectId: projectId(), path: pagePath(args.path), waitMs: args.waitMs, colorScheme: args.colorScheme });
             const where = r.url.replace(/^https?:\/\/[^/]+/, '') || '/';
-            if (!r.logs.length) return text(`Page ${where} (HTTP ${r.status}, ${r.title || 'untitled'}): console is clean, no logs.`);
+            const server = await serverErrorsDuring(projectId(), mark);
+            if (!r.logs.length) return text(`Page ${where} (HTTP ${r.status}, ${r.title || 'untitled'}): console is clean, no logs.${server}`);
             return text(
-              `Page ${where} (HTTP ${r.status}, ${r.title || 'untitled'}), ${r.logs.length} log entr${r.logs.length === 1 ? 'y' : 'ies'}:\n${untrusted('preview-console', fmtLogs(r.logs, 60), { page: where })}`,
+              `Page ${where} (HTTP ${r.status}, ${r.title || 'untitled'}), ${r.logs.length} log entr${r.logs.length === 1 ? 'y' : 'ies'}:\n${untrusted('preview-console', fmtLogs(r.logs, 60), { page: where })}${server}`,
             );
           } catch (e) {
             return fail(`Could not open the page: ${(e as Error).message}`);
@@ -251,6 +264,7 @@ export function crewServer(ctx: CrewContext) {
         },
         async (args) => {
           try {
+            const mark = devServer(projectId()).mark();
             const r = await act({
               key: ctx.actKey ?? `${ctx.chatId}:${ctx.botId}`,
               projectId: projectId(),
@@ -262,12 +276,13 @@ export function crewServer(ctx: CrewContext) {
             });
             const where = r.url.replace(/^https?:\/\/[^/]+/, '') || '/';
             // The steps' results quote the page (texts, eval output): outside content, wrapped (ADR 007).
-            const summary = [
-              untrusted('browser-page', r.lines.join('\n'), { page: where }),
-              '',
-              `Current page: ${where} (${r.title || 'untitled'})`,
-              r.logs.length ? `Console logs meanwhile:\n${untrusted('preview-console', fmtLogs(r.logs), { page: where })}` : 'No console logs meanwhile.',
-            ].join('\n');
+            const summary =
+              [
+                untrusted('browser-page', r.lines.join('\n'), { page: where }),
+                '',
+                `Current page: ${where} (${r.title || 'untitled'})`,
+                r.logs.length ? `Console logs meanwhile:\n${untrusted('preview-console', fmtLogs(r.logs), { page: where })}` : 'No console logs meanwhile.',
+              ].join('\n') + (await serverErrorsDuring(projectId(), mark));
             const content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[] = [];
             if (r.png) content.push({ type: 'image', data: r.png.toString('base64'), mimeType: 'image/png' });
             content.push({ type: 'text', text: summary });
@@ -304,11 +319,16 @@ export function crewServer(ctx: CrewContext) {
         : []),
       tool(
         'dev_server',
-        "Manage the project's dev server (the preview depends on it): start (installs missing dependencies automatically), stop, restart, status, or logs for recent output.",
-        { action: z.enum(['start', 'stop', 'restart', 'status', 'logs']) },
+        "Manage the project's dev server (the preview depends on it): start (installs missing dependencies automatically), stop, restart, status, logs for recent output, or errors it printed since it started.",
+        { action: z.enum(['start', 'stop', 'restart', 'status', 'logs', 'errors']) },
         async ({ action }) => {
           try {
             const ds = devServer(projectId());
+            if (action === 'errors') {
+              if (!ds.started()) return text("Crew hasn't started the dev server, so there are no errors to read: start it with dev_server (action start). A server started from a shell isn't read.");
+              await ds.settle();
+              return text(serverErrorsText(ds.errors().errors));
+            }
             if (action === 'stop') {
               await ds.stop();
               return text('Dev server stopped.');

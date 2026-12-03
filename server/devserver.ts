@@ -1,12 +1,22 @@
 import type { ChildProcess } from 'node:child_process';
-import type { DevServerState, Project } from '../shared/types';
+import type { DevServerState, Project, ServerError } from '../shared/types';
 import { bus } from './bus';
+import { ErrorCollector } from './logErrors';
 import { ANSI, killGroup, spawnGroup } from './procs';
 import { devCommand, getProject, needsInstall, packageManager } from './projects';
 import { agentEnvOptions } from './safety';
 
 const URL_RE = /(https?):\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]|[\w.-]+):(\d{2,5})(\/[^\s'"]*)?/i;
 const MAX_LOG = 200_000;
+/** How long the output stays quiet before an error in it counts as complete, and the most a reader waits for that. */
+const QUIET_MS = 300;
+const MAX_WAIT_MS = 2000;
+/**
+ * Rises with every change to any project's error list, so a client keeps the newest it has seen.
+ * It starts at the time Crew starts, so a page that outlived a restart still takes the new lists.
+ */
+let errorsVersion = Date.now();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 class DevServer {
   state: DevServerState;
@@ -14,9 +24,86 @@ class DevServer {
   private log = '';
   private stopping = false;
   private urlTimer: NodeJS.Timeout | null = null;
+  /** The errors in this run's output (server/logErrors); null until Crew starts the dev server. */
+  private collector: ErrorCollector | null = null;
+  private root = '';
+  private quiet: NodeJS.Timeout | null = null;
+  /** When output last arrived, and how much has arrived in all (a reader marks where it starts). */
+  private lastData = 0;
+  private written = 0;
 
   constructor(public projectId: string) {
     this.state = { projectId, status: 'stopped' };
+  }
+
+  /** Whether Crew has started this dev server since it began: only then are its errors read. */
+  started(): boolean {
+    return !!this.collector;
+  }
+
+  /** The complete errors the dev server printed since it last started, oldest first, and the list's version. */
+  errors(): { errors: ServerError[]; version: number } {
+    return { errors: this.collector?.list() ?? [], version: errorsVersion };
+  }
+
+  /**
+   * Waits for the output to go quiet (an error being printed is then whole), at most MAX_WAIT_MS,
+   * and closes what is open. If it never goes quiet the open error is left to the quiet timer:
+   * closing it now would cut it in two.
+   */
+  async settle(): Promise<void> {
+    const until = Date.now() + MAX_WAIT_MS;
+    while (this.collector?.busy() && Date.now() - this.lastData < QUIET_MS && Date.now() < until) await sleep(50);
+    if (Date.now() - this.lastData >= QUIET_MS) this.collector?.flush();
+  }
+
+  /** Where the output is now, for errorsAfter. */
+  mark(): number {
+    return this.written;
+  }
+
+  /**
+   * The errors in what the dev server printed after `mark`, once its output goes quiet: read from
+   * that output alone, so an error counts as many times as it came meanwhile.
+   */
+  async errorsAfter(mark: number): Promise<ServerError[]> {
+    if (!this.collector) return [];
+    await this.settle();
+    const added = Math.min(this.written - mark, this.log.length);
+    if (added <= 0) return [];
+    const c = new ErrorCollector(this.root);
+    c.feed(this.log.slice(-added));
+    c.flush();
+    return c.list();
+  }
+
+  clearErrors() {
+    this.collector?.clear();
+    // Cleared even with no list: whatever a client still shows goes too.
+    this.emitErrors();
+  }
+
+  private emitErrors() {
+    bus.emit({ t: 'devserver_errors', projectId: this.projectId, errors: this.collector?.list() ?? [], version: ++errorsVersion });
+  }
+
+  /** A fresh list for a new run, telling the UI as errors come (at most a few times a second). */
+  private newCollector(project: Project) {
+    if (this.collector) this.collector.onChange = undefined;
+    const c = new ErrorCollector(project.path);
+    // Each list has its own timer: a change to the old one can't hold back the new one's.
+    let timer: NodeJS.Timeout | null = null;
+    c.onChange = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        if (this.collector === c) this.emitErrors();
+      }, 250);
+      timer.unref();
+    };
+    this.collector = c;
+    this.root = project.path;
+    this.emitErrors();
   }
 
   private set(patch: Partial<DevServerState>) {
@@ -25,6 +112,16 @@ class DevServer {
   }
 
   private append(data: string) {
+    const c = this.collector;
+    if (c) {
+      c.feed(data);
+      // An error is complete once the output goes quiet for a moment.
+      if (this.quiet) clearTimeout(this.quiet);
+      this.quiet = setTimeout(() => c.flush(), QUIET_MS);
+      this.quiet.unref();
+    }
+    this.lastData = Date.now();
+    this.written += data.length;
     this.log += data;
     if (this.log.length > MAX_LOG) this.log = this.log.slice(-MAX_LOG / 2);
     bus.emit({ t: 'devserver_log', projectId: this.projectId, data });
@@ -75,6 +172,7 @@ class DevServer {
     }
     this.stopping = false;
     this.log = '';
+    this.newCollector(project);
     if (needsInstall(project)) {
       const pm = packageManager(project.path);
       this.set({ status: 'installing', command, url: undefined, error: undefined });

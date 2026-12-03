@@ -1,10 +1,10 @@
-import { Play, Plus, Rocket, RotateCw, Square, SquareTerminal, X } from 'lucide-react';
+import { ChevronRight, Paperclip, Play, Plus, Rocket, RotateCw, Square, SquareTerminal, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { Project } from '../../../../shared/types';
+import type { Chat, Project, ServerError } from '../../../../shared/types';
 import { api } from '../../api';
 import { send } from '../../socket';
-import { toast, useStore } from '../../store';
-import { cx } from '../../utils';
+import { addAttachment, attachmentId, openFileInEditor, toast, useStore } from '../../store';
+import { cx, fmtWhen } from '../../utils';
 import { LiveTerminal, LogTerminal } from './XTerm';
 
 interface TermTab {
@@ -27,9 +27,61 @@ function newId() {
   return `term_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function DevServerPanel({ project, active }: { project: Project; active: boolean }) {
+/** One error from the dev server's output: its first line and count; open, the lines it took, the project's places in it, and attach. */
+function ServerErrorItem({ chat, project, error }: { chat: Chat; project: Project; error: ServerError }) {
+  const [open, setOpen] = useState(false);
+  const attach = () => {
+    addAttachment(chat.id, { kind: 'server_error', id: attachmentId(), title: error.title, text: error.text, count: error.count });
+    toast('Error attached', error.title, 'success');
+  };
+  return (
+    <div className="srv-error">
+      <button className="srv-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <ChevronRight size={12} className={cx('chev', open && 'open')} />
+        <span className="srv-title">{error.title}</span>
+        {error.count > 1 && <span className="srv-count">×{error.count}</span>}
+        <span className="muted srv-when">{fmtWhen(error.lastAt)}</span>
+      </button>
+      {open && (
+        <div className="t-failure">
+          <pre className="t-message srv-text">{error.text}</pre>
+          {!!error.frames?.length && (
+            <div className="t-frames">
+              {error.frames.map((f, i) => (
+                <button key={`${f.file}:${f.line}:${i}`} className="t-frame" title={`Open ${f.file} at line ${f.line}`} onClick={() => openFileInEditor(project.id, f.file, f.line)}>
+                  {f.file}:{f.line}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="row">
+            <button className="btn sm" onClick={attach}>
+              <Paperclip size={13} /> Attach to message
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ServerErrors({ chat, project }: { chat: Chat; project: Project }) {
+  const errors = useStore((s) => s.devErrors[project.id]) || [];
+  if (!errors.length) return <div className="muted pad">No errors in the dev server's output since it started. Errors and stack traces it prints show up here.</div>;
+  return (
+    <div className="srv-errors">
+      {[...errors].reverse().map((e) => (
+        <ServerErrorItem key={e.id} chat={chat} project={project} error={e} />
+      ))}
+    </div>
+  );
+}
+
+function DevServerPanel({ chat, project, active }: { chat: Chat; project: Project; active: boolean }) {
   const ds = useStore((s) => s.devServers[project.id]);
   const logs = useStore((s) => s.devLogs[project.id]) || '';
+  const errorCount = useStore((s) => s.devErrors[project.id]?.length ?? 0);
+  const [view, setView] = useState<'output' | 'errors'>('output');
   // biome-ignore lint/correctness/useExhaustiveDependencies: load the logs once per project
   useEffect(() => {
     if (logs) return;
@@ -53,6 +105,24 @@ function DevServerPanel({ project, active }: { project: Project; active: boolean
           </a>
         )}
         <span className="spacer" />
+        <div className="segmented" role="group" aria-label="Dev server view">
+          <button className={cx(view === 'output' && 'on')} aria-pressed={view === 'output'} onClick={() => setView('output')}>
+            Output
+          </button>
+          <button className={cx(view === 'errors' && 'on', errorCount > 0 && 'has-errors')} aria-pressed={view === 'errors'} onClick={() => setView('errors')}>
+            Errors{errorCount ? ` ${errorCount}` : ''}
+          </button>
+        </div>
+        {view === 'errors' && errorCount > 0 && (
+          <button
+            className="btn sm ghost"
+            aria-label="Clear errors"
+            title="Clear the list (the dev server keeps running)"
+            onClick={() => api.clearDevErrors(project.id).catch((e) => toast("Couldn't clear the errors", e.message, 'error'))}
+          >
+            Clear
+          </button>
+        )}
         {status === 'stopped' || status === 'error' ? (
           <button className="btn sm" onClick={() => run('start')} disabled={!project.devDetected}>
             <Play size={13} /> Start
@@ -69,12 +139,15 @@ function DevServerPanel({ project, active }: { project: Project; active: boolean
         )}
       </div>
       {ds?.error && <div className="dev-error">{ds.error}</div>}
-      <LogTerminal content={logs || '\x1b[90mDev server output will appear here.\x1b[0m\r\n'} active={active} />
+      <div className={cx('dev-view', view !== 'output' && 'hidden')}>
+        <LogTerminal content={logs || '\x1b[90mDev server output will appear here.\x1b[0m\r\n'} active={active && view === 'output'} />
+      </div>
+      {view === 'errors' && <ServerErrors chat={chat} project={project} />}
     </div>
   );
 }
 
-export function TerminalTab({ project, active }: { project: Project; active: boolean }) {
+export function TerminalTab({ chat, project, active }: { chat: Chat; project: Project; active: boolean }) {
   const [tabs, setTabs] = useState<TermTab[]>(() => loadTabs(project.id));
   const hasDev = !!project.devDetected;
   const [current, setCurrent] = useState<string>(() => (hasDev ? 'dev' : loadTabs(project.id)[0]?.id || 'dev'));
@@ -156,7 +229,7 @@ export function TerminalTab({ project, active }: { project: Project; active: boo
       <div className="term-body">
         {hasDev && (
           <div className={cx('term-pane', shown !== 'dev' && 'hidden')}>
-            <DevServerPanel project={project} active={active && shown === 'dev'} />
+            <DevServerPanel chat={chat} project={project} active={active && shown === 'dev'} />
           </div>
         )}
         {tabs.map((t) => (
