@@ -192,7 +192,13 @@ export type Attachment =
    * on `sheet`, and `rows` the values as the grid showed them, top left first. `cut` when only part
    * of the selection came with it.
    */
-  | { kind: 'cells'; id: ID; path: string; sheet: string; range: string; rows: string[][]; cut?: boolean };
+  | { kind: 'cells'; id: ID; path: string; sheet: string; range: string; rows: string[][]; cut?: boolean }
+  /**
+   * A failing test the user picked in the Tests tab: `file` relative to the project, `name` the
+   * describe blocks then the test's own title (`titles`), `line` where the test starts. `message` and `stack`
+   * are what the runner reported, as the user saw them. `cut` when they were shortened.
+   */
+  | { kind: 'test'; id: ID; runner: TestRunner; file: string; titles: string[]; line?: number; message: string; stack?: string; cut?: boolean };
 
 export interface TextPart {
   type: 'text';
@@ -487,6 +493,61 @@ export interface DevServerState {
   status: DevServerStatus;
   command?: string;
   url?: string;
+  error?: string;
+}
+
+/** A test runner the Tests tab knows how to drive and read. */
+export type TestRunner = 'vitest' | 'playwright';
+export type TestStatus = 'passed' | 'failed' | 'skipped';
+
+/** A place in the project's own code that a stack trace went through. */
+export interface TestFrame {
+  file: string;
+  line: number;
+  column?: number;
+}
+
+export interface TestCaseResult {
+  /** Stable within a run: runner, file and name. */
+  id: string;
+  /** The describe blocks, then the test's own title. */
+  name: string[];
+  status: TestStatus;
+  line?: number;
+  durationMs?: number;
+  /** The failure, without colour codes, cut at TEST_LIMIT. */
+  message?: string;
+  stack?: string;
+  /** The stack's frames that are in the project (not node_modules), first first. */
+  frames?: TestFrame[];
+}
+
+/** One test file's results. A file can fail without any test failing (it did not load). */
+export interface TestFileResult {
+  runner: TestRunner;
+  /** Relative to the project. */
+  file: string;
+  status: TestStatus;
+  message?: string;
+  frames?: TestFrame[];
+  tests: TestCaseResult[];
+}
+
+export type TestRunStatus = 'idle' | 'running' | 'passed' | 'failed' | 'error' | 'stopped';
+
+export interface TestRunState {
+  projectId: ID;
+  status: TestRunStatus;
+  /** The runners this project has, whether or not a run has happened. */
+  runners: TestRunner[];
+  /** The files the last run was limited to; absent when it ran everything. */
+  scope?: string[];
+  commands?: string[];
+  startedAt?: number;
+  finishedAt?: number;
+  results: TestFileResult[];
+  counts: { passed: number; failed: number; skipped: number };
+  /** Why the run gave no (or only part of its) results, e.g. the runner crashed before reporting. */
   error?: string;
 }
 
@@ -1676,6 +1737,8 @@ export type ServerEvent =
   | { t: 'project_deleted'; id: ID }
   | { t: 'devserver'; state: DevServerState }
   | { t: 'devserver_log'; projectId: ID; data: string }
+  | { t: 'tests'; state: TestRunState }
+  | { t: 'tests_log'; projectId: ID; data: string }
   | { t: 'preview'; info: PreviewInfo }
   | { t: 'files_changed'; projectId: ID; paths: string[] }
   | { t: 'term_data'; id: string; data: string }

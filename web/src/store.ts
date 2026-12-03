@@ -28,6 +28,7 @@ import type {
   ServerEvent,
   Skill,
   Speculation,
+  TestRunState,
   Thread,
   Trigger,
   TurnSummary,
@@ -40,7 +41,7 @@ import { desktop } from './desktop';
 import { firstNotice } from './utils';
 
 export type View = 'chat' | 'bots' | 'skills' | 'routines' | 'projects' | 'triggers' | 'activity' | 'watchdog' | 'settings';
-export type ComputerTab = 'browser' | 'files' | 'terminal' | 'changes';
+export type ComputerTab = 'browser' | 'files' | 'terminal' | 'tests' | 'changes';
 export type Device = 'fill' | 'desktop' | 'tablet' | 'mobile';
 
 export interface PreviewUi {
@@ -113,6 +114,9 @@ export interface AppState {
   devServers: Record<string, DevServerState>;
   previews: Record<string, PreviewInfo>;
   devLogs: Record<string, string>;
+  /** Each project's last test run (the Tests tab loads it, then events keep it live), and its output. */
+  tests: Record<string, TestRunState>;
+  testLogs: Record<string, string>;
   msgs: Record<string, MsgState>;
   turns: Record<string, TurnSummary[]>;
   /** The Trigger bus's recent events, newest first; loaded by the Triggers view, then kept live. */
@@ -125,7 +129,7 @@ export interface AppState {
   activeChatId: string | null;
   computer: { open: boolean; tab: ComputerTab; width: number; maximized: boolean };
   focusTurn?: { chatId: string; turnId: string; path?: string; nonce: number };
-  openFile?: { projectId: string; path: string; nonce: number };
+  openFile?: { projectId: string; path: string; line?: number; nonce: number };
   /** Asks the terminal tab to open a new terminal running this command. */
   terminalRequest?: { command: string; nonce: number };
   drafts: Record<string, Draft>;
@@ -221,6 +225,8 @@ export const useStore = create<AppState>(() => ({
   devServers: {},
   previews: {},
   devLogs: {},
+  tests: {},
+  testLogs: {},
   msgs: {},
   turns: {},
   triggers: { list: [], threads: {}, loaded: false },
@@ -423,6 +429,14 @@ export function applyEvent(ev: ServerEvent) {
     case 'devserver_log': {
       const cur = (s.devLogs[ev.projectId] || '') + ev.data;
       set({ devLogs: { ...s.devLogs, [ev.projectId]: cur.length > 300_000 ? cur.slice(-200_000) : cur } });
+      break;
+    }
+    case 'tests':
+      applyTestRun(ev.state, 'live');
+      break;
+    case 'tests_log': {
+      const cur = (s.testLogs[ev.projectId] || '') + ev.data;
+      set({ testLogs: { ...s.testLogs, [ev.projectId]: cur.length > 300_000 ? cur.slice(-200_000) : cur } });
       break;
     }
     case 'preview':
@@ -675,8 +689,25 @@ export function focusTurn(chatId: string, turnId: string, path?: string) {
   set({ focusTurn: { chatId, turnId, path, nonce: Date.now() }, computer: { ...get().computer, open: true, tab: 'changes' }, mobilePane: 'computer' });
 }
 
-export function openFileInEditor(projectId: string, path: string) {
-  set({ openFile: { projectId, path, nonce: Date.now() }, computer: { ...get().computer, open: true, tab: 'files' }, mobilePane: 'computer' });
+/**
+ * Takes a test run's state from an event ('live'), the response to starting it ('start') or a
+ * fetch. A new run (another startedAt) clears the output. A response or a fetch can be older than
+ * the events of the same run, so it never replaces them (a fetch never replaces a later run either);
+ * a fetch only updates the runners the project has.
+ */
+export function applyTestRun(run: TestRunState, from: 'live' | 'start' | 'fetch') {
+  const s = get();
+  const cur = s.tests[run.projectId];
+  const sameRun = !!cur && cur.startedAt === run.startedAt;
+  if (from !== 'live' && cur && (sameRun || (cur.startedAt ?? 0) > (run.startedAt ?? 0))) {
+    if (cur.runners.join() !== run.runners.join()) set({ tests: { ...s.tests, [run.projectId]: { ...cur, runners: run.runners } } });
+    return;
+  }
+  set({ tests: { ...s.tests, [run.projectId]: run }, ...(!sameRun && from !== 'fetch' && { testLogs: { ...s.testLogs, [run.projectId]: '' } }) });
+}
+
+export function openFileInEditor(projectId: string, path: string, line?: number) {
+  set({ openFile: { projectId, path, ...(line && { line }), nonce: Date.now() }, computer: { ...get().computer, open: true, tab: 'files' }, mobilePane: 'computer' });
 }
 
 /** Opens a terminal (in the active chat's project) running a command, e.g. `claude auth login`. */

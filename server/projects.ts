@@ -74,7 +74,7 @@ export function relInProject(project: Project, abs: string): string | null {
   return path.relative(root, full).split(path.sep).join('/');
 }
 
-function readPackageJson(dir: string): any | null {
+export function readPackageJson(dir: string): any | null {
   try {
     return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
   } catch {

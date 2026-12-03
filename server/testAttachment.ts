@@ -1,0 +1,38 @@
+import { TEST_LIMIT } from '../shared/defaults';
+import type { Attachment } from '../shared/types';
+
+// A failing test from the Tests tab, attached to a message. The text is what the user's own tab
+// showed, so it comes from the client; the server keeps the shape honest and the size bounded,
+// since it goes into every later prompt of the chat. Pure.
+
+const ONE_LINE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
+
+/** A project-relative path, the only kind the Tests tab names. */
+const relativeFile = (f: string) => !!f && !f.startsWith('/') && !/^[a-zA-Z]:/.test(f) && !f.split(/[\\/]/).includes('..') && !/[<>\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(f);
+
+/** A test attachment as a client sent it, checked and capped, or null when it is not one the tab could have made. */
+export function cleanTestFailure(a: Attachment): Attachment | null {
+  if (a.kind !== 'test') return a;
+  const { id, runner, file, titles: name, line, message, stack } = a as Record<string, unknown>;
+  if (typeof id !== 'string' || (runner !== 'vitest' && runner !== 'playwright')) return null;
+  if (typeof file !== 'string' || !relativeFile(file) || typeof message !== 'string') return null;
+  if (!Array.isArray(name) || !name.length || !name.every((n) => typeof n === 'string')) return null;
+  if (line !== undefined && !(typeof line === 'number' && Number.isInteger(line) && line > 0)) return null;
+  if (stack !== undefined && typeof stack !== 'string') return null;
+  let cut = a.cut === true || name.length > TEST_LIMIT.name || message.length > TEST_LIMIT.message || (stack?.length ?? 0) > TEST_LIMIT.stack;
+  const names = (name as string[]).slice(0, TEST_LIMIT.name).map((n) => {
+    if (n.length > TEST_LIMIT.title) cut = true;
+    return n.replace(ONE_LINE, ' ').slice(0, TEST_LIMIT.title);
+  });
+  const clean: Attachment = {
+    kind: 'test',
+    id: id.slice(0, 100),
+    runner,
+    file: file.replace(ONE_LINE, ' ').slice(0, 1000),
+    titles: names,
+    ...(line !== undefined && { line }),
+    message: message.slice(0, TEST_LIMIT.message),
+    ...(stack && { stack: stack.slice(0, TEST_LIMIT.stack) }),
+  };
+  return cut ? { ...clean, cut: true } : clean;
+}

@@ -10,7 +10,7 @@ export const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07/g;
  * `bash -c command` in `cwd`, detached into its own process group, with the cleaned environment.
  * An agent's command passes `envOptions` so it runs without the user's credentials (ADR 007).
  */
-export function spawnGroup(command: string, cwd: string, env: Record<string, string> = {}, envOptions: CleanEnvOptions = {}): ChildProcess {
+export function spawnGroup(command: string, cwd: string, env: Record<string, string | undefined> = {}, envOptions: CleanEnvOptions = {}): ChildProcess {
   return spawn('bash', ['-c', command], { cwd, env: cleanEnv(env, envOptions), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 

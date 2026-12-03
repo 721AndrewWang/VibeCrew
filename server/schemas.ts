@@ -125,6 +125,9 @@ export const ProjectPatch = z
 /** Poll a project's GitHub repositories now (ADR 102). */
 export const GithubPoll = z.object({ projectId: id });
 
+/** A test run: everything, or just these project-relative files. */
+export const TestRunBody = z.object({ files: z.array(z.string().min(1).max(1000)).min(1).max(200).optional() });
+
 export const ProjectOpen = z.object({
   mode: z.enum(['open', 'create']).default('create'),
   path: text(1000).optional(),

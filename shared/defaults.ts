@@ -91,3 +91,10 @@ export const DEFAULT_GITHUB: GithubChannel = {
  * and the server cuts each value to `cellChars` and the whole to `chars` (server/cellAttachment).
  */
 export const CELLS_LIMIT = { rows: 200, cols: 50, cellChars: 500, chars: 20_000 } as const;
+
+/**
+ * How much of a test failure the Tests tab keeps and one test attachment brings: the message and
+ * stack each cut at these lengths (server/testReport, server/testAttachment), at most `frames`
+ * of the project's own stack frames, and of a report at most `files` files of `tests` tests each.
+ */
+export const TEST_LIMIT = { message: 4000, stack: 4000, frames: 20, name: 20, title: 500, files: 2000, tests: 2000 } as const;

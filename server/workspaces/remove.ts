@@ -10,6 +10,7 @@ import { closePreview } from '../preview';
 import { gitIn, HttpError } from '../projects';
 import { chats, projects } from '../store';
 import { closeProjectTerminals } from '../terminal';
+import { disposeTestRun } from '../testRunner';
 import { stopWatch } from '../watcher';
 import { count, emitChat, requireChat, restartBots, type Workspace, workspaceOf } from './common';
 
@@ -25,9 +26,10 @@ async function hasUnmergedWork(info: WorkspaceInfo): Promise<boolean> {
   }
 }
 
-/** Stops what runs in a workspace: dev server, preview, terminals, file watching. */
+/** Stops what runs in a workspace: dev server, test run, preview, terminals, file watching. */
 async function stopServices(ws: Workspace) {
   await disposeDevServer(ws.id).catch(() => {});
+  await disposeTestRun(ws.id).catch(() => {});
   closePreview(ws.id);
   closeProjectTerminals(ws.id);
   await stopWatch(ws.id).catch(() => {});
