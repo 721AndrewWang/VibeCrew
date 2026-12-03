@@ -379,7 +379,7 @@ function ChangesBar({ msg, chat }: { msg: ChatMessage; chat: Chat }) {
       }
       toast(
         'Undone',
-        `Restored ${plural(r.reverted.length, 'file')}${r.skipped.length ? `; ${plural(r.skipped.length, 'file')} couldn't be restored automatically (changed by a command, or a Word or PowerPoint file)` : ''}`,
+        `Restored ${plural(r.reverted.length, 'file')}${r.skipped.length ? `; ${plural(r.skipped.length, 'file')} couldn't be restored automatically (changed by a command, or no copy from before was kept)` : ''}`,
         'success',
       );
     } catch (e) {

@@ -7,7 +7,7 @@ import { isLogoId } from '../shared/logos';
 import { WORKER_ACTIVE } from '../shared/status';
 import type { Attachment, AuditEntry, Bootstrap, FilteredSource, GatewayProvider, GatewaySettings, RecordedStep, SourceRule } from '../shared/types';
 import { memoryFile, readMemory } from './agents/prompts';
-import { listTurns, loadTurn, revertTurn, turnFileDiff } from './agents/recorder';
+import { forgetDocBackups, listTurns, loadTurn, revertTurn, turnFileDiff } from './agents/recorder';
 import { auditEntries } from './audit';
 import { hasBrowser, screenshot } from './browser';
 import { bus } from './bus';
@@ -634,6 +634,7 @@ export function apiRouter() {
     await devServer(req.params.id).stop();
     for (const c of chats.all()) if (c.projectId === req.params.id) updateChat(c.id, { projectId: null });
     projects.delete(req.params.id);
+    forgetDocBackups(req.params.id);
     syncGithub();
     bus.emit({ t: 'project_deleted', id: req.params.id });
     res.json({ ok: true });

@@ -177,7 +177,7 @@ describe('snapshotDocs', () => {
   });
 
   it('keeps the server free while it reads', async () => {
-    for (let i = 0; i < 40; i++) put(`d${i}.docx`, docx(Array.from({ length: 400 }, (_, j) => para(`p ${j} `.repeat(20))).join('')));
+    for (let i = 0; i < 40; i++) put(`d${i}.docx`, docx(Array.from({ length: 400 }, (_, j) => para(`d${i} p ${j} `.repeat(20))).join('')));
     let ticks = 0;
     const timer = setInterval(() => ticks++, 5);
     const t0 = Date.now();

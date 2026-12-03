@@ -536,6 +536,13 @@ export interface TurnFile {
    */
   textBefore?: string | null;
   textAfter?: string | null;
+  /**
+   * For Word and PowerPoint files: the sha256 of their bytes before and after the turn (null = did
+   * not exist, undefined = not known). A copy of the "before" bytes is kept under that hash in the
+   * project's document backups, so the turn can be undone.
+   */
+  docBefore?: string | null;
+  docAfter?: string | null;
 }
 
 export interface TurnRecord {

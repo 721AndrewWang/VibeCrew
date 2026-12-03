@@ -1,8 +1,9 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { TurnFile, TurnRecord, TurnSummary } from '../../shared/types';
 import { DATA } from '../config';
-import { type DocSnapshot, type DocText, isTextDoc, isUncovered, readDocs, snapshotDocs } from '../docText';
+import { type DocSnapshot, type DocText, isTextDoc, isUncovered, readDocInfo, snapshotDocs } from '../docText';
 import { isBinary } from '../projects';
 
 const MAX_SNAPSHOT = 1024 * 1024;
@@ -28,30 +29,187 @@ function turnDir(chatId: string) {
   return path.join(DATA.turns, chatId);
 }
 
+/** New bytes one turn's start may copy into the document backups. */
+const MAX_BACKUP_BYTES = 200 * 1024 * 1024;
+/** Turns per project whose documents can still be undone; older ones lose their copies. */
+const KEEP_TURNS = 100;
+/** What one project's copies may take on disk; past it the oldest turns give theirs up. */
+const MAX_PROJECT_BYTES = 2 * 1024 * 1024 * 1024;
+/** A copy no turn refers to is removed only once it is this old: a turn just starting may be about to. */
+const BACKUP_GRACE_MS = 24 * 3600_000;
+const HASH = /^[0-9a-f]{64}$/;
+
+/** Where the copies of a project's Word and PowerPoint files are kept, by content hash. */
+export function docBackupDir(projectId: string) {
+  return path.join(DATA.docBackups, projectId);
+}
+
+type BackupIndex = { turns: { id: string; hashes: string[] }[]; latest: string[] };
+
+const hashes = (v: unknown): string[] => (Array.isArray(v) ? v.filter((h): h is string => typeof h === 'string' && HASH.test(h)) : []);
+
+/** The index, keeping only well-formed entries; empty if there is none or it can't be read. */
+function readIndex(dir: string): BackupIndex {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8'));
+    const turns = Array.isArray(raw?.turns) ? raw.turns.filter((t: unknown) => typeof (t as { id?: unknown })?.id === 'string') : [];
+    return { turns: turns.map((t: { id: string; hashes?: unknown }) => ({ id: t.id, hashes: hashes(t.hashes) })), latest: hashes(raw?.latest) };
+  } catch {
+    return { turns: [], latest: [] };
+  }
+}
+
+/** Written whole or not at all: a half-written index would cost every older turn its copies. */
+function writeIndex(dir: string, index: BackupIndex) {
+  const file = path.join(dir, 'index.json');
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(index));
+  fs.renameSync(tmp, file);
+}
+
+/**
+ * Notes which copies a finished turn needs and which the latest snapshot holds (latest undefined:
+ * leave it), then removes the copies nothing needs any more. Past KEEP_TURNS turns, or past
+ * maxBytes on disk, the oldest turns give theirs up.
+ */
+function updateBackups(projectId: string, turn: { id: string; hashes: string[] } | null, latest: string[] | undefined, maxBytes = MAX_PROJECT_BYTES) {
+  const dir = docBackupDir(projectId);
+  if (!fs.existsSync(dir)) return;
+  const index = readIndex(dir);
+  if (turn?.hashes.length) index.turns.push(turn);
+  if (latest) index.latest = latest;
+  index.turns = index.turns.slice(-KEEP_TURNS);
+  const size = new Map<string, number>();
+  const sizeOf = (h: string) => {
+    if (!size.has(h)) {
+      let n = 0;
+      try {
+        n = fs.statSync(path.join(dir, h)).size;
+      } catch {
+        /* gone */
+      }
+      size.set(h, n);
+    }
+    return size.get(h) as number;
+  };
+  const total = () => [...new Set([...index.latest, ...index.turns.flatMap((t) => t.hashes)])].reduce((a, h) => a + sizeOf(h), 0);
+  // The turn just recorded keeps its copies whatever the size: its undo is the one most likely wanted.
+  while (index.turns.length > 1 && total() > maxBytes) index.turns.shift();
+  writeIndex(dir, index);
+  const used = new Set([...index.latest, ...index.turns.flatMap((t) => t.hashes)]);
+  const old = Date.now() - BACKUP_GRACE_MS;
+  for (const name of fs.readdirSync(dir)) {
+    if (name === 'index.json' || used.has(name) || !(HASH.test(name) || name.endsWith('.tmp'))) continue;
+    try {
+      if (fs.statSync(path.join(dir, name)).mtimeMs < old) fs.rmSync(path.join(dir, name), { force: true });
+    } catch {
+      /* gone already */
+    }
+  }
+}
+
+/** A project's backups untouched this long, with no such project, are swept. */
+const SWEEP_AFTER_MS = 7 * 24 * 3600_000;
+
+/**
+ * Removes the backups of projects that no longer exist, e.g. one deleted while a bot was working
+ * in it. An empty list is taken as "couldn't read the projects", not "there are none"; and only
+ * folders untouched for a week go, so a misread list can't wipe recent backups.
+ */
+export function sweepDocBackups(liveProjectIds: Iterable<string>) {
+  const live = new Set(liveProjectIds);
+  if (!live.size) return;
+  const old = Date.now() - SWEEP_AFTER_MS;
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(DATA.docBackups);
+  } catch {
+    return;
+  }
+  for (const n of names) {
+    if (live.has(n)) continue;
+    try {
+      if (fs.statSync(path.join(DATA.docBackups, n)).mtimeMs < old) fs.rmSync(path.join(DATA.docBackups, n), { recursive: true, force: true });
+    } catch {
+      /* gone already */
+    }
+  }
+}
+
+/** Removes a project's document backups, when the project itself goes. */
+export function forgetDocBackups(projectId: string) {
+  fs.rmSync(docBackupDir(projectId), { recursive: true, force: true });
+}
+
+/** Keeps the bytes an undo is about to replace, noted like a turn's own copies. */
+function keepCopy(abs: string, hash: string, dir: string, turnId: string) {
+  try {
+    const dest = path.join(dir, hash);
+    if (!fs.existsSync(dest)) {
+      fs.mkdirSync(dir, { recursive: true });
+      const tmp = `${dest}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+      fs.copyFileSync(abs, tmp);
+      if (hashOf(tmp) !== hash) return fs.rmSync(tmp, { force: true });
+      fs.renameSync(tmp, dest);
+    }
+    const index = readIndex(dir);
+    index.turns.push({ id: `undo:${turnId}:${Date.now()}`, hashes: [hash] });
+    index.turns = index.turns.slice(-KEEP_TURNS);
+    writeIndex(dir, index);
+  } catch {
+    /* best effort: the undo itself goes ahead */
+  }
+}
+
+/** sha256 of a file's bytes; null if there is no such file; undefined if it can't be read. */
+function hashOf(abs: string): string | null | undefined {
+  try {
+    const st = fs.lstatSync(abs);
+    if (!st.isFile()) return undefined;
+    return crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : undefined;
+  }
+}
+
 /** Tracks the files one bot turn touches so the turn can be reviewed and undone. */
 export class TurnRecorder {
   readonly record: TurnRecord;
   private files = new Map<string, TurnFile>();
   /** The text of the project's Word and PowerPoint files when the turn started (see start). */
-  private docs: DocSnapshot = { texts: new Map(), uncovered: [], complete: false };
+  private docs: DocSnapshot = { texts: new Map(), saved: new Map(), uncovered: [], complete: false };
 
   constructor(
     opts: { id: string; chatId: string; botId: string; messageId: string; projectId: string },
     private root: string,
-    private limits: { docs?: { maxFiles?: number; ms?: number } } = {},
+    private limits: { docs?: { maxFiles?: number; ms?: number; maxBytes?: number; maxStoreBytes?: number } } = {},
   ) {
     this.record = { ...opts, startedAt: Date.now(), files: [] };
   }
 
-  /** Reads the project's documents before the bot starts, so their changes can be shown later. */
+  /**
+   * Reads the project's documents before the bot starts and keeps a copy of each, so their changes
+   * can be shown and undone later.
+   */
   async start() {
-    this.docs = await snapshotDocs(this.root, this.limits.docs);
+    const { maxBytes = MAX_BACKUP_BYTES, maxStoreBytes: _, ...rest } = this.limits.docs ?? {};
+    this.docs = await snapshotDocs(this.root, { ...rest, store: { dir: docBackupDir(this.record.projectId), maxBytes } });
+  }
+
+  /** Whether rel surely did not exist when the turn started. */
+  private absentBefore(rel: string): boolean {
+    return !this.docs.texts.has(rel) && this.docs.complete && !isUncovered(this.docs, rel);
   }
 
   /** A document's text before the turn: null if it did not exist, undefined if not known. */
-  private docBefore(rel: string): DocText {
+  private textBefore(rel: string): DocText {
     if (this.docs.texts.has(rel)) return this.docs.texts.get(rel) ?? undefined;
-    return this.docs.complete && !isUncovered(this.docs, rel) ? null : undefined;
+    return this.absentBefore(rel) ? null : undefined;
+  }
+
+  /** The hash a document's earlier copy is kept under: null if it did not exist, undefined if there is none. */
+  private copyBefore(rel: string): string | null | undefined {
+    return this.docs.saved.get(rel) ?? (this.absentBefore(rel) ? null : undefined);
   }
 
   private rel(p: string): string | null {
@@ -82,7 +240,7 @@ export class TurnRecorder {
     this.record.endedAt = Date.now();
     const files: TurnFile[] = [];
     const docs = [...this.files.keys()].filter(isTextDoc);
-    const docsNow = await readDocs(docs.map((rel) => path.join(this.root, rel)));
+    const docsNow = await readDocInfo(docs.map((rel) => path.join(this.root, rel)));
     let kept = 0;
     for (const f of this.files.values()) {
       const abs = path.join(this.root, f.path);
@@ -100,15 +258,23 @@ export class TurnRecorder {
         // Created and removed again within the turn (temp files); a document seen at the start was really deleted.
         continue;
       }
-      let doc: Pick<TurnFile, 'textBefore' | 'textAfter'> = {};
+      let doc: Pick<TurnFile, 'textBefore' | 'textAfter' | 'docBefore' | 'docAfter'> = {};
       if (isTextDoc(f.path)) {
-        doc = { textBefore: this.docBefore(f.path), textAfter: docsNow.get(abs) };
+        const now = docsNow.get(abs);
+        let text: Pick<TurnFile, 'textBefore' | 'textAfter'> = { textBefore: this.textBefore(f.path), textAfter: now?.text };
         // The record is one JSON file read whole: past the budget a document's texts are not kept.
-        const size = (doc.textBefore?.length ?? 0) + (doc.textAfter?.length ?? 0);
-        if (kept + size > MAX_TURN_TEXT) doc = {};
+        const size = (text.textBefore?.length ?? 0) + (text.textAfter?.length ?? 0);
+        if (kept + size > MAX_TURN_TEXT) text = {};
         else kept += size;
+        doc = { ...text, docBefore: this.copyBefore(f.path), docAfter: now?.hash };
       }
       files.push({ ...f, after, binary: f.binary || s.binary, tooLarge: f.tooLarge || s.tooLarge, ...doc });
+    }
+    const keep = files.flatMap((f) => (f.docBefore ? [f.docBefore] : []));
+    try {
+      updateBackups(this.record.projectId, files.length ? { id: this.record.id, hashes: keep } : null, [...this.docs.saved.values()], this.limits.docs?.maxStoreBytes);
+    } catch {
+      /* the backups are a convenience: a failed clean-up must not lose the turn */
     }
     if (!files.length) return null;
     this.record.files = files.sort((a, b) => a.path.localeCompare(b.path));
@@ -178,6 +344,44 @@ export function revertTurn(chatId: string, turnId: string, root: string, force =
   const skipped: string[] = [];
   for (const f of t.files) {
     const abs = path.join(root, f.path);
+    // A Word or PowerPoint file comes back from its copy in the project's document backups.
+    if (f.before === undefined && f.docBefore !== undefined) {
+      const dir = docBackupDir(t.projectId);
+      const copy = f.docBefore && path.join(dir, f.docBefore);
+      // Only a copy whose bytes still match the hash it was kept under is used.
+      if (copy && (!HASH.test(f.docBefore ?? '') || hashOf(copy) !== f.docBefore)) {
+        // A damaged copy goes, so the next turn that sees this version keeps it afresh.
+        if (HASH.test(f.docBefore ?? '')) fs.rmSync(copy, { force: true });
+        skipped.push(f.path);
+        continue;
+      }
+      // Never through a link (it could point anywhere), nor over a folder.
+      let kind: fs.Stats | null = null;
+      try {
+        kind = fs.lstatSync(abs);
+      } catch {
+        /* not there */
+      }
+      if (kind && !kind.isFile()) {
+        skipped.push(f.path);
+        continue;
+      }
+      const current = hashOf(abs);
+      // Unless forced, only a file still exactly as the turn left it is replaced.
+      if (!force && (f.docAfter === undefined || current !== f.docAfter)) {
+        conflicts.push(f.path);
+        continue;
+      }
+      // What is replaced or removed is kept too, in case it held someone else's work.
+      if (current) keepCopy(abs, current, dir, t.id);
+      if (!copy) fs.rmSync(abs, { force: true });
+      else {
+        fs.mkdirSync(path.dirname(abs), { recursive: true });
+        fs.copyFileSync(copy, abs);
+      }
+      reverted.push(f.path);
+      continue;
+    }
     if (f.before === undefined) {
       skipped.push(f.path);
       continue;

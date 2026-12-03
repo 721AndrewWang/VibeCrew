@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import type { Chat, WorkspaceInfo } from '../../shared/types';
+import { forgetDocBackups, sweepDocBackups } from '../agents/recorder';
 import { bus, notify } from '../bus';
 import { disposeDevServer } from '../devserver';
 import { autoCommit, gitError, statusLines } from '../gitops';
@@ -34,6 +35,7 @@ async function stopServices(ws: Workspace) {
 
 function unregister(ws: Workspace) {
   projects.delete(ws.id);
+  forgetDocBackups(ws.id);
   bus.emit({ t: 'project_deleted', id: ws.id });
 }
 
@@ -127,7 +129,10 @@ export async function reconcileWorkspaces(liveWorkers: Set<string> = new Set()) 
     const ws = p as Workspace;
     if (ws.workspace.workerId) {
       if (!liveWorkers.has(ws.workspace.workerId) || !chats.get(ws.workspace.chatId)) await retire(ws).catch((e) => log.warn('cleanup:', gitError(e)));
-      else if (!fs.existsSync(ws.workspace.worktree)) projects.delete(ws.id);
+      else if (!fs.existsSync(ws.workspace.worktree)) {
+        projects.delete(ws.id);
+        forgetDocBackups(ws.id);
+      }
       // A Worker cut short by a restart: its work so far is kept on its branch.
       else await autoCommit(ws.workspace.worktree, 'Recovered: uncommitted changes from before the last interruption').catch(() => {});
       continue;
@@ -140,6 +145,7 @@ export async function reconcileWorkspaces(liveWorkers: Set<string> = new Set()) 
     if (!fs.existsSync(ws.workspace.worktree)) {
       await gitIn(ws.workspace.repo, ['worktree', 'prune']).catch(() => {});
       projects.delete(ws.id);
+      forgetDocBackups(ws.id);
       chat.workspaceId = null;
       restartBots(chat);
       chats.set(chat);
@@ -156,4 +162,6 @@ export async function reconcileWorkspaces(liveWorkers: Set<string> = new Set()) 
       chats.set(c);
     }
   }
+  // Backups of projects that are gone, e.g. deleted while a bot was working in them.
+  sweepDocBackups(projects.all().map((p) => p.id));
 }

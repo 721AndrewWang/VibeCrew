@@ -27,6 +27,8 @@ export const DATA = {
   skills: path.join(HOME_DIR, 'skills'),
   uploads: path.join(HOME_DIR, 'uploads'),
   turns: path.join(HOME_DIR, 'turns'),
+  /** Copies of Word and PowerPoint files from before bot turns, per project, so a turn can be undone. */
+  docBackups: path.join(HOME_DIR, 'doc-backups'),
   memory: path.join(HOME_DIR, 'memory'),
   /** Git worktrees of chats that work in an isolated workspace. */
   worktrees: path.join(HOME_DIR, 'worktrees'),

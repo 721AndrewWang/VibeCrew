@@ -26,8 +26,13 @@ export function isTextDoc(rel: string): boolean {
   return !base.startsWith('~$') && EXTS.has(path.extname(base).toLowerCase());
 }
 
-type Job = { kind: 'walk'; root: string; maxFiles: number; ms: number; maxChars: number; heavy: string[] } | { kind: 'read'; items: { key: string; abs?: string; buf?: Uint8Array; ext?: string }[] };
-type Reply = { t: 'doc'; key: string; text: string | null; missing?: boolean } | { t: 'uncovered'; rel: string } | { t: 'done'; complete: boolean };
+/** Where a walk keeps a copy of each document, by content hash, and how many new bytes it may write. */
+type Store = { dir: string; maxBytes: number };
+type Job =
+  | { kind: 'walk'; root: string; maxFiles: number; ms: number; maxChars: number; heavy: string[]; store?: Store }
+  | { kind: 'read'; items: { key: string; abs?: string; buf?: Uint8Array; ext?: string }[] };
+/** hash: sha256 of the file's bytes; saved: a copy of exactly those bytes is in the store. */
+type Reply = { t: 'doc'; key: string; text: string | null; missing?: boolean; hash?: string; saved?: boolean } | { t: 'uncovered'; rel: string } | { t: 'done'; complete: boolean };
 
 /**
  * The worker's whole program. It runs from its source text (see `worker()`), so it must not use
@@ -38,6 +43,7 @@ function workerMain() {
   const fs = process.getBuiltinModule('node:fs');
   const path = process.getBuiltinModule('node:path');
   const zlib = process.getBuiltinModule('node:zlib');
+  const crypto = process.getBuiltinModule('node:crypto');
 
   /** Bigger files are not read at all. */
   const MAX_FILE = 50 * 1024 * 1024;
@@ -255,10 +261,41 @@ function workerMain() {
     }
   }
 
-  const cache = new Map<string, { key: string; text: string | null }>();
+  /**
+   * Texts already read, by the hash of the file's bytes. Keyed by content, not by name and time:
+   * a file rewritten with the same size and time (cp -p, rsync -t) must not pass for the old one,
+   * because its hash also decides which copy an undo restores.
+   */
+  const cache = new Map<string, string | null>();
   let cached = 0;
-  /** A file's text: `missing` when there is no such file; text null when it can't be read. */
-  function fileText(abs: string): { text: string | null; missing?: boolean } {
+
+  /** Keeps a copy of buf under its hash, unless one is there or the budget is spent. */
+  function keep(buf: Buffer, hash: string, store: Store, budget: { left: number }): boolean {
+    const dest = path.join(store.dir, hash);
+    try {
+      // Already kept, and whole: fresh again, so a clean-up running meanwhile sees it as in use.
+      if (fs.statSync(dest).size === buf.length) {
+        const now = new Date();
+        fs.utimesSync(dest, now, now);
+        return true;
+      }
+    } catch {
+      /* not there yet */
+    }
+    if (buf.length > budget.left) return false;
+    fs.mkdirSync(store.dir, { recursive: true });
+    const tmp = `${dest}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    fs.writeFileSync(tmp, buf);
+    fs.renameSync(tmp, dest);
+    budget.left -= buf.length;
+    return true;
+  }
+
+  /**
+   * A file's text and hash: `missing` when there is no such file; text null when it can't be read.
+   * With a store, a copy of the bytes is kept there too (saved).
+   */
+  function fileText(abs: string, store?: Store, budget?: { left: number }): { text: string | null; missing?: boolean; hash?: string; saved?: boolean } {
     let st: import('node:fs').Stats;
     try {
       // A link could point anywhere, outside the project too: links are not read.
@@ -267,25 +304,43 @@ function workerMain() {
       return { text: null, missing: true };
     }
     if (!st.isFile() || st.size > MAX_FILE) return { text: null };
-    const key = `${st.mtimeMs}:${st.size}:${st.ino}`;
-    const hit = cache.get(abs);
-    if (hit?.key === key) return { text: hit.text };
-    let text: string | null;
+    let buf: Buffer;
     try {
-      text = textOf(fs.readFileSync(abs), path.extname(abs).toLowerCase());
+      buf = fs.readFileSync(abs);
     } catch {
-      text = null;
+      return { text: null };
     }
-    if (hit) cached -= hit.text?.length ?? 0;
-    cache.delete(abs);
-    cache.set(abs, { key, text });
-    cached += text?.length ?? 0;
-    for (const [k, v] of cache) {
-      if (cached <= CACHE_CHARS) break;
-      cache.delete(k);
-      cached -= v.text?.length ?? 0;
+    const hash = crypto.createHash('sha256').update(buf).digest('hex');
+    let text: string | null;
+    const textKey = `${path.extname(abs).toLowerCase()}:${hash}`;
+    if (cache.has(textKey)) {
+      text = cache.get(textKey) ?? null;
+      // Most recently used last, so the oldest go first below.
+      cache.delete(textKey);
+      cache.set(textKey, text);
+    } else {
+      try {
+        text = textOf(buf, path.extname(abs).toLowerCase());
+      } catch {
+        text = null;
+      }
+      cache.set(textKey, text);
+      cached += text?.length ?? 0;
+      for (const [k, v] of cache) {
+        if (cached <= CACHE_CHARS) break;
+        cache.delete(k);
+        cached -= v?.length ?? 0;
+      }
     }
-    return { text };
+    let saved: boolean | undefined;
+    if (store && budget) {
+      try {
+        saved = keep(buf, hash, store, budget);
+      } catch {
+        saved = false;
+      }
+    }
+    return { text, hash, saved };
   }
 
   const isDoc = (name: string) => !name.startsWith('~$') && /\.(docx|pptx)$/i.test(name);
@@ -297,6 +352,7 @@ function workerMain() {
     const dirs = [''];
     let found = 0;
     let chars = 0;
+    const budget = { left: job.store?.maxBytes ?? 0 };
     while (dirs.length) {
       if (Date.now() - t0 >= job.ms) return post({ t: 'done', complete: false });
       const rel = dirs.pop() as string;
@@ -315,13 +371,13 @@ function workerMain() {
         else if (e.isFile() && isDoc(e.name)) {
           if (found >= job.maxFiles || Date.now() - t0 >= job.ms) return post({ t: 'done', complete: false });
           found++;
-          const r = fileText(path.join(job.root, child));
+          const r = fileText(path.join(job.root, child), job.store, budget);
           // Gone since the folder was listed: it is not there.
           if (r.missing) continue;
           chars += r.text?.length ?? 0;
           // Past the budget the texts would crowd the server's memory: what is left stays unknown.
           if (chars > job.maxChars) return post({ t: 'done', complete: false });
-          post({ t: 'doc', key: child, text: r.text });
+          post({ t: 'doc', key: child, text: r.text, hash: r.hash, saved: r.saved });
         }
       }
     }
@@ -412,14 +468,23 @@ function run(job: Job, deadlineMs: number, onReply: (r: Reply) => void): Promise
 /** How long a single read may take before its worker is ended. */
 const READ_DEADLINE_MS = 5000;
 
-/** The text of each file (keyed by its absolute path), read in the worker. */
-export async function readDocs(abs: string[], deadlineMs = READ_DEADLINE_MS): Promise<Map<string, DocText>> {
-  const out = new Map<string, DocText>();
+/** A file read in the worker: its text, and the hash of its bytes (null when there is no such file). */
+export type DocRead = { text: DocText; hash?: string | null };
+
+/** Each file (keyed by its absolute path), read in the worker. */
+export async function readDocInfo(abs: string[], deadlineMs = READ_DEADLINE_MS): Promise<Map<string, DocRead>> {
+  const out = new Map<string, DocRead>();
   if (!abs.length) return out;
   await run({ kind: 'read', items: abs.map((a) => ({ key: a, abs: a })) }, deadlineMs, (r) => {
-    if (r.t === 'doc') out.set(r.key, r.missing ? null : (r.text ?? undefined));
+    if (r.t === 'doc') out.set(r.key, r.missing ? { text: null, hash: null } : { text: r.text ?? undefined, hash: r.hash });
   });
   return out;
+}
+
+/** The text of each file (keyed by its absolute path), read in the worker. */
+export async function readDocs(abs: string[], deadlineMs = READ_DEADLINE_MS): Promise<Map<string, DocText>> {
+  const info = await readDocInfo(abs, deadlineMs);
+  return new Map([...info].map(([k, v]) => [k, v.text]));
 }
 
 /** The text of a .docx or .pptx file: null if there is no such file, undefined if it can't be read. */
@@ -456,6 +521,8 @@ const SNAPSHOT_CHARS = 32 * 1024 * 1024;
 
 export type DocSnapshot = {
   texts: Map<string, string | null>;
+  /** Documents with a copy in the store, by the hash it is kept under. */
+  saved: Map<string, string>;
   /** Folders and links the walk did not go into: what is under them is not known. */
   uncovered: string[];
   complete: boolean;
@@ -467,15 +534,18 @@ export type DocSnapshot = {
  * after ms; `complete` says whether a document missing from the map, outside `uncovered`, really
  * did not exist.
  */
-export async function snapshotDocs(root: string, opts: { maxFiles?: number; ms?: number; maxChars?: number } = {}): Promise<DocSnapshot> {
+export async function snapshotDocs(root: string, opts: { maxFiles?: number; ms?: number; maxChars?: number; store?: { dir: string; maxBytes: number } } = {}): Promise<DocSnapshot> {
   const ms = opts.ms ?? 1000;
   const texts = new Map<string, string | null>();
+  const saved = new Map<string, string>();
   const uncovered: string[] = [];
-  const complete = await run({ kind: 'walk', root, maxFiles: opts.maxFiles ?? 300, ms, maxChars: opts.maxChars ?? SNAPSHOT_CHARS, heavy: [...HEAVY_DIRS] }, ms + 1000, (r) => {
-    if (r.t === 'doc') texts.set(r.key, r.text);
-    else if (r.t === 'uncovered') uncovered.push(r.rel);
+  const complete = await run({ kind: 'walk', root, maxFiles: opts.maxFiles ?? 300, ms, maxChars: opts.maxChars ?? SNAPSHOT_CHARS, heavy: [...HEAVY_DIRS], store: opts.store }, ms + 1000, (r) => {
+    if (r.t === 'doc') {
+      texts.set(r.key, r.text);
+      if (r.saved && r.hash) saved.set(r.key, r.hash);
+    } else if (r.t === 'uncovered') uncovered.push(r.rel);
   });
-  return { texts, uncovered, complete };
+  return { texts, saved, uncovered, complete };
 }
 
 /** Whether rel is inside a folder or link the snapshot did not go into. */

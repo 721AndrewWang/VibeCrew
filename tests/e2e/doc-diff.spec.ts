@@ -62,4 +62,39 @@ test.describe('comparing Word files in the Changes tab', () => {
     await page.locator('.turn-file', { hasText: 'styled.docx' }).first().click();
     await expect(page.getByText("The body text didn't change; only formatting, images, layout, headers or notes did.")).toBeVisible();
   });
+
+  test("reverting a bot's turn puts back the Word file it rewrote", async ({ page, crew }) => {
+    const b = await crew.api('GET', '/bootstrap');
+    const chat = b.chats[0];
+    const project = b.projects.find((p: { id: string }) => p.id === chat.projectId) ?? b.projects[0];
+    const sha = (buf: Buffer) => crypto.createHash('sha256').update(buf).digest('hex');
+    const v1 = fs.readFileSync(path.join(FIXTURES, 'two-pages.docx'));
+    const v2 = fs.readFileSync(path.join(FIXTURES, 'one-page.docx'));
+    // What a turn leaves behind: the copy from before, the record, and the file as the bot wrote it.
+    const backups = path.join(crew.home, 'doc-backups', project.id);
+    fs.mkdirSync(backups, { recursive: true });
+    fs.writeFileSync(path.join(backups, sha(v1)), v1);
+    fs.writeFileSync(path.join(project.path, 'report.docx'), v2);
+    const turn = {
+      id: crypto.randomUUID(),
+      chatId: chat.id,
+      botId: b.bots[0].id,
+      messageId: 'm',
+      projectId: project.id,
+      startedAt: Date.now() - 1000,
+      endedAt: Date.now(),
+      files: [{ path: 'report.docx', source: 'watch', binary: true, textBefore: 'Quarterly report', textAfter: 'Revised report', docBefore: sha(v1), docAfter: sha(v2) }],
+    };
+    fs.mkdirSync(path.join(crew.home, 'turns', chat.id), { recursive: true });
+    fs.writeFileSync(path.join(crew.home, 'turns', chat.id, `${turn.id}.json`), JSON.stringify(turn));
+
+    await openChat(page, crew, chat.id);
+    await page.locator('.comp-tab', { hasText: 'Changes' }).click();
+    const card = page.locator('.turn-card', { hasText: 'report.docx' }).first();
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    await card.locator('.btn', { hasText: 'Revert' }).click();
+    await page.locator('.modal .btn', { hasText: 'Revert' }).click();
+    await expect(page.getByText('Restored 1 file')).toBeVisible({ timeout: 10_000 });
+    expect(fs.readFileSync(path.join(project.path, 'report.docx')).equals(v1), 'the file is back as it was').toBe(true);
+  });
 });
