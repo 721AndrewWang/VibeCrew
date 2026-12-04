@@ -386,6 +386,22 @@ describe('a third review: settings outside any list, and symlinks reached anothe
     expect(out).not.toContain('Leaked Secret Name');
   });
 
+  it('refuses a diff regex the repository sets (one can backtrack for minutes)', async () => {
+    const dir = repo({ 'a.txt': 'a\n', '.gitattributes': '*.txt diff=x\n' });
+    addConfig(dir, '[diff "x"]\n\tfuncname = ^a*a*a*b$\n');
+    await expect(gitText(dir, ['diff', 'HEAD'])).rejects.toThrow(/diff\.x\.funcname/);
+  });
+
+  it('refuses a .git too big to check quickly, rather than stalling the server on it', async () => {
+    const dir = repo();
+    const junk = path.join(dir, '.git', 'junk');
+    fs.mkdirSync(junk);
+    for (let i = 0; i < 1100; i++) fs.symlinkSync('../HEAD', path.join(junk, `l${i}`));
+    const t0 = Date.now();
+    await expect(gitText(dir, ['status'])).rejects.toThrow(/too many/);
+    expect(Date.now() - t0).toBeLessThan(3000);
+  });
+
   it('keeps an ordinary repository config working', async () => {
     const dir = repo();
     raw(dir, 'remote', 'add', 'origin', 'https://github.com/o/r');

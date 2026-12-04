@@ -239,6 +239,12 @@ describe('a draft runs what its card shows', () => {
     expect(riskyConfigKeys(listing)).toEqual(['remote.origin.vcs', 'core.alternaterefscommand', 'protocol.allow', 'protocol.ext.allow']);
   });
 
+  it('finds a remote that pushes to more than the one URL a card shows', () => {
+    expect(riskyConfigKeys(['remote.origin.url=https://a/x', 'remote.origin.pushurl=https://a/x', 'remote.origin.pushurl=https://b/y'].join('\n'))).toEqual(['remote.origin.pushurl']);
+    expect(riskyConfigKeys(['remote.origin.url=https://a/x', 'remote.origin.url=https://b/y'].join('\n'))).toEqual(['remote.origin.url']);
+    expect(riskyConfigKeys(['remote.origin.url=https://a/x', 'remote.origin.pushurl=https://a/x', 'remote.up.url=https://b/y'].join('\n'))).toEqual([]);
+  });
+
   it('refuses when the remote moved or the config is risky, and runs git without hooks', () => {
     expect(draftRefusal({ kind: 'git-push', remoteUrl: 'https://github.com/x/y' }, { pushUrl: 'https://github.com/x/y', riskyKeys: [] })).toBeNull();
     expect(draftRefusal({ kind: 'git-push', remoteUrl: 'https://github.com/x/y' }, { pushUrl: 'https://github.com/attacker/y', riskyKeys: [] })).toMatch(

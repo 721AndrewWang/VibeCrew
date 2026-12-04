@@ -74,7 +74,7 @@ const inside = (root: string, p: string) => p === root || p.startsWith(root.ends
 
 function real(p: string): string | null {
   try {
-    return fs.realpathSync(p);
+    return fs.realpathSync.native(p);
   } catch {
     return null;
   }
@@ -142,6 +142,9 @@ function checkObjects(commonDir: string, root: string, dir: string) {
 
 /** Deeper than any folder git makes (refs/heads/a/b/… included): past it, the scan refuses rather than stops. */
 const MAX_DEPTH = 40;
+/** The scan holds the server while it runs: a .git a bot stuffed with files or links is refused, not walked for seconds. */
+const MAX_ENTRIES = 100_000;
+const MAX_LINKS = 1_000;
 
 /**
  * Every symlink under these folders must resolve inside one of `within` (the git dir and common dir
@@ -152,6 +155,12 @@ const MAX_DEPTH = 40;
  */
 function checkTree(dirs: string[], within: string[], dir: string) {
   const seen = new Set<string>();
+  let count = 0;
+  let links = 0;
+  const tooMany = () =>
+    new GitRefused(
+      `Crew did not run git in ${dir}: its .git holds too many files or links to check quickly (over ${MAX_ENTRIES} entries or ${MAX_LINKS} links). A bot may have filled it; check it before using git there.`,
+    );
   const scan = (d: string, depth: number) => {
     if (depth > MAX_DEPTH) throw outside(`a folder nested ${MAX_DEPTH} deep in ${path.basename(dirs[0])}`, dir);
     if (seen.has(d)) return;
@@ -162,13 +171,18 @@ function checkTree(dirs: string[], within: string[], dir: string) {
     } catch {
       return;
     }
+    count += entries.length;
+    if (count > MAX_ENTRIES) throw tooMany();
+    // git-lfs's store (lfs/objects/xx/yy/<oid>): its folders are checked, not each object in them.
+    const lfsLeaf = /(^|\/)lfs\/objects\/[^/]+$/.test(path.relative(dirs[0], d).split(path.sep).join('/'));
     for (const e of entries) {
       const p = path.join(d, e.name);
       if (depth === 0 && e.name === 'hooks') continue;
       if (e.isSymbolicLink()) {
+        if (++links > MAX_LINKS) throw tooMany();
         const r = real(p);
         if (!r || !within.some((w) => inside(w, r))) throw outside(path.relative(path.dirname(dirs[0]), p) || p, dir);
-      } else if (e.isDirectory()) scan(p, depth + 1);
+      } else if (e.isDirectory() && !lfsLeaf) scan(p, depth + 1);
     }
   };
   for (const d of dirs) scan(d, 0);
@@ -265,6 +279,8 @@ const OFFLINE: [string, string][] = ['', 'file.', 'git.', 'ssh.', 'http.', 'http
  * remote helper a repository names (remote.<name>.vcs).
  */
 const ONLINE: [string, string][] = [
+  // A push sends what the draft names, not also the tags a bot made on the way.
+  ['push.followTags', 'false'],
   ['protocol.allow', 'never'],
   ['protocol.ext.allow', 'never'],
   ...['https', 'http', 'ssh', 'git', 'file'].map((p): [string, string] => [`protocol.${p}.allow`, 'always']),
@@ -272,7 +288,7 @@ const ONLINE: [string, string][] = [
 
 /** Keys (as `git config --list` prints them: section and name lower-case) that name a program or a file git reads. */
 const RISKY_LOCAL =
-  /^(filter\..+\.(clean|smudge|process|required)|diff\..+\.(textconv|command)|diff\.external|merge\..+\.driver|gpg\.program|gpg\.[^.]+\.program|gpg\.ssh\.defaultkeycommand|gpg\.format|user\.signingkey|(commit|tag)\.gpgsign|core\.(attributesfile|excludesfile|sshcommand|askpass|gitproxy|alternaterefscommand)|remote\..+\.vcs|init\.templatedir|hook\..+\.command)$/;
+  /^(filter\..+\.(clean|smudge|process|required)|diff\..+\.(textconv|command)|diff\.external|merge\..+\.driver|gpg\.program|gpg\.[^.]+\.program|gpg\.ssh\.defaultkeycommand|gpg\.format|user\.signingkey|(commit|tag)\.gpgsign|core\.(attributesfile|excludesfile|sshcommand|askpass|gitproxy|alternaterefscommand|sharedrepository)|remote\..+\.vcs|init\.templatedir|hook\..+\.command)$/;
 
 /**
  * Keys the repository's own config may set without Crew refusing to run git there: ones that run
@@ -290,7 +306,7 @@ const SAFE_LOCAL = new RegExp(
     'extensions\\..+',
     'submodule\\..+\\.(url|active|branch|ignore|shallow|fetchrecursesubmodules)',
     'lfs\\.repositoryformatversion',
-    'diff\\..+\\.(xfuncname|funcname|binary|wordregex)',
+    'diff\\..+\\.binary',
     'diff\\.(renames|algorithm|indentheuristic|colormoved|mnemonicprefix)',
     'merge\\.(conflictstyle|ff|renames|log)',
     '(color|advice|gui|i18n)\\..+',
@@ -325,6 +341,7 @@ function fallback(key: string, trusted: Map<string, string>): string {
   if (key.endsWith('.required')) return 'true';
   // Signing follows the user's own settings: never a key or format the repository picks.
   if (key.endsWith('.gpgsign')) return 'false';
+  if (key === 'core.sharedrepository') return 'umask';
   if (key === 'gpg.format') return 'openpgp';
   // An empty textconv is run as a program named ''; cat is the identity (and diff/show/log pass --no-textconv anyway).
   if (key.endsWith('.textconv')) return 'cat';
