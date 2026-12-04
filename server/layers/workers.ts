@@ -5,7 +5,6 @@
 // merges it into the chat's branch ("landing"), and hands the report to the Router.
 
 import os from 'node:os';
-import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
 import { familyInfo } from '../../shared/families';
 import { WORKER_ACTIVE } from '../../shared/status';
 import type { Bot, Chat, ChatMessage, Project, SkillFamily, Worker, WorkerDelivery, WorkerOutcome, WorkerStatus } from '../../shared/types';
@@ -19,6 +18,7 @@ import { bus } from '../bus';
 import { botModel } from '../claudeAuth';
 import { FAKE_AGENT } from '../config';
 import type { DraftFields } from '../drafts';
+import type { McpServerConfig } from '../engines/types';
 import { autoCommit, commitSubject, gitError, isMerging, zList } from '../gitops';
 import { logger } from '../log';
 import { IDLE_CLOSE_MS, whenChatFree } from '../orchestrator';

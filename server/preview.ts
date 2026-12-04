@@ -161,7 +161,8 @@ class PreviewServer {
       return;
     }
     if (devCommand(project) && !this.target()) {
-      res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      // Marked, so a client (and the browser tests) can tell this page from a server's own 503.
+      res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-crew-preview': 'dev-server-not-started' });
       res.end(
         page(
           'Dev server not running',

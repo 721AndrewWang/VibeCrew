@@ -9,7 +9,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
 import { familyInfo } from '../../shared/families';
 import type { Bot, Chat, ChatMessage, RouterInfo } from '../../shared/types';
 import { type AgentSession, BotSession, FakeSession, type SessionConfig } from '../agents/session';
@@ -20,6 +19,7 @@ import { bus, notify } from '../bus';
 import { botModel } from '../claudeAuth';
 import { FAKE_AGENT, HOME_DIR } from '../config';
 import { MODEL_OPTIONS } from '../data/catalog';
+import type { McpServerConfig } from '../engines/types';
 import { githubRouterSection } from '../github/prompt';
 import { githubChannelOf } from '../github/router';
 import { logger } from '../log';

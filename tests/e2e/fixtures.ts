@@ -4,6 +4,16 @@ import { type CrewServer, startServer } from '../helpers/server';
 export { expect };
 
 const allowedFailures = new WeakMap<Page, RegExp[]>();
+const allowedServerErrors = new WeakMap<Page, { url: RegExp; header: [string, string] }[]>();
+
+/**
+ * Lets a test expect one kind of server error it provokes on purpose: a response at a matching URL
+ * that carries a marking header (e.g. the preview's "dev server hasn't started yet" page, a 503 by
+ * design, marked `x-crew-preview: dev-server-not-started`). Any other 5xx still fails the test.
+ */
+export function allowServerError(page: Page, url: RegExp, header: [string, string]) {
+  allowedServerErrors.set(page, [...(allowedServerErrors.get(page) || []), { url, header }]);
+}
 
 /**
  * Lets a test expect one refused request (a 4xx it provokes on purpose): Chrome logs every failed
@@ -39,7 +49,9 @@ export const test = base.extend<{ crew: CrewServer }>({
     });
     // A server error during a flow is a bug even when the UI copes with it.
     page.on('response', async (r) => {
-      if (r.status() >= 500) errors.push(`${r.status()} ${r.request().method()} ${r.url()}: ${await r.text().catch(() => '')}`);
+      if (r.status() < 500) return;
+      if (allowedServerErrors.get(page)?.some((a) => a.url.test(r.url()) && r.headers()[a.header[0]] === a.header[1])) return;
+      errors.push(`${r.status()} ${r.request().method()} ${r.url()}: ${await r.text().catch(() => '')}`);
     });
     await use(page);
     expect(errors, 'errors in the page').toEqual([]);

@@ -1,12 +1,12 @@
 // What a bot's turn runs with: its effective settings, environment, MCP servers, and the context
 // lines and images that go into its prompt.
 
-import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
 import type { Bot, Chat, ChatMessage, Project } from '../../shared/types';
 import { modelEnv } from '../claudeAuth';
 import { cleanEnv } from '../config';
 import { PLUGINS } from '../data/catalog';
 import { devServer } from '../devserver';
+import type { McpServerConfig } from '../engines/types';
 import type { Scope } from '../gateway/config';
 import { configOf, devCommand } from '../projects';
 import { agentEnvOptions } from '../safety';

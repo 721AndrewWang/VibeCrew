@@ -10,7 +10,6 @@
 // off, there is no timer, no folder and no model call.
 
 import fs from 'node:fs';
-import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
 import { Cron } from 'croner';
 import { WORKER_ACTIVE } from '../../shared/status';
 import type { ChatMessage, WatchdogAction, WatchdogActionKind, WatchdogInfo, WatchdogOverview, WatchdogProposal, WatchdogTick, WatchdogWatch, Worker } from '../../shared/types';
@@ -20,6 +19,7 @@ import { NO_TOOL_SEARCH } from '../agents/toolSearch';
 import { bus, notify } from '../bus';
 import { botModel } from '../claudeAuth';
 import { DATA, FAKE_AGENT } from '../config';
+import type { McpServerConfig } from '../engines/types';
 import { updateBot } from '../entities';
 import { FRICTION_LABEL, readFriction } from '../friction';
 import type { Scope } from '../gateway/config';
