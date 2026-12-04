@@ -250,6 +250,7 @@ const defuseDocumentPage = tagDefuser('document_page');
 const defuseSheetCells = tagDefuser('sheet_cells');
 const defuseTestFailure = tagDefuser('test_failure');
 const defuseServerError = tagDefuser('server_error');
+const defuseCodeProblem = tagDefuser('code_problem');
 const defuseHttpExchange = tagDefuser('http_exchange');
 const defuseChart = tagDefuser('chart');
 /** One cell's value on one line of the table: tabs and line breaks would move it to another cell. */
@@ -355,6 +356,28 @@ function attachmentBlock(a: Attachment, budget = { left: PAGE_TEXT_BUDGET }): st
         lines.push(defuseTestFailure(untrusted('test-output', text)));
       }
       lines.push('</test_failure>');
+      return lines.join('\n');
+    }
+    case 'problem': {
+      const file = notAFile(String(a.file)) ? '' : ` file="${pathAttr(String(a.file))}"`;
+      const place = file ? `${a.line ? ` line="${a.line}"` : ''}${a.line && a.column ? ` column="${a.column}"` : ''}` : '';
+      const rule = a.rule ? ` rule="${attr(String(a.rule))}"` : '';
+      const lines = [
+        `<code_problem tool="${a.tool}"${file}${place} severity="${a.severity}"${rule}>`,
+        defuseCodeProblem(
+          defuseUntrusted(
+            "The user picked this problem from the Problems tab, where the project's checkers list what they found. The code may have changed since, so read the file before editing it. After changing the code, if you have the check_code tool, check your fix with it: the user sees the result in the Problems tab.",
+          ),
+        ),
+      ];
+      if (a.cut) lines.push('(The message was shortened; check_code gives it again.)');
+      const text = String(a.message);
+      if (text.length > budget.left) lines.push('(The message was left out to keep the message short. Run check_code to see it.)');
+      else {
+        budget.left -= text.length;
+        lines.push(defuseCodeProblem(untrusted('check-output', text)));
+      }
+      lines.push('</code_problem>');
       return lines.join('\n');
     }
     case 'server_error': {

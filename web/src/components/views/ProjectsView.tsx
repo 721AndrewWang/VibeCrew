@@ -62,6 +62,8 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
   const [setupCommand, setSetupCommand] = useState(project.setupCommand || '');
   const [testCommand, setTestCommand] = useState(project.testCommand || '');
   const [testReport, setTestReport] = useState(project.testReport || '');
+  const [checkCommand, setCheckCommand] = useState(project.checkCommand || '');
+  const [checkReport, setCheckReport] = useState(project.checkReport || '');
   const [commitGuide, setCommitGuide] = useState(project.commitGuide || '');
   const [noAttribution, setNoAttribution] = useState(!!project.noAttribution);
   const [askRules, setAskRules] = useState((project.askRules || []).join('\n'));
@@ -95,6 +97,8 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
         setupCommand,
         testCommand,
         testReport,
+        checkCommand,
+        checkReport,
         commitGuide,
         noAttribution,
         askRules: rules,
@@ -157,6 +161,16 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
           <label>Test report file</label>
           <input className="input mono" value={testReport} placeholder="e.g. report.xml" onChange={(e) => setTestReport(e.target.value)} />
           <div className="hint">The JUnit XML or CTRF JSON file the command writes, relative to the project root.</div>
+        </div>
+        <div className="field">
+          <label>Check command</label>
+          <input className="input mono" value={checkCommand} placeholder="e.g. golangci-lint run --output.sarif.path=lint.sarif" onChange={(e) => setCheckCommand(e.target.value)} />
+          <div className="hint">For checkers Crew doesn't find by itself (TypeScript, ESLint and Ruff it does). The Problems tab runs this instead, then reads the report below.</div>
+        </div>
+        <div className="field">
+          <label>Check report file</label>
+          <input className="input mono" value={checkReport} placeholder="e.g. lint.sarif" onChange={(e) => setCheckReport(e.target.value)} />
+          <div className="hint">The SARIF file the command writes, relative to the project root.</div>
         </div>
         <div className="field span-all">
           <label>Commit message guidelines</label>

@@ -18,11 +18,13 @@ import {
   ShieldCheck,
   Table2,
   Timer,
+  TriangleAlert,
   Undo2,
   X,
   Zap,
 } from 'lucide-react';
 import { type CSSProperties, memo, type ReactNode, useState } from 'react';
+import { notAFile } from '../../../shared/defaults';
 import type { ApprovalPart, Attachment, Bot, Chat, ChatMessage, MessagePart, ToolPart } from '../../../shared/types';
 import { api } from '../api';
 import { chatProjectId, focusTurn, openFileInEditor, openModal, setView, toast, useStore } from '../store';
@@ -98,6 +100,12 @@ export function AttachmentChips({ items, onRemove, projectId }: { items: Attachm
             label = `${a.file.split('/').pop()} · ${a.titles[a.titles.length - 1]}`;
             title = `${a.file}${a.line ? `:${a.line}` : ''}\n${a.titles.join(' › ')}\n\n${a.message}`;
             if (projectId) onClick = () => openFileInEditor(projectId, a.file, a.line);
+            break;
+          case 'problem':
+            icon = <TriangleAlert size={13} />;
+            label = `${notAFile(a.file) ? a.tool : a.file.split('/').pop()}${a.line ? `:${a.line}` : ''} · ${a.rule || a.severity}`;
+            title = `${notAFile(a.file) ? a.tool : a.file}${a.line ? `:${a.line}` : ''}\n${a.severity}${a.rule ? ` ${a.rule}` : ''}\n\n${a.message}`;
+            if (projectId && !notAFile(a.file)) onClick = () => openFileInEditor(projectId, a.file, a.line);
             break;
           case 'server_error':
             icon = <ServerCrash size={13} />;

@@ -236,6 +236,7 @@ export const MODEL_OPTIONS: ModelOption[] = [
 export const DEFAULT_ALLOW_RULES = [
   'Bash(npm run *)',
   'Bash(npx tsc *)',
+  'Bash(npx eslint *)',
   'Bash(npx vitest *)',
   'Bash(npx playwright test *)',
   'Bash(git status*)',

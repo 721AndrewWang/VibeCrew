@@ -13,6 +13,7 @@ import type {
   BotTemplate,
   Chat,
   ChatMessage,
+  CheckRunState,
   ConsoleEntry,
   DevServerState,
   ExternalDraft,
@@ -42,7 +43,7 @@ import { desktop } from './desktop';
 import { firstNotice } from './utils';
 
 export type View = 'chat' | 'bots' | 'skills' | 'routines' | 'projects' | 'triggers' | 'activity' | 'watchdog' | 'settings';
-export type ComputerTab = 'browser' | 'files' | 'terminal' | 'tests' | 'api' | 'changes';
+export type ComputerTab = 'browser' | 'files' | 'terminal' | 'tests' | 'problems' | 'api' | 'changes';
 export type Device = 'fill' | 'desktop' | 'tablet' | 'mobile';
 
 export interface PreviewUi {
@@ -122,6 +123,8 @@ export interface AppState {
   /** Each project's last test run (the Tests tab loads it, then events keep it live), and its output. */
   tests: Record<string, TestRunState>;
   testLogs: Record<string, string>;
+  checks: Record<string, CheckRunState>;
+  checkLogs: Record<string, string>;
   msgs: Record<string, MsgState>;
   turns: Record<string, TurnSummary[]>;
   /** The Trigger bus's recent events, newest first; loaded by the Triggers view, then kept live. */
@@ -234,6 +237,8 @@ export const useStore = create<AppState>(() => ({
   devErrorsVersion: {},
   tests: {},
   testLogs: {},
+  checks: {},
+  checkLogs: {},
   msgs: {},
   turns: {},
   triggers: { list: [], threads: {}, loaded: false },
@@ -441,6 +446,14 @@ export function applyEvent(ev: ServerEvent) {
     case 'tests':
       applyTestRun(ev.state, 'live');
       break;
+    case 'checks':
+      applyCheckRun(ev.state, 'live');
+      break;
+    case 'checks_log': {
+      const cur = (s.checkLogs[ev.projectId] || '') + ev.data;
+      set({ checkLogs: { ...s.checkLogs, [ev.projectId]: cur.length > 300_000 ? cur.slice(-200_000) : cur } });
+      break;
+    }
     case 'devserver_errors':
       applyDevErrors(ev.projectId, ev.errors, ev.version);
       break;
@@ -714,6 +727,18 @@ export function applyTestRun(run: TestRunState, from: 'live' | 'start' | 'fetch'
     return;
   }
   set({ tests: { ...s.tests, [run.projectId]: run }, ...(!sameRun && from !== 'fetch' && { testLogs: { ...s.testLogs, [run.projectId]: '' } }) });
+}
+
+/** Takes a check run's state as applyTestRun takes a test run's. */
+export function applyCheckRun(run: CheckRunState, from: 'live' | 'start' | 'fetch') {
+  const s = get();
+  const cur = s.checks[run.projectId];
+  const sameRun = !!cur && cur.startedAt === run.startedAt;
+  if (from !== 'live' && cur && (sameRun || (cur.startedAt ?? 0) > (run.startedAt ?? 0))) {
+    if (cur.tools.join() !== run.tools.join()) set({ checks: { ...s.checks, [run.projectId]: { ...cur, tools: run.tools } } });
+    return;
+  }
+  set({ checks: { ...s.checks, [run.projectId]: run }, ...(!sameRun && from !== 'fetch' && { checkLogs: { ...s.checkLogs, [run.projectId]: '' } }) });
 }
 
 /** Takes a project's error list from an event or a fetch, unless a newer one has been taken already. */

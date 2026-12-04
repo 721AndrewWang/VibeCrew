@@ -90,6 +90,8 @@ export const ProjectPatch = z
     setupCommand: text(2000),
     testCommand: text(2000),
     testReport: text(500),
+    checkCommand: text(2000),
+    checkReport: text(500),
     commitGuide: text(2000),
     noAttribution: z.boolean(),
     askRules: z.array(text(300)).max(50),

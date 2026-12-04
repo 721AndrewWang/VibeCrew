@@ -154,12 +154,17 @@ const MAX_CLASS_PARTS = 12;
 const NESTED_CLASSES = 3;
 
 /** `exists`, asked at most once per path and at most `budget` times in all (a report can name many). */
-function cached(exists: (rel: string) => boolean, budget = 20_000): (rel: string) => boolean {
+export function cached(exists: (rel: string) => boolean, budget = 20_000): (rel: string) => boolean {
   const known = new Map<string, boolean>();
   return (rel) => {
     let v = known.get(rel);
     if (v === undefined) {
-      v = budget-- > 0 && exists(rel);
+      try {
+        v = budget-- > 0 && exists(rel);
+      } catch {
+        // A path that can't be a file (a NUL in it, too long a name) is none.
+        v = false;
+      }
       known.set(rel, v);
     }
     return v;

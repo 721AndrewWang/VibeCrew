@@ -1,0 +1,236 @@
+import { ChevronRight, CircleAlert, CircleX, FileCode2, Info, Paperclip, Play, Square, SquareTerminal, TriangleAlert } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { notAFile } from '../../../../shared/defaults';
+import type { Chat, CheckTool, Problem, ProblemFile, ProblemSeverity, Project } from '../../../../shared/types';
+import { api } from '../../api';
+import { addAttachment, applyCheckRun, attachmentId, openFileInEditor, toast, useStore } from '../../store';
+import { cx } from '../../utils';
+import { Glyph } from '../ui';
+
+const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+const TOOL_LABEL: Record<CheckTool, string> = { tsc: 'TypeScript', eslint: 'ESLint', ruff: 'Ruff', custom: 'The check command' };
+const RANK: Record<ProblemSeverity, number> = { error: 0, warning: 1, note: 2 };
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function SeverityIcon({ severity }: { severity: ProblemSeverity }) {
+  if (severity === 'error') return <CircleX size={14} className="p-icon error" aria-label="Error" />;
+  if (severity === 'warning') return <TriangleAlert size={14} className="p-icon warning" aria-label="Warning" />;
+  return <Info size={14} className="p-icon note" aria-label="Note" />;
+}
+
+/** The group's name as the user reads it: a file, or the checker that named none. */
+const groupName = (f: ProblemFile) => (notAFile(f.file) ? `${TOOL_LABEL[f.tool]} (no file)` : f.file);
+
+function ProblemRow({ chat, projectId, file, problem }: { chat: Chat; projectId: string; file: ProblemFile; problem: Problem }) {
+  const [open, setOpen] = useState(false);
+  const isFile = !notAFile(file.file);
+  const first = problem.message.split('\n')[0];
+  const attach = () => {
+    addAttachment(chat.id, {
+      kind: 'problem',
+      id: attachmentId(),
+      tool: file.tool,
+      file: file.file,
+      ...(isFile && problem.line && { line: problem.line }),
+      ...(isFile && problem.line && problem.column && { column: problem.column }),
+      severity: problem.severity,
+      ...(problem.rule && { rule: problem.rule }),
+      message: problem.message,
+    });
+    toast('Problem attached', `${groupName(file)}${problem.line ? `:${problem.line}` : ''} · ${problem.rule || problem.severity}`, 'success');
+  };
+  return (
+    <div className={cx('p-problem', problem.severity)}>
+      <div className="p-problem-head">
+        <button className="p-problem-main" onClick={() => setOpen(!open)} aria-expanded={open}>
+          <ChevronRight size={12} className={cx('chev', open && 'open')} />
+          <SeverityIcon severity={problem.severity} />
+          <span className="p-message">{first}</span>
+          {problem.rule && <span className="muted p-rule">{problem.rule}</span>}
+          {problem.line !== undefined && (
+            <span className="muted p-place">
+              {problem.line}
+              {problem.column ? `:${problem.column}` : ''}
+            </span>
+          )}
+        </button>
+      </div>
+      {open && (
+        <div className="t-failure">
+          <pre className="t-message">{problem.message}</pre>
+          {problem.source && <div className="muted">Found by {problem.source}</div>}
+          <div className="row">
+            {isFile && problem.line && (
+              <button className="btn sm" onClick={() => openFileInEditor(projectId, file.file, problem.line)}>
+                <FileCode2 size={13} /> Go to line {problem.line}
+              </button>
+            )}
+            <button className="btn sm" onClick={attach}>
+              <Paperclip size={13} /> Attach to message
+            </button>
+            {problem.ruleUrl && (
+              <a className="btn sm ghost" href={problem.ruleUrl} target="_blank" rel="noreferrer">
+                About {problem.rule || 'this rule'}
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FileGroup({ chat, projectId, file }: { chat: Chat; projectId: string; file: ProblemFile }) {
+  const worst = file.problems.reduce<ProblemSeverity>((w, p) => (RANK[p.severity] < RANK[w] ? p.severity : w), 'note');
+  const [open, setOpen] = useState(worst === 'error');
+  const problems = useMemo(() => [...file.problems].sort((a, b) => RANK[a.severity] - RANK[b.severity] || (a.line ?? 0) - (b.line ?? 0)), [file.problems]);
+  const isFile = !notAFile(file.file);
+  return (
+    <div className="t-file">
+      <div className="t-file-head">
+        <button className="t-file-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+          <ChevronRight size={12} className={cx('chev', open && 'open')} />
+          <SeverityIcon severity={worst} />
+          <span className="fpath" title={groupName(file)}>
+            {groupName(file)}
+          </span>
+          <span className="muted t-count">{file.problems.length}</span>
+        </button>
+        {isFile && (
+          <button className="icon-btn sm" title={`Open ${file.file}`} onClick={() => openFileInEditor(projectId, file.file)}>
+            <FileCode2 size={13} />
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="t-tests">
+          {problems.map((p) => (
+            <ProblemRow key={p.id} chat={chat} projectId={projectId} file={file} problem={p} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ProblemsTab({ chat, project, active }: { chat: Chat; project: Project; active: boolean }) {
+  const run = useStore((s) => s.checks[project.id]);
+  const log = useStore((s) => s.checkLogs[project.id] || '');
+  const [showLog, setShowLog] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const running = run?.status === 'running';
+
+  const logLoaded = useRef(false);
+  // As the Tests tab: the last run when shown (and the checkers again), events after that, the output once.
+  useEffect(() => {
+    if (!active) return;
+    api
+      .checks(project.id)
+      .then(({ run: r }) => {
+        setLoadError('');
+        applyCheckRun(r, 'fetch');
+      })
+      .catch((e) => setLoadError((e as Error).message));
+    if (logLoaded.current) return;
+    logLoaded.current = true;
+    api
+      .checkLog(project.id)
+      .then(({ logs }) => useStore.setState((s) => (logs.length > (s.checkLogs[project.id]?.length ?? 0) ? { checkLogs: { ...s.checkLogs, [project.id]: logs } } : {})))
+      .catch(() => {});
+  }, [active, project.id]);
+
+  const start = async () => {
+    setBusy(true);
+    try {
+      const { run: r } = await api.runChecks(project.id);
+      applyCheckRun(r, 'start');
+    } catch (e) {
+      toast("Couldn't run the checks", (e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const stop = () => api.stopChecks(project.id).catch((e) => toast("Couldn't stop the checks", e.message, 'error'));
+
+  // Files with errors first, then by name; a group with no file last.
+  const files = useMemo(() => {
+    const worst = (f: ProblemFile) => Math.min(...f.problems.map((p) => RANK[p.severity]));
+    return [...(run?.results || [])].sort((a, b) => Number(notAFile(a.file)) - Number(notAFile(b.file)) || worst(a) - worst(b) || a.file.localeCompare(b.file));
+  }, [run?.results]);
+  const plainLog = useMemo(() => log.replace(ANSI, '').replace(/\r\n?/g, '\n'), [log]);
+
+  if (!run) return <div className="empty">{loadError ? <p>Couldn't load the problems: {loadError}</p> : active && <span className="spinner" />}</div>;
+  if (!run.tools.length && run.status === 'idle')
+    return (
+      <div className="empty">
+        <div className="big">
+          <Glyph emoji="🔎" size={26} />
+        </div>
+        <h3>No checkers to run yet</h3>
+        <p>
+          Crew runs the TypeScript compiler, ESLint and Ruff when the project uses them. For other checkers, set the project's check command and the SARIF file it writes, in the project's settings.
+        </p>
+      </div>
+    );
+
+  const c = run.counts;
+  const tools = run.tools.map((t) => TOOL_LABEL[t]).join(' and ');
+  const found = [c.errors && plural(c.errors, 'error'), c.warnings && plural(c.warnings, 'warning'), c.notes && plural(c.notes, 'note')].filter(Boolean).join(' · ');
+  const summary =
+    run.status === 'idle'
+      ? `${tools} · not run yet`
+      : [!running && run.by && `Run by ${run.by}`, found || (!running && 'No problems'), run.finishedAt && run.startedAt && `${((run.finishedAt - run.startedAt) / 1000).toFixed(1)} s`]
+          .filter(Boolean)
+          .join(' · ');
+  return (
+    <div className="tests problems">
+      <div className="tests-bar">
+        {running ? (
+          <button className="btn sm" onClick={stop}>
+            <Square size={12} /> Stop
+          </button>
+        ) : (
+          <button className="btn sm primary" disabled={busy} onClick={start}>
+            <Play size={13} /> Run checks
+          </button>
+        )}
+        <span className={cx('tests-status', run.status === 'problems' ? (c.errors ? 'failed' : 'warned') : run.status === 'clean' ? 'passed' : run.status)}>
+          {running && <span className="spinner tiny" />}
+          {running ? `${run.by ? `${run.by} is checking` : 'Checking'}… ${found}` : run.status === 'stopped' ? `Stopped · ${summary}` : summary}
+        </span>
+        <span className="spacer" />
+        <button className={cx('icon-btn sm', showLog && 'on')} title={showLog ? 'Show problems' : 'Show output'} aria-pressed={showLog} onClick={() => setShowLog(!showLog)}>
+          <SquareTerminal size={14} />
+        </button>
+      </div>
+      {run.error && (
+        <div className="ws-alert" role="alert">
+          {run.error}
+          {!showLog && (
+            <div className="row">
+              <button className="btn sm" onClick={() => setShowLog(true)}>
+                Show output
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {showLog ? (
+        <pre className="tests-log">{plainLog || 'No output yet.'}</pre>
+      ) : (
+        <div className="tests-list">
+          {!files.length && run.status === 'clean' && <div className="muted pad">{tools} found no problems.</div>}
+          {!files.length && run.status === 'idle' && (
+            <div className="muted pad">
+              <CircleAlert size={13} /> Run the checks to list type errors and lint problems by file. Click one to see it, go to its line, or attach it to a message for a bot to fix.
+            </div>
+          )}
+          {files.map((f) => (
+            <FileGroup key={`${f.tool}:${f.file}`} chat={chat} projectId={project.id} file={f} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
