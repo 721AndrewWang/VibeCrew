@@ -3,7 +3,6 @@
 // project and Crew is not writing itself, a note goes into the project's chats: which files, and
 // for text files what changed, so later turns and blind reviewers start from the files as they are.
 
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { internal } from './bus';
@@ -13,6 +12,7 @@ import { secretFile } from './hardening/paths';
 import { projectBusy, systemMessage } from './orchestrator';
 import { chatProjectId } from './projects';
 import { isQuiet } from './quietWrites';
+import { gitTextSync } from './safeGit';
 import { chats, projects } from './store';
 import { publishTrigger, workspaceThread } from './triggers';
 import { untrusted } from './untrusted';
@@ -75,7 +75,7 @@ function readText(file: string): string | null {
 /** The committed version, when there is no earlier sighting. */
 function committed(root: string, rel: string): string | null {
   try {
-    return execFileSync('git', ['show', `HEAD:./${rel}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: MAX_TEXT * 2 });
+    return gitTextSync(root, ['show', `HEAD:./${rel}`], { maxBuffer: MAX_TEXT * 2 });
   } catch {
     return null;
   }

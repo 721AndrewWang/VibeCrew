@@ -4,12 +4,12 @@
 // further (sp_…/diff, paged like any long text). Scope: runs surfaced in the caller's chat or made
 // for its project; a blind reviewer never gets here (resolve() refuses before the registry).
 
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import type { Chat, RecallLink, RecallNode, Speculation } from '../../shared/types';
 import { chatProjectId } from '../projects';
 import { linkFor, type Resolved, registerRecall, rootOf } from '../recall/graph';
 import { oneLine } from '../recall/spill';
+import { gitTextSync } from '../safeGit';
 import { chats, projects, speculationLog, workers } from '../store';
 import { agoLong as ago } from '../time';
 
@@ -92,7 +92,7 @@ function diffNode(sp: Speculation): Resolved {
   if (!wt) return { error: `The diff of ${sp.id} is gone with its throwaway worktree (${sp.status}${sp.status === 'merged' ? ': it is in the folder now' : ''}).` };
   let text: string;
   try {
-    text = execFileSync('git', ['diff', sp.base, sp.head], { cwd: wt, encoding: 'utf8', maxBuffer: MAX_DIFF_BYTES, stdio: ['ignore', 'pipe', 'ignore'] });
+    text = gitTextSync(wt, ['diff', sp.base, sp.head], { maxBuffer: MAX_DIFF_BYTES });
   } catch (e) {
     return { error: `Could not read the diff of ${sp.id}: ${(e as Error).message.split('\n')[0]}` };
   }

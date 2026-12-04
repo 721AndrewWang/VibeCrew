@@ -1,20 +1,15 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import type { Project } from '../shared/types';
-import { cleanEnv } from './config';
 import { readFileIn, realInProject } from './confinedRead';
-import { hookFreeEnv } from './hardening/draftChecks';
 import { secretFile, secretPath } from './hardening/paths';
 import { HEAVY_DIRS, HttpError, isBinary } from './projects';
+import { gitText, locateRepo } from './safeGit';
 
 // Quick open and project search for the workbench: every file a project keeps (what git tracks or
 // would add, else a walk that skips installed packages and builds), and the text in them. Confined
 // to the project: a link leading out is never read, nor is a secret file's content.
-
-const run = promisify(execFile);
 
 const MAX_FILES = 50_000;
 const MAX_FILE_BYTES = 1024 * 1024;
@@ -24,13 +19,11 @@ const MAX_MS = 5000;
 const TEXT_MAX = 240;
 
 /**
- * Git with the repository's own settings that run commands turned off: a project's .git/config is
- * anyone's to write (a bot's), and Crew runs this outside any jail.
+ * Crew's hardened git (server/safeGit.ts): a project's .git/config is anyone's to write (a bot's),
+ * and Crew runs this outside any jail. Not forever: a named pipe where git reads an ignore file
+ * (a bot can make one) would hang it. A repository it refuses is walked instead.
  */
-const SAFE_GIT = ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'protocol.allow=never'];
-/** Not forever: a named pipe where git reads an ignore file (a bot can make one) would hang it. */
-const gitRun = (args: string[], cwd: string, maxBuffer?: number) =>
-  run('git', [...SAFE_GIT, ...args], { cwd, env: hookFreeEnv(cleanEnv()), timeout: 10_000, killSignal: 'SIGKILL', ...(maxBuffer && { maxBuffer }) });
+const gitRun = async (args: string[], cwd: string, maxBuffer?: number) => ({ stdout: await gitText(cwd, args, { timeout: 10_000, ...(maxBuffer && { maxBuffer }) }) });
 
 /** Credential stores the editor's secret names don't cover: search never shows their content either. */
 const MORE_SECRETS = /(^|\/)(\.aws\/(credentials|config)|\.docker\/config\.json|\.kube\/config|kubeconfig[^/]*|\.pgpass|[^/]*\.tfvars(\.json)?|\.htpasswd|\.ssh\/[^/]+)$/i;
@@ -50,13 +43,16 @@ export async function listProjectFiles(project: Project): Promise<{ files: strin
 async function gitFiles(root: string): Promise<string[] | null> {
   try {
     // Only when the project is the repository's top: a folder inside another repository would list that one's.
-    const top = (await gitRun(['rev-parse', '--show-toplevel'], root)).stdout.trim();
-    if (fs.realpathSync(top) !== fs.realpathSync(root)) return null;
-    const ls = async (which: string) => (await gitRun(['ls-files', '-z', which, '--exclude-standard', '--deduplicate'], root, 64 * 1024 * 1024)).stdout.split('\0');
-    // Untracked: not in an installed-packages or build folder the project forgot to ignore.
-    const others = (await ls('--others')).filter((f) => !f.split('/').some((part) => HEAVY_DIRS.has(part)));
+    // (Located the way Crew's git locates it, without a git process of its own: search runs twice a second while files change.)
+    const repo = locateRepo(root);
+    if (!repo || repo.workTree !== fs.realpathSync(root)) return null;
+    // Tracked (H, S, M…) and untracked (?) in one listing: each git call costs a config listing too.
+    const entries = (await gitRun(['ls-files', '-z', '-t', '--cached', '--others', '--exclude-standard', '--deduplicate'], root, 64 * 1024 * 1024)).stdout.split('\0');
     const out: string[] = [];
-    for (const f of [...(await ls('--cached')), ...others]) {
+    for (const entry of entries) {
+      const f = entry.slice(2);
+      // Untracked: not in an installed-packages or build folder the project forgot to ignore.
+      if (entry.startsWith('? ') && f.split('/').some((part) => HEAVY_DIRS.has(part))) continue;
       // Git's answer comes from files a bot can write: only plain paths inside the project.
       if (!f || path.isAbsolute(f) || f.split('/').includes('..')) continue;
       // Tracked but deleted from the folder: not there to open.

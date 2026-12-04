@@ -234,6 +234,19 @@ describe('a draft runs what its card shows', () => {
     expect(riskyConfigKeys(listing)).toEqual(['core.sshcommand', 'url.https://evil/.insteadof']);
   });
 
+  it('also finds settings that run a program on a fetch or push: a remote helper by vcs, alternateRefsCommand, protocol.allow', () => {
+    const listing = ['remote.origin.vcs=ext', 'core.alternaterefscommand=/p/x.sh', 'protocol.allow=always', 'protocol.ext.allow=always', 'remote.origin.url=https://github.com/o/r'].join('\n');
+    expect(riskyConfigKeys(listing)).toEqual(['remote.origin.vcs', 'core.alternaterefscommand', 'protocol.allow', 'protocol.ext.allow']);
+  });
+
+  it('finds a remote that pushes to more than the one URL a card shows', () => {
+    expect(riskyConfigKeys(['remote.origin.url=https://a/x', 'remote.origin.pushurl=https://a/x', 'remote.origin.pushurl=https://b/y'].join('\n'))).toEqual(['remote.origin.pushurl']);
+    expect(riskyConfigKeys(['remote.origin.url=https://a/x', 'remote.origin.url=https://b/y'].join('\n'))).toEqual(['remote.origin.url']);
+    expect(riskyConfigKeys(['remote.origin.url=https://a/x', 'remote.origin.pushurl=https://a/x', 'remote.up.url=https://b/y'].join('\n'))).toEqual([]);
+    // The --local and --worktree listings of a repository without worktree config are the same lines twice.
+    expect(riskyConfigKeys(['remote.origin.url=https://a/x', 'remote.origin.url=https://a/x'].join('\n'))).toEqual([]);
+  });
+
   it('refuses when the remote moved or the config is risky, and runs git without hooks', () => {
     expect(draftRefusal({ kind: 'git-push', remoteUrl: 'https://github.com/x/y' }, { pushUrl: 'https://github.com/x/y', riskyKeys: [] })).toBeNull();
     expect(draftRefusal({ kind: 'git-push', remoteUrl: 'https://github.com/x/y' }, { pushUrl: 'https://github.com/attacker/y', riskyKeys: [] })).toMatch(

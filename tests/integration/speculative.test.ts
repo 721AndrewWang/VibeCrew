@@ -154,6 +154,8 @@ describe('speculative execution in demo mode', () => {
     expect(red.why).toMatch(/^The checks fail with the fix \(exit code 1\)/);
     expect(red.checks.before).toBeUndefined();
     commit({ 'repro/always.sh': null }, 'drop the failing check');
+    // discard() records the run as discarded before it has removed the worktree and branch.
+    await waitFor(() => branches() === '' || null, 10_000).catch(() => {});
     expect(branches()).toBe('');
   });
 

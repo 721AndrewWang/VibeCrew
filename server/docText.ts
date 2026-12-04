@@ -1,9 +1,9 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { Workbook } from '../shared/types';
 import { HEAVY_DIRS } from './projects';
+import { gitRaw, gitText } from './safeGit';
 
 /**
  * The text of Word and PowerPoint files, so a change to one can be shown as a text diff.
@@ -1123,11 +1123,11 @@ async function documentTextOf(buf: Buffer, rel: string): Promise<DocText> {
 export function gitDocText(dir: string, rev: string, rel: string): Promise<DocText> {
   if (rev.startsWith('-') || path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..')) return Promise.resolve(undefined);
   return new Promise((resolve) => {
-    execFile('git', ['show', `${rev}:${rel}`], { cwd: dir, encoding: 'buffer', maxBuffer: 50 * 1024 * 1024 + 1 }, (err, out, stderr) => {
+    gitRaw(dir, ['show', `${rev}:${rel}`], { maxBuffer: 50 * 1024 * 1024 + 1 }).then(
+      ({ stdout }) => documentTextOf(stdout, rel).then(resolve, () => resolve(undefined)),
       // Only git saying the path isn't in that revision means "not there"; anything else, too big included, is unknown.
-      if (err) return resolve(/does not exist in|exists on disk, but not in/.test(String(stderr)) ? null : undefined);
-      documentTextOf(out, rel).then(resolve, () => resolve(undefined));
-    });
+      (err) => resolve(/does not exist in|exists on disk, but not in/.test(String((err as { stderr?: string }).stderr)) ? null : undefined),
+    );
   });
 }
 
@@ -1176,7 +1176,7 @@ export async function headDocDiff(projectDir: string, file: string): Promise<{ b
   const [from, to] = file.includes(' -> ') ? file.split(' -> ', 2) : [file, file];
   let top: string;
   try {
-    top = await new Promise<string>((resolve, reject) => execFile('git', ['rev-parse', '--show-toplevel'], { cwd: projectDir }, (err, out) => (err ? reject(err) : resolve(String(out).trim()))));
+    top = (await gitText(projectDir, ['rev-parse', '--show-toplevel'])).trim();
   } catch {
     return { before: undefined, after: undefined };
   }
