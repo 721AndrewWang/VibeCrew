@@ -12,7 +12,7 @@ import { notAFile } from '../shared/defaults';
 import type { Project, TestFileResult, TestRunner, TestRunState } from '../shared/types';
 import { bus } from './bus';
 import type { CleanEnvOptions } from './config';
-import { readFileIn, realInProject, stampOf } from './confinedRead';
+import { readFileIn, readSmallText, realInProject, stampOf } from './confinedRead';
 import { killGroup, spawnGroup } from './procs';
 import { configOf, getProject, HttpError, needsInstall, packageManager, readPackageJson, relInProject, resolveInProject } from './projects';
 import { agentEnvOptions } from './safety';
@@ -22,25 +22,22 @@ import { parsePlaywrightReport, parseVitestReport, playwrightRunErrors, readRepo
 const MAX_LOG = 200_000;
 const MAX_FILES = 200;
 /** A report bigger than this is not read: parsing it would hold up the server. */
-const MAX_REPORT = 50 * 2 ** 20;
+export const MAX_REPORT = 50 * 2 ** 20;
 const JS_RUNNERS = ['vitest', 'playwright'] as const;
 const PACKAGES = { vitest: 'vitest', playwright: '@playwright/test' } as const;
 
-const readText = (file: string) => {
-  try {
-    return fs.readFileSync(file, 'utf8');
-  } catch {
-    return '';
-  }
-};
+const readText = (file: string) => readSmallText(file);
 
 // The pyproject tables that list dependencies; another tool's (mypy's `module`, ruff's
-// `known-third-party`) can name pytest without the project using it.
+// `known-third-party`) can name a package without the project using it.
 const DEPENDENCY_TABLE =
   /^(project|project\.optional-dependencies|dependency-groups|tool\.poetry(\.group\.[\w-]+)?\.(dev-)?dependencies|tool\.pdm\.dev-dependencies|tool\.uv|tool\.hatch\.envs\.[\w-]+)$/;
 
-/** Whether a pyproject.toml configures pytest or lists it as a dependency. */
-function pyprojectUsesPytest(text: string): boolean {
+/** Whether a pyproject.toml configures a tool (its [tool.<name>] table) or lists it as a dependency. */
+export function pyprojectUses(text: string, name: 'pytest' | 'ruff'): boolean {
+  const dep = new RegExp(`["']${name}(?![\\w-])`);
+  const poetryKey = new RegExp(`^\\s*${name}\\s*=`);
+  const own = new RegExp(`^tool\\.${name}(\\.|$)`);
   let table = '';
   for (const raw of text.split('\n')) {
     // A comment starts at a # after a space or at the line's start (a # in a URL is not one).
@@ -48,12 +45,12 @@ function pyprojectUsesPytest(text: string): boolean {
     const head = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*$/.exec(line);
     if (head) {
       table = head[1];
-      if (/^tool\.pytest(\.|$)/.test(table)) return true;
+      if (own.test(table)) return true;
       continue;
     }
     if (!DEPENDENCY_TABLE.test(table)) continue;
     // A quoted item ("pytest>=8", 'pytest[testing]') or a Poetry key (pytest = "^8").
-    if (/["']pytest(?![\w-])/.test(line) || (table.startsWith('tool.poetry') && /^\s*pytest\s*=/.test(line))) return true;
+    if (dep.test(line) || (table.startsWith('tool.poetry') && poetryKey.test(line))) return true;
   }
   return false;
 }
@@ -62,7 +59,7 @@ function pyprojectUsesPytest(text: string): boolean {
 export function usesPytest(dir: string): boolean {
   const at = (f: string) => path.join(dir, f);
   if (fs.existsSync(at('pytest.ini')) || fs.existsSync(at('conftest.py'))) return true;
-  if (pyprojectUsesPytest(readText(at('pyproject.toml')))) return true;
+  if (pyprojectUses(readText(at('pyproject.toml')), 'pytest')) return true;
   if (/^\[tool:pytest\]/m.test(readText(at('setup.cfg'))) || /^\[pytest\]/m.test(readText(at('tox.ini')))) return true;
   return ['requirements.txt', 'requirements-dev.txt', 'requirements_dev.txt', 'dev-requirements.txt', 'requirements-test.txt', 'requirements_test.txt', 'test-requirements.txt'].some((f) =>
     /^\s*pytest(?![\w-])/m.test(readText(at(f))),
@@ -92,14 +89,17 @@ function reportStamp(project: Project): string | undefined {
   }
 }
 
-/** The project's own Python (its virtualenv's), or python3. */
-function pythonOf(project: Project): string {
-  for (const venv of ['.venv', 'venv']) if (fs.existsSync(path.join(project.path, venv, 'bin', 'python'))) return shellQuote(`./${venv}/bin/python`);
+/** A program in the project's virtualenv (its own, or the original project's), quoted for a shell; null when there is none. */
+export function venvBin(project: Project, bin: string): string | null {
+  for (const venv of ['.venv', 'venv']) if (fs.existsSync(path.join(project.path, venv, 'bin', bin))) return shellQuote(`./${venv}/bin/${bin}`);
   // An isolated workspace has no virtualenv of its own (it is not in git): the project's serves.
   const parent = configOf(project).path;
-  if (parent !== project.path) for (const venv of ['.venv', 'venv']) if (fs.existsSync(path.join(parent, venv, 'bin', 'python'))) return shellQuote(path.join(parent, venv, 'bin', 'python'));
-  return 'python3';
+  if (parent !== project.path) for (const venv of ['.venv', 'venv']) if (fs.existsSync(path.join(parent, venv, 'bin', bin))) return shellQuote(path.join(parent, venv, 'bin', bin));
+  return null;
 }
+
+/** The project's own Python (its virtualenv's), or python3. */
+const pythonOf = (project: Project) => venvBin(project, 'python') ?? 'python3';
 
 export const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
@@ -133,14 +133,14 @@ export function directExecutor(env: Record<string, string | undefined>, envOptio
 }
 
 /** The user's runs: as the dev server runs the project's code, without the user's credentials. */
-const userExecutor = (project: Project) => directExecutor({}, agentEnvOptions(project));
+export const userExecutor = (project: Project) => directExecutor({}, agentEnvOptions(project));
 
 /**
  * Where reports are written: in the project's node_modules/.cache, which the sandbox lets a bot's
  * command write (it is in the project) and which git and Crew's file watching leave alone; the
  * temp folder when that can't be made. What is found there is read with care (readReport).
  */
-function reportDir(project: Project): string {
+export function reportDir(project: Project): string {
   const dir = path.join(project.path, 'node_modules', '.cache', 'crew-tests');
   try {
     fs.mkdirSync(dir, { recursive: true });
@@ -155,14 +155,17 @@ function reportDir(project: Project): string {
  * and making one would look to the dev server like installed packages), kept out of git by a
  * .gitignore of its own, as pytest does for the rest of that folder.
  */
-function pytestReportDir(project: Project): string {
-  const cache = path.join(project.path, '.pytest_cache');
+const pytestReportDir = (project: Project) => cacheReportDir(project, '.pytest_cache');
+
+/** A crew-reports folder in a tool's cache folder of the project (.pytest_cache, .ruff_cache), ignored by git; the temp folder when it can't be made there. */
+export function cacheReportDir(project: Project, cacheName: string): string {
+  const cache = path.join(project.path, cacheName);
   const dir = path.join(cache, 'crew-reports');
   try {
     // The project's code can make .pytest_cache a link to anywhere: then the report goes elsewhere,
     // and nothing is made there.
     fs.mkdirSync(cache, { recursive: true });
-    realInProject(project.path, '.pytest_cache');
+    realInProject(project.path, cacheName);
     fs.mkdirSync(dir, { recursive: true });
     realInProject(project.path, path.relative(project.path, dir));
     const ignore = path.join(dir, '.gitignore');
@@ -174,7 +177,7 @@ function pytestReportDir(project: Project): string {
 }
 
 /** Removes a report; whatever the project's code put at its path instead (a folder), it never throws. */
-function removeReport(file: string) {
+export function removeReport(file: string) {
   try {
     if (fs.lstatSync(file).isFile()) fs.rmSync(file, { force: true });
   } catch {
@@ -182,7 +185,7 @@ function removeReport(file: string) {
   }
 }
 
-function execPrefix(project: Project): string {
+export function execPrefix(project: Project): string {
   const pm = packageManager(project.path);
   return { npm: 'npx', pnpm: 'pnpm exec', yarn: 'yarn', bun: 'bunx' }[pm];
 }

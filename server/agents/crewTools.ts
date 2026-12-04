@@ -7,6 +7,7 @@ import { act, consoleCheck, debugTarget, hasBrowser, renderSvg, screenshot } fro
 import { notify } from '../bus';
 import { asyncGuide, asyncProfileFor, asyncRefusal, shapeAsync } from '../channels/profiles';
 import { chartConfined, chartPath } from '../chartFile';
+import { CHECK_CODE_HELP, checkCodeTool } from '../checkTool';
 import { devServer } from '../devserver';
 import { createDraft, type DraftFields, showCommand } from '../drafts';
 import { type JobHost, jobTools } from '../jobs/tools';
@@ -419,6 +420,7 @@ export function crewServer(ctx: CrewContext) {
               { files: z.array(z.string()).max(200).optional().describe('Test files to run, relative to the project; leave out to run them all') },
               call(runTestsTool(ctx.tests, ctx.botName)),
             ),
+            tool('check_code', CHECK_CODE_HELP, {}, call(checkCodeTool(ctx.tests, ctx.botName))),
           ]
         : []),
       ...(ctx.speculative

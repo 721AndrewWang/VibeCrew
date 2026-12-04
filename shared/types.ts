@@ -201,6 +201,8 @@ export type Attachment =
   | { kind: 'test'; id: ID; runner: TestRunner; file: string; titles: string[]; line?: number; message: string; stack?: string; cut?: boolean }
   /** An error from the dev server's output the user picked in the Terminal tab: as it was printed, and how often. */
   | { kind: 'server_error'; id: ID; title: string; text: string; count?: number; cut?: boolean }
+  /** A problem a checker found, picked in the Problems tab: where it is and the checker's message, as the user saw them. */
+  | { kind: 'problem'; id: ID; tool: CheckTool; file: string; line?: number; column?: number; severity: ProblemSeverity; rule?: string; message: string; cut?: boolean }
   /**
    * A request from the API tab and what came back: `request` and `response` as text (first line,
    * headers, body), `status` when a response came, and what the dev server printed meanwhile.
@@ -404,6 +406,12 @@ export interface Project {
    */
   testCommand?: string;
   testReport?: string;
+  /**
+   * The project's own check command (any linter or type checker), and the SARIF file it writes,
+   * relative to the project: the Problems tab runs it instead of the checkers it would detect.
+   */
+  checkCommand?: string;
+  checkReport?: string;
   /** Run in every new workspace of this project before the bots start there, e.g. "npm ci". */
   setupCommand?: string;
   /** How commit messages are written here, e.g. "English, imperative mood". Bots are told; merges follow it. */
@@ -514,6 +522,61 @@ export interface DevServerState {
 /** A test runner the Tests tab knows how to drive and read. */
 /** A runner the Tests tab drives: two read from their own JSON, pytest from JUnit XML, and a project's own command from the JUnit XML or CTRF file it writes. */
 export type TestRunner = 'vitest' | 'playwright' | 'pytest' | 'custom';
+
+/** A checker the Problems tab runs: the TypeScript compiler, ESLint, Ruff, or the project's own check command. */
+export type CheckTool = 'tsc' | 'eslint' | 'ruff' | 'custom';
+export type ProblemSeverity = 'error' | 'warning' | 'note';
+
+/** One problem a checker found. Lines and columns count from 1. */
+export interface Problem {
+  /** Stable within a run: tool, file, place and rule. */
+  id: string;
+  severity: ProblemSeverity;
+  /** The checker's message, without colour codes, cut at PROBLEM_LIMIT. */
+  message: string;
+  line?: number;
+  column?: number;
+  endLine?: number;
+  endColumn?: number;
+  /** The rule's id (no-unused-vars, F401, TS2322). */
+  rule?: string;
+  /** The rule's documentation (an https link from the report). */
+  ruleUrl?: string;
+  /** The tool that found it, when one report holds several (a SARIF file's run). */
+  source?: string;
+}
+
+/** One file's problems. `file` is relative to the project, or a group that is no file (notAFile). */
+export interface ProblemFile {
+  tool: CheckTool;
+  file: string;
+  problems: Problem[];
+}
+
+export interface ProblemCounts {
+  errors: number;
+  warnings: number;
+  notes: number;
+}
+
+export type CheckRunStatus = 'idle' | 'running' | 'clean' | 'problems' | 'error' | 'stopped';
+
+export interface CheckRunState {
+  projectId: ID;
+  status: CheckRunStatus;
+  /** The checkers this project has, whether or not a run has happened. */
+  tools: CheckTool[];
+  /** The bot that started the run (check_code); absent when the user did. */
+  by?: string;
+  commands?: string[];
+  startedAt?: number;
+  finishedAt?: number;
+  results: ProblemFile[];
+  /** All problems found, including any beyond what the results keep (PROBLEM_LIMIT). */
+  counts: ProblemCounts;
+  /** Why the run gave no (or only part of its) results, e.g. the checker crashed before reporting. */
+  error?: string;
+}
 export type TestStatus = 'passed' | 'failed' | 'skipped';
 
 /** A place in the project's own code that a stack trace went through. */
@@ -1770,6 +1833,8 @@ export type ServerEvent =
   | { t: 'devserver_errors'; projectId: ID; errors: ServerError[]; version: number }
   | { t: 'tests'; state: TestRunState }
   | { t: 'tests_log'; projectId: ID; data: string }
+  | { t: 'checks'; state: CheckRunState }
+  | { t: 'checks_log'; projectId: ID; data: string }
   | { t: 'preview'; info: PreviewInfo }
   | { t: 'files_changed'; projectId: ID; paths: string[] }
   | { t: 'term_data'; id: string; data: string }

@@ -12,6 +12,7 @@ import { autoChallengeReasons, findSkeptic, resetAutoChallenge } from '../autoCh
 import { resetActSession } from '../browser';
 import { bus, internal, notify } from '../bus';
 import { cleanCells } from '../cellAttachment';
+import { checkCodeTool } from '../checkTool';
 import { botModel } from '../claudeAuth';
 import { FAKE_AGENT } from '../config';
 import { withPageText } from '../docPreview';
@@ -34,7 +35,7 @@ import { sandboxOptions } from '../sandbox';
 import { skills } from '../skills';
 import { continueNote, leadContinues, stalledLead, stallNote } from '../stall';
 import { bots, chats, jobs, messages, projects, routines, settings, uid } from '../store';
-import { cleanChart, cleanHttpExchange, cleanServerError, cleanTestFailure } from '../testAttachment';
+import { cleanChart, cleanHttpExchange, cleanProblem, cleanServerError, cleanTestFailure } from '../testAttachment';
 import { runTestsTool } from '../testTool';
 import { chatThread, closeThread, publishJobResult, publishTrigger, routineThread } from '../triggers';
 import { monthSpend, shareOfTurn, usageOf } from '../usage';
@@ -217,7 +218,7 @@ function sessionConfig(chat: Chat, bot: Bot, project: Project | null, opts: { su
     midTurnNote: duplex ? () => drainInbox(chat.id, bot.id) : undefined,
     fakeTools: {
       ...(handlers as Record<string, ToolHandler> | undefined),
-      ...(tests && { run_tests: runTestsTool(tests, bot.name) }),
+      ...(tests && { run_tests: runTestsTool(tests, bot.name), check_code: checkCodeTool(tests, bot.name) }),
       draft_external_action: (args) => draftAction(crewCtx, args as unknown as DraftFields),
     },
   };
@@ -908,6 +909,7 @@ function keptAttachments(list: Attachment[] | undefined): Attachment[] | undefin
     .map((a) => a && cleanCells(a))
     .map((a) => a && cleanTestFailure(a))
     .map((a) => a && cleanServerError(a))
+    .map((a) => a && cleanProblem(a))
     .map((a) => a && cleanHttpExchange(a))
     .map((a) => a && cleanChart(a))
     .filter((a): a is Attachment => a !== null);

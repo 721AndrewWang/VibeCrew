@@ -7,6 +7,37 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/**
+ * A small text file of the project's (package.json, tsconfig.json, pyproject.toml), or '' when what
+ * is at the path is not a regular file of at most `max` bytes. Read on every look at the Tests and
+ * Problems tabs, so a pipe there must not block the server (O_NONBLOCK, then fstat), nor a link to
+ * a device read forever.
+ */
+export function readSmallText(file: string, max = 2 ** 20): string {
+  let fd: number;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  } catch {
+    return '';
+  }
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || st.size > max) return '';
+    const buf = Buffer.alloc(st.size);
+    let off = 0;
+    while (off < buf.length) {
+      const n = fs.readSync(fd, buf, off, buf.length - off, off);
+      if (!n) break;
+      off += n;
+    }
+    return buf.subarray(0, off).toString('utf8');
+  } catch {
+    return '';
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 const within = (p: string, root: string) => p === root || p.startsWith(root + path.sep);
 
 /** Where `rel` really is, inside the project at `projectPath`; throws when it leads out or is not there. */

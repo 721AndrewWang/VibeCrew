@@ -1,4 +1,4 @@
-import { SERVER_ERROR_LIMIT, TEST_LIMIT } from '../shared/defaults';
+import { notAFile, PROBLEM_LIMIT, SERVER_ERROR_LIMIT, TEST_LIMIT } from '../shared/defaults';
 import { HTTP_PART } from '../shared/http';
 import type { Attachment } from '../shared/types';
 
@@ -34,6 +34,30 @@ export function cleanTestFailure(a: Attachment): Attachment | null {
     ...(line !== undefined && { line }),
     message: message.slice(0, TEST_LIMIT.message),
     ...(stack && { stack: stack.slice(0, TEST_LIMIT.stack) }),
+  };
+  return cut ? { ...clean, cut: true } : clean;
+}
+
+/** A problem as a client sent it (the Problems tab), checked and capped, or null when it is not one the tab could have made. */
+export function cleanProblem(a: Attachment): Attachment | null {
+  if (a.kind !== 'problem') return a;
+  const { id, tool, file, line, column, severity, rule, message } = a as Record<string, unknown>;
+  if (typeof id !== 'string' || (tool !== 'tsc' && tool !== 'eslint' && tool !== 'ruff' && tool !== 'custom')) return null;
+  if (typeof file !== 'string' || !(relativeFile(file) || (notAFile(file) && file.length <= 300 && !/[<>\u0000-\u001f]/.test(file)))) return null;
+  if (severity !== 'error' && severity !== 'warning' && severity !== 'note') return null;
+  const whole = (n: unknown) => n === undefined || (typeof n === 'number' && Number.isInteger(n) && n > 0);
+  if (!whole(line) || !whole(column) || typeof message !== 'string' || (rule !== undefined && typeof rule !== 'string')) return null;
+  const cut = a.cut === true || message.length > PROBLEM_LIMIT.message || (typeof rule === 'string' && rule.length > PROBLEM_LIMIT.rule);
+  const clean: Attachment = {
+    kind: 'problem',
+    id: id.slice(0, 100),
+    tool,
+    file: file.replace(ONE_LINE, ' ').slice(0, 1000),
+    ...(line !== undefined && { line: line as number }),
+    ...(column !== undefined && { column: column as number }),
+    severity,
+    ...(rule && { rule: rule.replace(ONE_LINE, ' ').slice(0, PROBLEM_LIMIT.rule) }),
+    message: message.slice(0, PROBLEM_LIMIT.message),
   };
   return cut ? { ...clean, cut: true } : clean;
 }

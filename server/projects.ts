@@ -4,6 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import type { Chat, Project, ProjectSpeculative } from '../shared/types';
 import { bus } from './bus';
+import { readSmallText } from './confinedRead';
 import { PROJECT_TEMPLATES, slugify } from './data/projectTemplates';
 import { normalizeGithub } from './github/config';
 import { cleanDomains } from './sandbox';
@@ -76,7 +77,8 @@ export function relInProject(project: Project, abs: string): string | null {
 
 export function readPackageJson(dir: string): any | null {
   try {
-    return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    // Read on every look at the Tests and Problems tabs: whatever the project put there (a pipe) mustn't block.
+    return JSON.parse(readSmallText(path.join(dir, 'package.json')));
   } catch {
     return null;
   }
@@ -223,6 +225,8 @@ type ProjectPatch = Partial<
     | 'setupCommand'
     | 'testCommand'
     | 'testReport'
+    | 'checkCommand'
+    | 'checkReport'
     | 'commitGuide'
     | 'noAttribution'
     | 'askRules'
@@ -253,6 +257,15 @@ export function updateProject(id: string, patch: ProjectPatch): Project {
     if (!command !== !rel) throw new HttpError(400, 'Set both the test command and the report file it writes, or neither');
     p.testCommand = command;
     p.testReport = rel;
+  }
+  if (patch.checkCommand !== undefined || patch.checkReport !== undefined) {
+    const command = patch.checkCommand !== undefined ? text(patch.checkCommand, 2000) : p.checkCommand;
+    const rel = patch.checkReport !== undefined ? text(patch.checkReport, 500) : p.checkReport;
+    // A file in the project: the run reads it (server/checkRunner, through confinedRead).
+    if (rel && (path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..'))) throw new HttpError(400, 'The check report must be a file in the project (a relative path)');
+    if (!command !== !rel) throw new HttpError(400, 'Set both the check command and the SARIF file it writes, or neither');
+    p.checkCommand = command;
+    p.checkReport = rel;
   }
   if (patch.commitGuide !== undefined) p.commitGuide = text(patch.commitGuide, 2000);
   if (patch.noAttribution !== undefined) p.noAttribution = patch.noAttribution === true || undefined;

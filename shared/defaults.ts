@@ -98,7 +98,13 @@ export const CELLS_LIMIT = { rows: 200, cols: 50, cellChars: 500, chars: 20_000 
  * of the project's own stack frames, and of a report at most `files` files of `tests` tests each.
  */
 /** A Tests tab group named after a class or suite, because the report named no file Crew found: no file to open or run. */
-export const notAFile = (file: string) => /^(class|suite): /.test(file);
+export const notAFile = (file: string) => /^(class|suite|tool): /.test(file);
+
+/**
+ * How much of a checker's report the Problems tab keeps (server/problemFormats): each message cut
+ * at `message`, at most `perFile` problems in a file, `files` files and `total` problems in all.
+ */
+export const PROBLEM_LIMIT = { message: 2000, rule: 200, perFile: 500, files: 2000, total: 10_000 } as const;
 
 export const TEST_LIMIT = { message: 4000, stack: 4000, frames: 20, name: 20, title: 500, files: 2000, tests: 2000 } as const;
 

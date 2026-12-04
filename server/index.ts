@@ -10,6 +10,7 @@ import type { ClientEvent } from '../shared/types';
 import { apiRouter, lanUrl, tailscaleUrl } from './api';
 import { closeBrowser } from './browser';
 import { bus } from './bus';
+import { stopAllCheckRuns } from './checkRunner';
 import { checkAuth } from './claudeAuth';
 import { APP_NAME, APP_VERSION, findChrome, findClaudeExecutable, HOME_DIR, lanAddress, WEB_DIST } from './config';
 import { stopAllDevServers } from './devserver';
@@ -227,7 +228,7 @@ async function shutdown() {
   closeAllPreviews();
   void stopGateway();
   void stopBroker();
-  await Promise.race([Promise.all([stopAllDevServers(), stopAllTestRuns(), stopAllJobs(), closeBrowser(), stopAllWatches()]), new Promise((r) => setTimeout(r, 4000))]);
+  await Promise.race([Promise.all([stopAllDevServers(), stopAllTestRuns(), stopAllCheckRuns(), stopAllJobs(), closeBrowser(), stopAllWatches()]), new Promise((r) => setTimeout(r, 4000))]);
   process.exit(0);
 }
 process.on('SIGINT', shutdown);

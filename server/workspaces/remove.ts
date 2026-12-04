@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import type { Chat, WorkspaceInfo } from '../../shared/types';
 import { forgetDocBackups, sweepDocBackups } from '../agents/recorder';
 import { bus, notify } from '../bus';
+import { disposeCheckRun } from '../checkRunner';
 import { disposeDevServer } from '../devserver';
 import { autoCommit, gitError, statusLines } from '../gitops';
 import { logger } from '../log';
@@ -30,6 +31,7 @@ async function hasUnmergedWork(info: WorkspaceInfo): Promise<boolean> {
 async function stopServices(ws: Workspace) {
   await disposeDevServer(ws.id).catch(() => {});
   await disposeTestRun(ws.id).catch(() => {});
+  await disposeCheckRun(ws.id).catch(() => {});
   closePreview(ws.id);
   closeProjectTerminals(ws.id);
   await stopWatch(ws.id).catch(() => {});

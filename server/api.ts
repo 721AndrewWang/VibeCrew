@@ -13,6 +13,7 @@ import { auditEntries } from './audit';
 import { hasBrowser, screenshot } from './browser';
 import { bus } from './bus';
 import { channelRoutes } from './channels';
+import { checkRun } from './checkRunner';
 import { authStatus, checkAuth, testConnection } from './claudeAuth';
 import { APP_VERSION, lanAddress, tailscaleAddress } from './config';
 import { csvPreview } from './csvPreview';
@@ -748,6 +749,15 @@ export function apiRouter() {
   r.post('/projects/:id/tests/run', (req, res) => res.json({ run: testRun(req.params.id).start(body(TestRunBody, req.body).files) }));
   r.post('/projects/:id/tests/stop', async (req, res) => {
     const run = testRun(req.params.id);
+    await run.stop();
+    res.json({ run: run.state });
+  });
+  // The Problems tab (server/checkRunner).
+  r.get('/projects/:id/checks', (req, res) => res.json({ run: checkRun(req.params.id).current() }));
+  r.get('/projects/:id/checks/log', (req, res) => res.json({ logs: checkRun(req.params.id).logs() }));
+  r.post('/projects/:id/checks/run', (req, res) => res.json({ run: checkRun(req.params.id).start() }));
+  r.post('/projects/:id/checks/stop', async (req, res) => {
+    const run = checkRun(req.params.id);
     await run.stop();
     res.json({ run: run.state });
   });

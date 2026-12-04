@@ -233,7 +233,7 @@ function withoutAssignments(seg: string): string[] {
  * Crew sets one itself for run_tests (server/testRunner.ts).
  */
 const PLAIN_VALUE = /^(?:[\w./:@+,=-]|'[^']*')*$/;
-const HARMLESS_ASSIGNMENTS = new Set(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'FORCE_COLOR', 'NO_COLOR', 'CI']);
+const HARMLESS_ASSIGNMENTS = new Set(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'FORCE_COLOR', 'NO_COLOR', 'CI', 'ESLINT_USE_FLAT_CONFIG']);
 
 export function rulesAllow(rules: string[], toolName: string, input: any, cwd: string): boolean {
   if (!rules.length) return false;

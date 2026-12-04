@@ -16,7 +16,7 @@ import { directExecutor, type TestExecutor, testRun } from './testRunner';
 const WAIT_MS = 20 * 60_000;
 
 /** Runs each command as the bot's background job would run it: itself, or as a sandboxed Bash call. */
-export function botExecutor(spec: CommandSpec): TestExecutor {
+export function botExecutor(spec: CommandSpec, title = 'Run the tests'): TestExecutor {
   const { sandbox } = spec;
   if (!sandbox) return directExecutor(spec.env, spec.envOptions ?? {});
   return (command, cwd, onOutput) => {
@@ -26,7 +26,7 @@ export function botExecutor(spec: CommandSpec): TestExecutor {
     });
     const run = runSandboxed(
       command,
-      { cwd, title: 'Run the tests', timeoutMin: SANDBOX_TIMEOUT_MIN, sandbox, denyRules: spec.denyRules, deniedReason: spec.deniedReason, env: spec.agentEnv },
+      { cwd, title, timeoutMin: SANDBOX_TIMEOUT_MIN, sandbox, denyRules: spec.denyRules, deniedReason: spec.deniedReason, env: spec.agentEnv },
       {
         onOutput,
         onExit: (r) => {
