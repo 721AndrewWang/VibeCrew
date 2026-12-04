@@ -9,6 +9,16 @@ import { Glyph } from '../ui';
 
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 const TOOL_LABEL: Record<CheckTool, string> = { tsc: 'TypeScript', eslint: 'ESLint', ruff: 'Ruff', custom: 'The check command' };
+/** A key per group: two parts can each have a group with no file of the same name (class: x). */
+const groupKeys = (keys: string[]) => {
+  const seen = new Map<string, number>();
+  return keys.map((k) => {
+    const n = seen.get(k) ?? 0;
+    seen.set(k, n + 1);
+    return n ? `${k}#${n}` : k;
+  });
+};
+
 const RANK: Record<ProblemSeverity, number> = { error: 0, warning: 1, note: 2 };
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -159,6 +169,7 @@ export function ProblemsTab({ chat, project, active }: { chat: Chat; project: Pr
     return [...(run?.results || [])].sort((a, b) => Number(notAFile(a.file)) - Number(notAFile(b.file)) || worst(a) - worst(b) || a.file.localeCompare(b.file));
   }, [run?.results]);
   const plainLog = useMemo(() => log.replace(ANSI, '').replace(/\r\n?/g, '\n'), [log]);
+  const keys = useMemo(() => groupKeys(files.map((f) => `${f.tool}:${f.file}`)), [files]);
 
   if (!run) return <div className="empty">{loadError ? <p>Couldn't load the problems: {loadError}</p> : active && <span className="spinner" />}</div>;
   if (!run.tools.length && run.status === 'idle')
@@ -169,13 +180,14 @@ export function ProblemsTab({ chat, project, active }: { chat: Chat; project: Pr
         </div>
         <h3>No checkers to run yet</h3>
         <p>
-          Crew runs the TypeScript compiler, ESLint and Ruff when the project uses them. For other checkers, set the project's check command and the SARIF file it writes, in the project's settings.
+          Crew runs the TypeScript compiler, ESLint and Ruff when the project, or one of its folders with its own package.json or pyproject.toml, uses them. For other checkers, set the project's check
+          command and the SARIF file it writes, in the project's settings.
         </p>
       </div>
     );
 
   const c = run.counts;
-  const tools = run.tools.map((t) => TOOL_LABEL[t]).join(' and ');
+  const tools = (run.targets ?? run.tools.map((tool) => ({ tool, dir: '' }))).map((t) => `${TOOL_LABEL[t.tool]}${t.dir ? ` in ${t.dir}` : ''}`).join(', ');
   const found = [c.errors && plural(c.errors, 'error'), c.warnings && plural(c.warnings, 'warning'), c.notes && plural(c.notes, 'note')].filter(Boolean).join(' · ');
   const summary =
     run.status === 'idle'
@@ -226,8 +238,8 @@ export function ProblemsTab({ chat, project, active }: { chat: Chat; project: Pr
               <CircleAlert size={13} /> Run the checks to list type errors and lint problems by file. Click one to see it, go to its line, or attach it to a message for a bot to fix.
             </div>
           )}
-          {files.map((f) => (
-            <FileGroup key={`${f.tool}:${f.file}`} chat={chat} projectId={project.id} file={f} />
+          {files.map((f, i) => (
+            <FileGroup key={keys[i]} chat={chat} projectId={project.id} file={f} />
           ))}
         </div>
       )}

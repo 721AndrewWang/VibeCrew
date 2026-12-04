@@ -1,17 +1,29 @@
 import { ChevronRight, CircleCheck, CircleSlash, CircleX, FileCode2, FlaskConical, Paperclip, Play, RotateCw, Square, SquareTerminal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { notAFile } from '../../../../shared/defaults';
-import type { Chat, Project, TestCaseResult, TestFileResult, TestFrame, TestStatus } from '../../../../shared/types';
+import type { Chat, Project, TestCaseResult, TestFileResult, TestFrame, TestRunState, TestStatus } from '../../../../shared/types';
 import { api } from '../../api';
 import { addAttachment, applyTestRun, attachmentId, openFileInEditor, toast, useStore } from '../../store';
 import { cx } from '../../utils';
 import { Glyph } from '../ui';
 
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
-const RUNNER_LABEL = { vitest: 'Vitest', playwright: 'Playwright', pytest: 'pytest', custom: 'The test command' } as const;
+const RUNNER_LABEL = { vitest: 'Vitest', playwright: 'Playwright', pytest: 'pytest', bun: 'bun test', custom: 'The test command' } as const;
+/** "Vitest", or "bun test in frontend" for a part's runner. */
+const runnerNames = (run: TestRunState) => (run.targets ?? run.runners.map((runner) => ({ runner, dir: '' }))).map((t) => `${RUNNER_LABEL[t.runner]}${t.dir ? ` in ${t.dir}` : ''}`);
 // A group named after a class or suite (a report that named no file Crew found) is not a file to run;
 // nor is anything the project's own command ran, which runs every test.
 const runnable = (f: TestFileResult) => f.runner !== 'custom' && !notAFile(f.file);
+/** A key per group: two parts can each have a group with no file of the same name (class: x). */
+const groupKeys = (keys: string[]) => {
+  const seen = new Map<string, number>();
+  return keys.map((k) => {
+    const n = seen.get(k) ?? 0;
+    seen.set(k, n + 1);
+    return n ? `${k}#${n}` : k;
+  });
+};
+
 const ORDER: Record<TestStatus, number> = { failed: 0, passed: 1, skipped: 2 };
 
 function StatusIcon({ status }: { status: TestStatus }) {
@@ -180,6 +192,7 @@ export function TestsTab({ chat, project, active }: { chat: Chat; project: Proje
   // The project's own test command runs every test: its files can't be run by themselves.
   const failedFiles = files.filter((f) => f.status === 'failed' && runnable(f)).map((f) => f.file);
   const plainLog = useMemo(() => log.replace(ANSI, '').replace(/\r\n?/g, '\n'), [log]);
+  const keys = useMemo(() => groupKeys(files.map((f) => `${f.runner}:${f.file}`)), [files]);
 
   if (!run) return <div className="empty">{loadError ? <p>Couldn't load the test results: {loadError}</p> : active && <span className="spinner" />}</div>;
   if (!run.runners.length && run.status === 'idle')
@@ -190,8 +203,8 @@ export function TestsTab({ chat, project, active }: { chat: Chat; project: Proje
         </div>
         <h3>No tests to run yet</h3>
         <p>
-          Crew runs Vitest, Playwright and pytest tests it finds in the project. For other languages, set the project's test command and the JUnit XML or CTRF file it writes, in the project's
-          settings.
+          Crew runs the Vitest, Playwright, bun test and pytest tests it finds in the project and in its folders that have their own package.json or pyproject.toml. For other languages, set the
+          project's test command and the JUnit XML or CTRF file it writes, in the project's settings.
         </p>
       </div>
     );
@@ -201,7 +214,7 @@ export function TestsTab({ chat, project, active }: { chat: Chat; project: Proje
   const part = run.scope && `Ran ${run.scope.length} file${run.scope.length === 1 ? '' : 's'}`;
   const summary =
     run.status === 'idle'
-      ? `${run.runners.map((r) => RUNNER_LABEL[r]).join(' and ')} · not run yet`
+      ? `${runnerNames(run).join(', ')} · not run yet`
       : [
           !running && run.by && `Run by ${run.by}`,
           !running && part,
@@ -264,8 +277,8 @@ export function TestsTab({ chat, project, active }: { chat: Chat; project: Proje
               <FlaskConical size={13} /> Run the tests to see which pass and which fail. Click a failure to see why, and attach it to a message for a bot to fix.
             </div>
           )}
-          {files.map((f) => (
-            <FileGroup key={`${f.runner}:${f.file}`} chat={chat} projectId={project.id} file={f} running={running || busy} onRun={runnable(f) ? () => start([f.file]) : undefined} />
+          {files.map((f, i) => (
+            <FileGroup key={keys[i]} chat={chat} projectId={project.id} file={f} running={running || busy} onRun={runnable(f) ? () => start([f.file]) : undefined} />
           ))}
         </div>
       )}

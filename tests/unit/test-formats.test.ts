@@ -157,6 +157,21 @@ describe('a group that is not a file', () => {
   });
 });
 
+describe("bun's JUnit XML", () => {
+  it('names a case with the describe blocks around it (suites with a line), not the file', () => {
+    const xml = `<testsuites name="bun test"><testsuite name="a.test.ts" file="a.test.ts">
+<testsuite name="A" file="a.test.ts" line="2"><testcase name="x" classname="A" file="a.test.ts" line="2"/></testsuite>
+<testsuite name="B" file="a.test.ts" line="3"><testsuite name="inner" file="a.test.ts" line="3"><testcase name="x" classname="inner &amp;gt; B" file="a.test.ts" line="3"><failure type="AssertionError"/></testcase></testsuite></testsuite>
+<testcase name="top" classname="" file="a.test.ts" line="4"/></testsuite></testsuites>`;
+    const [f] = parseJUnitXml(xml, ROOT, 'bun', (rel) => rel === 'a.test.ts');
+    expect(f.tests.map((t) => [t.name, t.line])).toEqual([
+      [['A', 'x'], 2],
+      [['B', 'inner', 'x'], 3],
+      [['top'], 4],
+    ]);
+  });
+});
+
 describe('a report of neither format', () => {
   it('is no report, not a run with no tests', () => {
     expect(parseAnyReport('<TestRun><Results/></TestRun>', ROOT, 'custom', exists)).toBeNull();

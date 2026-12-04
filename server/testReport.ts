@@ -4,9 +4,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { TEST_LIMIT } from '../shared/defaults';
+import { notAFile, TEST_LIMIT } from '../shared/defaults';
 import type { TestCaseResult, TestFileResult, TestFrame, TestRunner, TestRunState, TestStatus } from '../shared/types';
 import { ANSI } from './procs';
+import { fromRoot } from './projectParts';
 import { defuseUntrusted, untrusted } from './untrusted';
 
 type Obj = Record<string, unknown>;
@@ -73,6 +74,22 @@ export function withIds(runner: TestRunner, file: string, tests: Omit<TestCaseRe
     const n = seen.get(key) ?? 0;
     seen.set(key, n + 1);
     return { id: caseId(runner, file, t.name, n), ...t };
+  });
+}
+
+/** A part's results (files named from its folder `dir`), named from the project's root instead; ids follow the new names. */
+export function rebaseResults(files: TestFileResult[], dir: string, runner: TestRunner): TestFileResult[] {
+  if (!dir) return files;
+  const frame = (f: TestFrame): TestFrame => ({ ...f, file: fromRoot(dir, f.file) });
+  return files.map((f) => {
+    if (notAFile(f.file)) return f;
+    const file = fromRoot(dir, f.file);
+    const tests = withIds(
+      runner,
+      file,
+      f.tests.map(({ id: _id, ...t }) => (t.frames ? { ...t, frames: t.frames.map(frame) } : t)),
+    );
+    return { ...f, file, ...(f.frames && { frames: f.frames.map(frame) }), tests };
   });
 }
 
@@ -231,7 +248,8 @@ const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
  * project's own test command, which runs them all.
  */
 export function singleTestCommand(runner: TestRunner, file: string, line?: number, titles: string[] = []): string | null {
-  if (runner === 'custom') return null;
+  // bun runs in its part's folder, which the attachment doesn't say: run_tests knows it.
+  if (runner === 'custom' || runner === 'bun') return null;
   if (runner === 'pytest') return `python -m pytest ${shellQuote([file, ...titles].join('::'))}`;
   const target = shellQuote(line ? `${file}:${line}` : file);
   return runner === 'vitest' ? `npx vitest run ${target}` : `npx playwright test ${target}`;

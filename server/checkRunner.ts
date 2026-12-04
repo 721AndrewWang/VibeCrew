@@ -11,7 +11,8 @@ import type { CheckRunState, CheckTool, ProblemCounts, Project } from '../shared
 import { bus } from './bus';
 import { readFileIn, readSmallText, realInProject, stampOf } from './confinedRead';
 import { dropRule, mergeReports, type ProblemReport, parseEslintJson, parseSarif, parseTscOutput } from './problemFormats';
-import { configOf, getProject, HttpError, needsInstall, packageManager, readPackageJson } from './projects';
+import { findParts, inPart, jsNeedsInstall, partOf, pmOf } from './projectParts';
+import { configOf, getProject, HttpError, readPackageJson } from './projects';
 import { fileExists } from './testFormats';
 import { cacheReportDir, execPrefix, MAX_REPORT, pyprojectUses, removeReport, reportDir, shellQuote, type TestExecution, type TestExecutor, userExecutor, venvBin } from './testRunner';
 
@@ -114,9 +115,24 @@ function eslintConfig(dir: string, pkg: any): 'flat' | 'legacy' | null {
  * it knows what to check, and running the detected ones as well would list problems twice.
  */
 export function checkTools(project: Project): CheckTool[] {
+  return [...new Set(checkTargets(project).map((t) => t.tool))];
+}
+
+type CheckTarget = { tool: CheckTool; dir: string };
+const targetKey = (t: CheckTarget) => `${t.tool}\u0000${t.dir}`;
+
+/** Each checker with the folder it runs in: the root's, then each part's that the root lacks (one at the root covers the tree). */
+export function checkTargets(project: Project): CheckTarget[] {
   const conf = configOf(project);
-  if (conf.checkCommand && conf.checkReport) return ['custom'];
-  const dir = project.path;
+  if (conf.checkCommand && conf.checkReport) return [{ tool: 'custom', dir: '' }];
+  const root = detectedTools(project.path);
+  const out: CheckTarget[] = root.map((tool) => ({ tool, dir: '' }));
+  for (const dir of findParts(project.path)) for (const tool of detectedTools(path.join(project.path, dir))) if (!root.includes(tool)) out.push({ tool, dir });
+  return out;
+}
+
+/** The checkers a folder has by itself. */
+function detectedTools(dir: string): CheckTool[] {
   const { pkg, deps } = depsOf(dir);
   const out: CheckTool[] = [];
   if (typeof deps.typescript === 'string' && fs.existsSync(path.join(dir, 'tsconfig.json')) && !OWN_TYPE_CHECKERS.some((d) => d in deps)) out.push('tsc');
@@ -129,6 +145,8 @@ export function checkTools(project: Project): CheckTool[] {
 /** One command of a run and where its problems come from: its output (tsc) or a report file. */
 interface CheckStep {
   tool: CheckTool;
+  /** The part's folder it runs in ('' for the root). */
+  dir: string;
   command: string;
   report: string;
 }
@@ -137,11 +155,13 @@ interface CheckStep {
 export interface PreparedCheck {
   project: Project;
   tools: CheckTool[];
+  targets: CheckTarget[];
   steps: CheckStep[];
   skipped: string[];
 }
 
-function stepsFor(project: Project, tool: CheckTool, stamp: string): CheckStep[] {
+/** A checker's steps in one folder: `project` is the project as seen from that folder (partOf). */
+function stepsFor(project: Project, tool: CheckTool, stamp: string): Omit<CheckStep, 'dir'>[] {
   // Colour off and CI mode off in the command itself, so a sandboxed run gets them too.
   const js = `CI= ${execPrefix(project)}`;
   switch (tool) {
@@ -212,8 +232,9 @@ class CheckRun {
 
   /** The state with the checkers the project has now (its files can change between runs). */
   current(): CheckRunState {
-    const tools = checkTools(getProject(this.projectId));
-    if (tools.join() !== this.state.tools.join()) this.state = { ...this.state, tools };
+    const targets = checkTargets(getProject(this.projectId));
+    const tools = [...new Set(targets.map((t) => t.tool))];
+    if (targets.map(targetKey).join() !== (this.state.targets ?? []).map(targetKey).join()) this.state = { ...this.state, tools, targets };
     return this.state;
   }
 
@@ -242,16 +263,25 @@ class CheckRun {
   prepare(): PreparedCheck {
     if (this.running()) throw new HttpError(409, 'The checks are already running');
     const project = getProject(this.projectId);
-    const tools = checkTools(project);
+    const targets = checkTargets(project);
+    const tools = [...new Set(targets.map((t) => t.tool))];
     if (!tools.length) throw new HttpError(400, "This project has no checkers Crew finds (TypeScript, ESLint or Ruff): set a check command and the SARIF file it writes in the project's settings");
-    // The JavaScript checkers need the dependencies; the others run without them.
-    const js: CheckTool[] = tools.filter((t) => t === 'tsc' || t === 'eslint');
-    const install = `Install the dependencies first (${packageManager(project.path)} install, or start the dev server)`;
-    const missing = js.length > 0 && needsInstall(project);
-    if (missing && js.length === tools.length) throw new HttpError(400, install);
+    // The JavaScript checkers need their folder's dependencies; the others run without them.
+    const skipped: string[] = [];
+    const run: CheckTarget[] = [];
+    for (const dir of [...new Set(targets.map((t) => t.dir))]) {
+      const here = targets.filter((t) => t.dir === dir);
+      const js = here.filter((t) => t.tool === 'tsc' || t.tool === 'eslint');
+      const part = partOf(project, dir);
+      if (js.length && jsNeedsInstall(part)) {
+        skipped.push(`Install the dependencies${dir ? ` in ${dir}` : ''} first (${pmOf(part)} install${dir ? '' : ', or start the dev server'}) to run ${js.map((t) => WHO[t.tool]).join(' and ')}`);
+        run.push(...here.filter((t) => !js.includes(t)));
+      } else run.push(...here);
+    }
+    if (!run.length) throw new HttpError(400, skipped.join('; '));
     const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    const run = missing ? tools.filter((t) => !js.includes(t)) : tools;
-    return { project, tools, steps: run.flatMap((t) => stepsFor(project, t, stamp)), skipped: missing ? [`${install} to run ${js.map((t) => WHO[t]).join(' and ')}`] : [] };
+    const steps = run.flatMap(({ tool, dir }, i) => stepsFor(partOf(project, dir), tool, `${stamp}-${i}`).map((s) => ({ ...s, dir, command: inPart(project, dir, s.command, shellQuote) })));
+    return { project, tools, targets, steps, skipped };
   }
 
   /** Starts a prepared run; `by` names the bot that asked for it. */
@@ -259,7 +289,7 @@ class CheckRun {
     if (this.running()) throw new HttpError(409, 'The checks are already running');
     this.stopping = false;
     this.log = '';
-    this.set({ status: 'running', tools: p.tools, by, commands: [], startedAt: Date.now(), finishedAt: undefined, results: [], counts: { ...NONE }, error: undefined });
+    this.set({ status: 'running', tools: p.tools, targets: p.targets, by, commands: [], startedAt: Date.now(), finishedAt: undefined, results: [], counts: { ...NONE }, error: undefined });
     // Whatever goes wrong, the run ends: a run stuck at "running" would refuse every later one.
     this.done = this.runAll(p, exec).catch((e) => {
       this.set({ status: 'error', finishedAt: Date.now(), error: `The run failed: ${(e as Error).message}` });
@@ -285,18 +315,20 @@ class CheckRun {
         // The shell's "command not found".
         if (code === 127) {
           errors.push(
-            `${WHO[step.tool]} isn't installed${step.tool === 'ruff' ? " (in the project's .venv or on the PATH): install it, or set a check command" : step.tool === 'custom' ? '' : ': install the dependencies'}; the output says more`,
+            `${WHO[step.tool]}${step.dir ? ` in ${step.dir}` : ''} isn't installed${step.tool === 'ruff' ? " (in the project's .venv or on the PATH): install it, or set a check command" : step.tool === 'custom' ? '' : ': install the dependencies'}; the output says more`,
           );
           continue;
         }
-        const read = this.read(project, step, output, before);
+        // Read in the part's folder, where the checker names its files from; then named from the root.
+        const read = this.read(project, partOf(project, step.dir), step, output, before);
+        const who = `${WHO[step.tool]}${step.dir ? ` in ${step.dir}` : ''}`;
         if ('error' in read) errors.push(read.error);
         else {
           // A checker that failed without finding anything went wrong; one that found problems exits non-zero by design.
           const found = read.report.counts.errors + read.report.counts.warnings + read.report.counts.notes;
-          if (code !== 0 && !found) errors.push(`${WHO[step.tool]} exited with ${code === null ? 'a signal' : `code ${code}`} but reported no problem; the output says why`);
+          if (code !== 0 && !found) errors.push(`${who} exited with ${code === null ? 'a signal' : `code ${code}`} but reported no problem; the output says why`);
           // ESLint's 2 and Ruff's 2 are a crash, whatever the report holds.
-          else if (code === 2 && (step.tool === 'eslint' || step.tool === 'ruff')) errors.push(`${WHO[step.tool]} stopped with an error (code 2); the output says why`);
+          else if (code === 2 && (step.tool === 'eslint' || step.tool === 'ruff')) errors.push(`${who} stopped with an error (code 2); the output says why`);
           // tsc can't check across project references until they are built: not the code's problem.
           // Nor is a configuration tsc rejects (TS5xxx, the options' errors): that stops it before it checks anything.
           if (step.tool === 'tsc') {
@@ -304,7 +336,7 @@ class CheckRun {
             if (refs.dropped.length && !errors.some((e) => e.startsWith(REFERENCES))) errors.push(`${REFERENCES} (npx tsc -b), then run the checks again`);
             const conf = dropRule(refs.report, (r) => /^TS5\d{3}$/.test(r));
             if (conf.dropped.length)
-              errors.push(`tsc rejected the configuration: ${conf.dropped[0].message.split('\n')[0].slice(0, 300)}${conf.dropped.length > 1 ? ` (and ${conf.dropped.length - 1} more)` : ''}`);
+              errors.push(`${who} rejected the configuration: ${conf.dropped[0].message.split('\n')[0].slice(0, 300)}${conf.dropped.length > 1 ? ` (and ${conf.dropped.length - 1} more)` : ''}`);
             read.report = conf.report;
           }
           all = mergeReports(all, read.report);
@@ -323,9 +355,10 @@ class CheckRun {
   }
 
   /** A step's problems: tsc's from its output, the others' from the report they wrote (read confined; the project's code ran first). */
-  private read(project: Project, step: CheckStep, output: string, before: string | undefined): { report: ProblemReport } | { error: string } {
+  /** `part` is the project as seen from the step's folder; files are named from the project's root (ESLint's and Ruff's are absolute; tsc's from its folder). */
+  private read(project: Project, part: Project, step: CheckStep, output: string, before: string | undefined): { report: ProblemReport } | { error: string } {
     const exists = fileExists(project.path, fs);
-    if (step.tool === 'tsc') return { report: parseTscOutput(output, project.path, exists) };
+    if (step.tool === 'tsc') return { report: parseTscOutput(output, project.path, exists, part.path) };
     let text: string;
     if (step.tool === 'custom') {
       const rel = configOf(project).checkReport ?? '';

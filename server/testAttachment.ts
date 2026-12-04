@@ -15,7 +15,7 @@ const relativeFile = (f: string) => !!f && !f.startsWith('/') && !/^[a-zA-Z]:/.t
 export function cleanTestFailure(a: Attachment): Attachment | null {
   if (a.kind !== 'test') return a;
   const { id, runner, file, titles: name, line, message, stack } = a as Record<string, unknown>;
-  if (typeof id !== 'string' || (runner !== 'vitest' && runner !== 'playwright' && runner !== 'pytest' && runner !== 'custom')) return null;
+  if (typeof id !== 'string' || (runner !== 'vitest' && runner !== 'playwright' && runner !== 'pytest' && runner !== 'bun' && runner !== 'custom')) return null;
   if (typeof file !== 'string' || !relativeFile(file) || typeof message !== 'string') return null;
   if (!Array.isArray(name) || !name.length || !name.every((n) => typeof n === 'string')) return null;
   if (line !== undefined && !(typeof line === 'number' && Number.isInteger(line) && line > 0)) return null;

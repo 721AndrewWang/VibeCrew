@@ -521,7 +521,13 @@ export interface DevServerState {
 
 /** A test runner the Tests tab knows how to drive and read. */
 /** A runner the Tests tab drives: two read from their own JSON, pytest from JUnit XML, and a project's own command from the JUnit XML or CTRF file it writes. */
-export type TestRunner = 'vitest' | 'playwright' | 'pytest' | 'custom';
+export type TestRunner = 'vitest' | 'playwright' | 'pytest' | 'bun' | 'custom';
+
+/** A runner and the folder of the project it runs in ('' for the root; a part's folder otherwise, server/projectParts). */
+export interface TestTarget {
+  runner: TestRunner;
+  dir: string;
+}
 
 /** A checker the Problems tab runs: the TypeScript compiler, ESLint, Ruff, or the project's own check command. */
 export type CheckTool = 'tsc' | 'eslint' | 'ruff' | 'custom';
@@ -566,6 +572,8 @@ export interface CheckRunState {
   status: CheckRunStatus;
   /** The checkers this project has, whether or not a run has happened. */
   tools: CheckTool[];
+  /** Each checker with the folder it runs in, for a project with parts. */
+  targets?: { tool: CheckTool; dir: string }[];
   /** The bot that started the run (check_code); absent when the user did. */
   by?: string;
   commands?: string[];
@@ -619,6 +627,8 @@ export interface TestRunState {
   status: TestRunStatus;
   /** The runners this project has, whether or not a run has happened. */
   runners: TestRunner[];
+  /** Each runner with the folder it runs in, for a project with parts. */
+  targets?: TestTarget[];
   /** The bot that started the run (run_tests); absent when the user did. */
   by?: string;
   /** The files the last run was limited to; absent when it ran everything. */
