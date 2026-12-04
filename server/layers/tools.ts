@@ -2,7 +2,6 @@
 // stop and list Workers. The gates in gates.ts run here, in code, whatever the model wanted.
 // The same handlers drive the demo agent (FakeSession), which calls them without an MCP client.
 
-import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { FAMILY_IDS, isFamily } from '../../shared/families';
 import type { Bot, ChatMessage, ReplyKind, SkillFamily } from '../../shared/types';
@@ -11,6 +10,7 @@ import { bus, notify } from '../bus';
 import { reportDetail } from '../channels/details';
 import { CHAT_PROFILE, isReplyKind, REPLY_WORDS } from '../channels/profiles';
 import { notifyRouterReply } from '../channels/webhook';
+import { createSdkMcpServer, tool } from '../engines/tools';
 import { draftGithub, draftGithubTool, issueThread } from '../github/router';
 import { emitChat, preview, setLastMessage } from '../orchestrator/chatLog';
 import { RECALL_TOOL, recallText } from '../recall';

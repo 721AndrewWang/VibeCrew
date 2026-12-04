@@ -4,13 +4,13 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { isJobRunning } from '../../shared/status';
 import type { BackgroundJob, JobLog } from '../../shared/types';
 import type { AgentSession, TurnHooks } from '../agents/session';
 import type { TurnStream } from '../agents/stream';
 import { bus } from '../bus';
 import { type CleanEnvOptions, DATA } from '../config';
+import type { Options } from '../engines/types';
 import { redact } from '../hardening/redactor';
 import { runLogged } from '../layers/turn';
 import { logger } from '../log';

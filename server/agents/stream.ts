@@ -1,6 +1,6 @@
-import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { ChatMessage, MessagePart, ToolPart, TurnTokens } from '../../shared/types';
 import { bus } from '../bus';
+import type { SDKMessage, SDKResultMessage } from '../engines/types';
 import { saveUpload } from '../uploads';
 
 const MAX_RESULT = 6000;

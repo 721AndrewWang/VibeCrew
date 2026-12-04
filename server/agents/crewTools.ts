@@ -1,4 +1,3 @@
-import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { METHODS, parseHeaders } from '../../shared/http';
 import type { ConsoleEntry, Speculation } from '../../shared/types';
@@ -11,6 +10,7 @@ import { CHECK_CODE_HELP, checkCodeTool } from '../checkTool';
 import { devServerGate } from '../devServerGate';
 import { devServer } from '../devserver';
 import { createDraft, type DraftFields, showCommand } from '../drafts';
+import { createSdkMcpServer, tool } from '../engines/tools';
 import { type JobHost, jobTools } from '../jobs/tools';
 import { serverErrorsText } from '../logErrors';
 import { ANSI } from '../procs';

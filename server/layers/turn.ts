@@ -2,11 +2,11 @@
 // a Worker's `wk_…`) instead of in the chat: the same streaming, saving, tracing and cost
 // accounting as a bot turn in a chat, so the transcript dialog, approval cards and Trace just work.
 
-import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { ChatMessage, MessageTrigger } from '../../shared/types';
 import type { AgentSession, TurnHooks } from '../agents/session';
 import { TurnStream } from '../agents/stream';
 import { bus } from '../bus';
+import type { SDKUserMessage } from '../engines/types';
 import { messages, uid } from '../store';
 import { shareOfTurn, usageOf } from '../usage';
 

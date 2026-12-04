@@ -4,10 +4,10 @@
 // confined exactly as a Bash call would be; the helper may make that one call and nothing else.
 
 import type { ChildProcess } from 'node:child_process';
-import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { BotSession } from '../agents/session';
 import { botModel } from '../claudeAuth';
 import type { CleanEnvOptions } from '../config';
+import type { Options, SDKMessage } from '../engines/types';
 import { projectSecretFiles } from '../hardening/sandboxPolicy';
 import { logger } from '../log';
 import { ANSI, killGroup, spawnGroup } from '../procs';

@@ -1,12 +1,12 @@
 // The Router's side of the GitHub channel (ADR 102): drafting for GitHub (draft_github) and
 // putting a Worker on an issue's thread (dispatch_worker's github). The gates are in gates.ts.
 
-import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import type { Bot, Chat, GithubChannel, Project } from '../../shared/types';
 import type { ToolResult } from '../agents/toolResult';
 import { asyncProfileFor, asyncRefusal, shapeAsync } from '../channels/profiles';
 import { createDraft, showCommand } from '../drafts';
+import { tool } from '../engines/tools';
 import { chatProjectId } from '../projects';
 import { projects, settings } from '../store';
 import { ensureThread } from '../triggers';

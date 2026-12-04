@@ -3,10 +3,10 @@
 // code, whatever the model wanted; every action, done or refused, goes into the ledger. The same
 // handlers drive the demo agent (FakeSession), which calls them without an MCP client.
 
-import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import type { WatchdogAction, WatchdogActionKind, WatchdogProposal, Worker } from '../../shared/types';
 import { fail, mcpResult, ok, str, type ToolHandler, type ToolResult } from '../agents/toolResult';
+import { createSdkMcpServer, tool } from '../engines/tools';
 import { jobLine, jobSource } from '../jobs/spill';
 import { auditLog, bots, chats, jobs, messages, projects, settings, triggerLog, watchdogActions, watchdogProposals, watchdogTicks, watchdogWatches, workers } from '../store';
 import { firstWords } from '../text';
