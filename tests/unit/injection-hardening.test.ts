@@ -243,6 +243,8 @@ describe('a draft runs what its card shows', () => {
     expect(riskyConfigKeys(['remote.origin.url=https://a/x', 'remote.origin.pushurl=https://a/x', 'remote.origin.pushurl=https://b/y'].join('\n'))).toEqual(['remote.origin.pushurl']);
     expect(riskyConfigKeys(['remote.origin.url=https://a/x', 'remote.origin.url=https://b/y'].join('\n'))).toEqual(['remote.origin.url']);
     expect(riskyConfigKeys(['remote.origin.url=https://a/x', 'remote.origin.pushurl=https://a/x', 'remote.up.url=https://b/y'].join('\n'))).toEqual([]);
+    // The --local and --worktree listings of a repository without worktree config are the same lines twice.
+    expect(riskyConfigKeys(['remote.origin.url=https://a/x', 'remote.origin.url=https://a/x'].join('\n'))).toEqual([]);
   });
 
   it('refuses when the remote moved or the config is risky, and runs git without hooks', () => {
