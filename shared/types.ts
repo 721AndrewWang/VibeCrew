@@ -407,6 +407,12 @@ export interface Project {
   testCommand?: string;
   testReport?: string;
   /**
+   * Variables for every test run (KEY=value lines), ahead of the project's .env: what the tests
+   * connect to. A run that would inherit a connection from .env is refused unless testEnvFromDotenv.
+   */
+  testEnv?: string;
+  testEnvFromDotenv?: boolean;
+  /**
    * The project's own check command (any linter or type checker), and the SARIF file it writes,
    * relative to the project: the Problems tab runs it instead of the checkers it would detect.
    */

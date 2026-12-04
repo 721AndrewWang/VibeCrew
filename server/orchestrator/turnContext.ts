@@ -12,6 +12,7 @@ import { configOf, devCommand } from '../projects';
 import { agentEnvOptions } from '../safety';
 import { ALWAYS_ALLOWED, sandboxStatus } from '../sandbox';
 import { settings } from '../store';
+import { testEnvFor } from '../testEnv';
 import { IMAGE_MIMES, readUpload } from '../uploads';
 
 /** projectId -> page the user is looking at in the preview. */
@@ -46,7 +47,9 @@ export function effectiveBot(chat: Chat, bot: Bot): Bot {
  * Code still runs.
  */
 export function agentEnv(scope: Scope, model?: string, project: Project | null = null): Record<string, string> {
-  return cleanEnv(modelEnv(settings.get(), scope, model), agentEnvOptions(project));
+  // The project's test settings: what a bot's commands connect to is what its tests would (server/testEnv);
+  // under the model's own connection, which they can't change.
+  return cleanEnv({ ...testEnvFor(project), ...modelEnv(settings.get(), scope, model) }, agentEnvOptions(project));
 }
 
 function substitute(value: string, env: Record<string, string>): string {

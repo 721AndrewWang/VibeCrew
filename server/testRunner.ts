@@ -17,6 +17,7 @@ import { killGroup, spawnGroup } from './procs';
 import { findParts, inPart, jsNeedsInstall, nodeModulesOf, partOf, partOfFile, pmOf, rootOf } from './projectParts';
 import { configOf, getProject, HttpError, readPackageJson, relInProject, resolveInProject } from './projects';
 import { agentEnvOptions } from './safety';
+import { guardTestEnv, testEnvOf } from './testEnv';
 import { fileExists, parseAnyReport, parseJUnitXml } from './testFormats';
 import { parsePlaywrightReport, parseVitestReport, playwrightRunErrors, readReport, rebaseResults, testCounts } from './testReport';
 
@@ -141,7 +142,8 @@ export interface TestExecution {
   done: Promise<number | null>;
   stop(): Promise<void>;
 }
-export type TestExecutor = (command: string, cwd: string, onOutput: (text: string) => void) => TestExecution;
+/** `env`: variables for this command on top of the executor's own (the project's test settings, server/testEnv). */
+export type TestExecutor = (command: string, cwd: string, onOutput: (text: string) => void, env?: Record<string, string>) => TestExecution;
 
 /**
  * Runs each command in its own process group with the cleaned environment, without the markers
@@ -149,8 +151,8 @@ export type TestExecutor = (command: string, cwd: string, onOutput: (text: strin
  * when its output closes: a server the tests started can keep that open after they are done.
  */
 export function directExecutor(env: Record<string, string | undefined>, envOptions: CleanEnvOptions): TestExecutor {
-  return (command, cwd, onOutput) => {
-    const child = spawnGroup(command, cwd, { ...env, ...strayRunnerVars(), FORCE_COLOR: '1', CI: undefined }, envOptions);
+  return (command, cwd, onOutput, extra = {}) => {
+    const child = spawnGroup(command, cwd, { ...env, ...strayRunnerVars(), ...extra, FORCE_COLOR: '1', CI: undefined }, envOptions);
     const onData = (buf: Buffer) => onOutput(buf.toString('utf8'));
     child.stdout?.on('data', onData);
     child.stderr?.on('data', onData);
@@ -399,6 +401,8 @@ class TestRun {
     // Named the way the reports name them ("./a" and "a" are one file), each once.
     if (files) files = [...new Set(files.map((f) => relInProject(project, resolveInProject(project, f)) ?? ''))];
     const plan = this.plan(project, targets, files);
+    // Nothing runs that would connect to what a .env names, until the settings say what the tests use.
+    guardTestEnv(project, ['', ...plan.map((p) => p.target.dir)]);
     for (const { target } of plan) {
       const part = partOf(project, target.dir);
       if (JS_TARGETS.includes(target.runner) && jsNeedsInstall(part))
@@ -535,7 +539,8 @@ class TestRun {
     this.append(`\x1b[36m$ ${command}\x1b[0m\r\n`);
     let code: number | null = null;
     try {
-      this.current_ = exec(command, project.path, (text) => this.append(text.replace(/(?<!\r)\n/g, '\r\n')));
+      // The project's test settings, ahead of its .env (server/testEnv); never in the command or the log.
+      this.current_ = exec(command, project.path, (text) => this.append(text.replace(/(?<!\r)\n/g, '\r\n')), testEnvOf(project));
       code = await this.current_.done;
     } catch (e) {
       this.append(`\r\n\x1b[31m${(e as Error).message}\x1b[0m\r\n`);

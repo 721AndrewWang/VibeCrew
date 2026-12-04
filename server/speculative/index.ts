@@ -45,6 +45,8 @@ import { detectCheckCommand, normalizeProjectSpeculative } from './config';
 import { parsePull, parseRemotes, pullHeadRef, pushPlan, remoteFor } from './pr';
 import { speculativePrompt } from './prompts';
 import './recall';
+import { findParts } from '../projectParts';
+import { testEnvOf, testEnvRefusal } from '../testEnv';
 import { botRefusal, gateRefusal, judgeClaim, repoPath, SAME_SIGNAL_MS, type SignalInput, signalOf } from './rules';
 import { spentToday } from './spend';
 import { type CheckEnv, verifyFix } from './verify';
@@ -194,6 +196,7 @@ async function decide(t: Trigger, chat: Chat | undefined, folder: Project, root:
     settings: sa,
     signal: match.signal,
     checkCommand,
+    testEnv: testEnvRefusal(root, ['', ...findParts(root.path)], cleanEnv({}, agentEnvOptions(root))),
     subscribed: t.filter.rule === 'subscribed',
     chat: !!chat,
     bot: botRefusal(lead && { name: lead.name, blindReview: lead.blindReview, level, overBudget: overMonthlyBudget(lead) }),
@@ -311,9 +314,10 @@ function checkEnv(w: Worker, ws: Project, sp: Speculation): CheckEnv {
     sandbox: FAKE_AGENT ? undefined : sandboxOptions(s.sandbox.enabled, s.sandbox.allowedDomains, conf.allowedDomains, ws.path),
     denyRules: s.denyRules || [],
     deniedReason: (tool, input) => deniedReason(tool, input, ws.path, { project: ws, actor: { botId: w.botId, botName: bot?.name, chatId: w.chatId, workerId: w.id } }),
-    env: { CREW_SPECULATIVE: '1' },
+    env: { ...testEnvOf(ws), CREW_SPECULATIVE: '1' },
     envOptions: agentEnvOptions(ws),
     agentEnv: agentEnv({ role: 'speculative', botId: w.botId }, undefined, ws),
+    refused: testEnvRefusal(ws, ['', ...findParts(ws.path)], cleanEnv({}, agentEnvOptions(ws))) ?? undefined,
     onStart: (pid, startedAt) => void record(sp, { checking: { pid, startedAt } }),
     onEnd: () => void record(sp, { checking: undefined }),
   };

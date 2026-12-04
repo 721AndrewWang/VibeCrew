@@ -40,6 +40,9 @@ function folders(dir: string): string[] {
   return out.sort().slice(0, MAX_FOLDERS);
 }
 
+/** The project's own folders just below its root (the same that can be parts). */
+export const subfolders = (root: string) => folders(root);
+
 /**
  * The project's parts, as folders relative to it (posix): a folder one level down that is a
  * part, or else one two levels down (apps/web). A part's own subfolders are its own business.

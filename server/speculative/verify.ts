@@ -26,6 +26,8 @@ export interface CheckEnv {
   envOptions: CleanEnvOptions;
   /** The sandboxed helper session's environment. */
   agentEnv: Record<string, string>;
+  /** Why the check may not run (it would connect to what a .env names, server/testEnv): it fails with this, unrun. */
+  refused?: string;
   /** A check Crew spawned itself started (its process group) and ended: recorded, so a restart can stop it (ADR 011). */
   onStart?(pid: number, startedAt: number): void;
   onEnd?(): void;
@@ -34,6 +36,8 @@ export interface CheckEnv {
 /** Runs the check command once in `cwd`; never throws. */
 export function runCheck(command: string, cwd: string, ce: CheckEnv, timeoutMin = CHECK_TIMEOUT_MIN): Promise<SpeculativeCheck> {
   const started = Date.now();
+  // Nobody watches a speculative check: one that could reach a real database doesn't run at all.
+  if (ce.refused) return Promise.resolve({ ok: false, exitCode: null, secs: 0, tail: ce.refused });
   return new Promise((resolve) => {
     let out = '';
     let timedOut = false;

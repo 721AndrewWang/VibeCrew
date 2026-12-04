@@ -82,6 +82,8 @@ export interface GateInput {
   settings: SpeculativeSettings;
   signal: SpeculativeSignal;
   checkCommand: string;
+  /** Why a check here could reach a real database or service (server/testEnv), if it could. */
+  testEnv?: string | null;
   /** The fast path sent the Trigger straight to subscribed Workers (ADR 003). */
   subscribed: boolean;
   chat: boolean;
@@ -105,6 +107,8 @@ export function gateRefusal(g: GateInput): string | null {
   if (!g.rules.enabled) return 'Speculative runs are off for this project';
   if (!signalOn(g.rules, g.signal)) return `This project does not speculate on ${g.signal === 'failing-check' ? 'failing checks' : g.signal === 'console-error' ? 'console errors' : 'bug reports'}`;
   if (!g.checkCommand) return "The project has no check command, so nothing could verify a fix (set one in the project's settings)";
+  // Nobody watches a speculative run: one whose check could reach a real database doesn't start (server/testEnv).
+  if (g.testEnv) return `Its check could reach a real database or service: ${g.testEnv}`;
   if (g.subscribed) return 'It went straight to Workers already working there';
   if (!g.chat) return 'No chat works on this project, so there is nowhere to surface a fix';
   if (g.bot) return g.bot;

@@ -49,6 +49,12 @@ describe('fetching a pull request’s head that is not local (the gate)', () => 
     spentTodayUsd: 0,
   };
 
+  it("doesn't start a run whose check could reach a real database: nobody watches it", () => {
+    expect(gateRefusal({ ...gate, testEnv: 'The tests would connect to what DATABASE_URL (.env) names.' })).toMatch(
+      /^Its check could reach a real database or service: The tests would connect to what DATABASE_URL/,
+    );
+  });
+
   it('lets the run start when a remote can fetch the head, and still skips it when none can', () => {
     expect(gateRefusal({ ...gate, head: { sha: 'abcdef1234567', present: false, fetchFrom: 'origin' } })).toBeNull();
     expect(gateRefusal({ ...gate, head: { sha: 'abcdef1234567', present: false } })).toMatch(/not in the local repository \(fetch it\)/);

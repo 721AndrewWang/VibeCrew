@@ -11,6 +11,7 @@ import { configOf } from '../projects';
 import { remindLater } from '../push';
 import { type Actor, guardRefusal, guardVerdict } from '../safety';
 import { bots, chats, settings, uid } from '../store';
+import { testRunRefusal } from '../testEnv';
 import { setStatus } from './botStatus';
 import { effectiveBot } from './turnContext';
 
@@ -45,6 +46,10 @@ export function deniedReason(toolName: string, input: unknown, cwd: string, scop
   if (rule) return `This action is blocked (Settings → Defaults → Blocked actions: ${rule}). Don't try to get around it with a different command; if it's needed, ask the user to do it themselves.`;
   if (scope.readOnly && EDIT_TOOLS.has(toolName))
     return `This task runs the ${scope.readOnly} skill family, which is read-only: report what you found and what should change instead of editing files.`;
+  // A bot running tests itself gets the same protection as run_tests (server/testEnv).
+  const command = toolName === 'Bash' && typeof (input as { command?: unknown })?.command === 'string' ? (input as { command: string }).command : '';
+  const tests = command && scope.project ? testRunRefusal(scope.project, command) : null;
+  if (tests) return tests;
   return guardRefusal(toolName, input, cwd, scope.project ?? null, scope.actor);
 }
 
