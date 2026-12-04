@@ -8,12 +8,12 @@ import fs from 'node:fs';
 import type { DraftKind, ExternalDraft } from '../shared/types';
 import { audit } from './audit';
 import { bus, notify } from './bus';
-import { cleanEnv } from './config';
-import { draftRefusal, hookFreeEnv, riskyConfigKeys } from './hardening/draftChecks';
+import { draftRefusal, riskyConfigKeys } from './hardening/draftChecks';
 import { redact } from './hardening/redactor';
 import { logger } from './log';
 import { systemMessage } from './orchestrator/chatLog';
 import { HttpError } from './projects';
+import { gitEnv, gitRaw } from './safeGit';
 import { bots, chats, drafts, uid } from './store';
 
 const log = logger('drafts');
@@ -154,15 +154,30 @@ export function showCommand(argv: string[] | null): string {
   return argv.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`)).join(' ');
 }
 
-/** Runs a program of a draft: the user's environment, git hooks off (ADR 104), the output without secrets. */
+/**
+ * Runs a program of a draft: the user's environment, git hooks off (ADR 104), the output without
+ * secrets. git goes through Crew's hardened git (server/safeGit.ts) with the network allowed: the
+ * user approved reaching the remote, and currentState() refused a repository that redirects it.
+ */
 function run(cmd: string, args: string[], cwd: string, timeout = 120_000): Promise<{ code: number; out: string }> {
-  return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, env: hookFreeEnv(cleanEnv()), timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-      const out = redact(`${stdout || ''}${stderr ? `${stdout ? '\n' : ''}${stderr}` : ''}`.trim());
-      const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code as number) : 1) : 0;
-      resolve({ code, out: err && !out ? (err as Error).message : out });
-    });
-  });
+  const done = (err: unknown, stdout: string, stderr: string) => {
+    const out = redact(`${stdout || ''}${stderr ? `${stdout ? '\n' : ''}${stderr}` : ''}`.trim());
+    const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code as number) : 1) : 0;
+    return { code, out: err && !out ? (err as Error).message : out };
+  };
+  if (cmd === 'git')
+    return gitRaw(cwd, args, { network: true, timeout, maxBuffer: 4 * 1024 * 1024 }).then(
+      (r) => done(null, r.stdout.toString('utf8'), r.stderr),
+      (e) => done(e, String(e.stdout || ''), String(e.stderr || '')),
+    );
+  // gh runs git in the repository itself (gh pr create reads its status and remotes): the same pins as Crew's own git.
+  return gitEnv(cwd, { network: true }).then(
+    (env) =>
+      new Promise((resolve) => {
+        execFile(cmd, args, { cwd, env, timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => resolve(done(err, stdout, stderr)));
+      }),
+    (e) => done(e, '', String(e.stderr || e.message)),
+  );
 }
 
 function save(d: ExternalDraft) {

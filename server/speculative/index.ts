@@ -8,7 +8,6 @@
 // Behind settings.superAgent.enabled (the Trigger bus) and each project's own switch: with either
 // off, the listener returns at once, nothing is recorded and no folder is created.
 
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_PROJECT_SPECULATIVE } from '../../shared/defaults';
@@ -23,7 +22,7 @@ import { createDraft, discardDraft } from '../drafts';
 import { asyncBody } from '../github/gates';
 import { ghApi } from '../github/gh';
 import { autoCommit, gitError } from '../gitops';
-import { hookFreeEnv, riskyConfigKeys } from '../hardening/draftChecks';
+import { riskyConfigKeys } from '../hardening/draftChecks';
 import { redact, redactDeep } from '../hardening/redactor';
 import { getJob } from '../jobs';
 import { groupGone, reapOrphan } from '../jobs/orphans';
@@ -34,6 +33,7 @@ import { projectRunning, systemMessage, withChatLocked } from '../orchestrator';
 import { deniedReason } from '../orchestrator/permissionGate';
 import { agentEnv, contextLines, effectiveBot } from '../orchestrator/turnContext';
 import { chatProjectId, configOf, gitIn, HttpError } from '../projects';
+import { gitText } from '../safeGit';
 import { agentEnvOptions } from '../safety';
 import { sandboxOptions } from '../sandbox';
 import { skills } from '../skills';
@@ -446,13 +446,10 @@ async function draftForGithub(sp: Speculation, chat: Chat) {
 
 // ---------------------------------------------------------------- pull requests (ADR 110)
 
-/** git with the user's own environment (their credentials reach the remote), hooks off, never a prompt. */
+/** git with the user's own environment (their credentials reach the remote), hardened otherwise (server/safeGit.ts): hooks off, never a prompt. */
 function gitAsUser(cwd: string, args: string[], timeout = 60_000): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile('git', args, { cwd, env: hookFreeEnv(cleanEnv({ GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '' })), timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) reject(new Error(redact(`${stderr || ''}`.trim().split('\n').slice(-2).join(' ') || err.message).slice(0, 300)));
-      else resolve(stdout);
-    });
+  return gitText(cwd, args, { network: true, timeout, maxBuffer: 4 * 1024 * 1024 }).catch((err) => {
+    throw new Error(redact(`${err.stderr || ''}`.trim().split('\n').slice(-2).join(' ') || err.message).slice(0, 300));
   });
 }
 

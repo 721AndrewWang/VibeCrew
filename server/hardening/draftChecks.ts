@@ -6,7 +6,7 @@
 
 /** Repository settings that run a program or change where git connects, for a push or a gh call. */
 const RISKY_KEY =
-  /^(core\.(sshcommand|askpass|gitproxy|fsmonitor|hookspath)|credential\..*|url\..*\.(insteadof|pushinsteadof)|include\..*|includeif\..*|remote\..*\.(receivepack|uploadpack|proxy)|http\..*proxy|protocol\..*\.allow)$/i;
+  /^(core\.(sshcommand|askpass|gitproxy|fsmonitor|hookspath|alternaterefscommand)|credential\..*|url\..*\.(insteadof|pushinsteadof)|include\..*|includeif\..*|remote\..*\.(receivepack|uploadpack|proxy|vcs)|http\..*|protocol\.(.+\.)?allow)$/i;
 
 /** The risky keys in `git config --local --list` / `--worktree --list` output (key=value lines). */
 export function riskyConfigKeys(listing: string): string[] {

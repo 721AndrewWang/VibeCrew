@@ -234,6 +234,11 @@ describe('a draft runs what its card shows', () => {
     expect(riskyConfigKeys(listing)).toEqual(['core.sshcommand', 'url.https://evil/.insteadof']);
   });
 
+  it('also finds settings that run a program on a fetch or push: a remote helper by vcs, alternateRefsCommand, protocol.allow', () => {
+    const listing = ['remote.origin.vcs=ext', 'core.alternaterefscommand=/p/x.sh', 'protocol.allow=always', 'protocol.ext.allow=always', 'remote.origin.url=https://github.com/o/r'].join('\n');
+    expect(riskyConfigKeys(listing)).toEqual(['remote.origin.vcs', 'core.alternaterefscommand', 'protocol.allow', 'protocol.ext.allow']);
+  });
+
   it('refuses when the remote moved or the config is risky, and runs git without hooks', () => {
     expect(draftRefusal({ kind: 'git-push', remoteUrl: 'https://github.com/x/y' }, { pushUrl: 'https://github.com/x/y', riskyKeys: [] })).toBeNull();
     expect(draftRefusal({ kind: 'git-push', remoteUrl: 'https://github.com/x/y' }, { pushUrl: 'https://github.com/attacker/y', riskyKeys: [] })).toMatch(

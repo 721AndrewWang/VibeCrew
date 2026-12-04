@@ -1,18 +1,15 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import type { Chat, Project, ProjectSpeculative } from '../shared/types';
 import { bus } from './bus';
 import { readSmallText } from './confinedRead';
 import { PROJECT_TEMPLATES, slugify } from './data/projectTemplates';
 import { normalizeGithub } from './github/config';
+import { GitRefused, gitText } from './safeGit';
 import { cleanDomains } from './sandbox';
 import { normalizeProjectSpeculative } from './speculative/config';
 import { projects, settings, uid } from './store';
 import { checkTestEnv } from './testEnv';
-
-const run = promisify(execFile);
 
 /** Directories that are listed lazily and never watched. */
 export const HEAVY_DIRS = new Set([
@@ -208,9 +205,9 @@ export async function createProject(input: { name: string; template: string; par
     fs.writeFileSync(abs, content);
   }
   try {
-    await run('git', ['init', '-q'], { cwd: dir });
-    await run('git', ['add', '-A'], { cwd: dir });
-    await run('git', ['commit', '-q', '-m', 'Initialize project (Crew)'], { cwd: dir });
+    await gitText(dir, ['init', '-q']);
+    await gitText(dir, ['add', '-A']);
+    await gitText(dir, ['commit', '-q', '-m', 'Initialize project (Crew)']);
   } catch {
     /* git missing or no identity configured; the project still works */
   }
@@ -386,16 +383,18 @@ export async function git(project: Project, args: string[]): Promise<string> {
   return gitIn(project.path, args);
 }
 
+/** git in `dir`, hardened against what a bot may have planted in the repository (server/safeGit.ts). */
 export async function gitIn(dir: string, args: string[]): Promise<string> {
-  const { stdout } = await run('git', args, { cwd: dir, maxBuffer: 20 * 1024 * 1024 });
-  return stdout;
+  return gitText(dir, args);
 }
 
 export async function gitStatus(project: Project) {
   try {
     const inside = (await git(project, ['rev-parse', '--is-inside-work-tree'])).trim() === 'true';
     if (!inside) return { repo: false as const };
-  } catch {
+  } catch (e) {
+    // A repository that leads outside the folder is not "no repository": the commit button would make one inside it.
+    if (e instanceof GitRefused) throw new HttpError(409, e.message);
     return { repo: false as const };
   }
   const branch = (await git(project, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim();
