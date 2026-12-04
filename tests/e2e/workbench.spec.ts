@@ -201,7 +201,7 @@ test.describe('the workbench', () => {
     await expect(tabs.locator('[role="tab"].on')).toHaveText('styles.css');
     // Deleted while the page is away: after a reload its tab is gone, quietly (the reads of it are refused).
     allowFailedRequest(page, /file\?path=styles\.css/);
-    allowFailedRequest(page, /\/styles\.css$/);
+    allowFailedRequest(page, /\/styles\.css(\?|$)/);
     await page.waitForTimeout(700);
     fs.unlinkSync(path.join(b.projects[0].path, 'styles.css'));
     await page.reload();
@@ -231,7 +231,7 @@ test.describe('the workbench', () => {
     fs.writeFileSync(path.join(dir, 'main.js'), 'console.log("bot");\n');
     fs.unlinkSync(path.join(dir, 'styles.css'));
     allowFailedRequest(page, /file\?path=styles\.css/);
-    allowFailedRequest(page, /\/styles\.css$/);
+    allowFailedRequest(page, /\/styles\.css(\?|$)/);
     await openChat(page, crew, b.chats[0].id);
     await expect(page.locator('.toast', { hasText: 'main.js changed since your unsaved edits' })).toBeVisible();
     await expect(page.locator('.toast', { hasText: "styles.css isn't there any more" })).toBeVisible();
