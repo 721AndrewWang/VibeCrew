@@ -22,6 +22,7 @@ import { stopBroker, syncBroker } from './hardening/broker';
 import { agentPeer, DEV_REQUEST_HEADER, fence, refuse, refuseDevRequests } from './hardening/fence';
 import { redactForUi } from './hardening/redactor';
 import { installRedaction, redactResponses } from './hardening/secrets';
+import { setJailRoots } from './jail';
 import { recoverJobs, stopAllJobs } from './jobs';
 import { recoverLayers, resumeRouters } from './layers';
 import { logger } from './log';
@@ -31,7 +32,7 @@ import { closeAllPreviews } from './preview';
 import { startRoutines } from './routines';
 import { guard, wsAllowed } from './security';
 import { recoverSpeculations } from './speculative';
-import { flushAll, settings } from './store';
+import { flushAll, projects as projectsStore, settings } from './store';
 import { closeAllTerminals, closeTerminal, detachTerminals, openTerminal, terminalInput, terminalResize } from './terminal';
 import { stopAllTestRuns } from './testRunner';
 import { startTriggers } from './triggers';
@@ -42,6 +43,9 @@ import { reconcileWorkspaces } from './workspaces';
 const log = logger('server');
 // Before anything logs or answers: secrets never reach a log, a file or the UI (ADR 104).
 installRedaction();
+
+// The jail the project's code runs in keeps every project's folder (server/jail).
+setJailRoots(() => projectsStore.all().map((p) => p.path));
 
 const app = express();
 app.disable('x-powered-by');

@@ -3,6 +3,7 @@
 
 import { type ChildProcess, spawn } from 'node:child_process';
 import { type CleanEnvOptions, cleanEnv } from './config';
+import { AGENT_VARS, crewModelVars, jailed } from './jail';
 
 /** A colour or cursor code (CSI), or a title or link code (OSC, ended by BEL or ST). An OSC never spans another ESC, which keeps matching linear. */
 export const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
@@ -11,8 +12,14 @@ export const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)
  * `bash -c command` in `cwd`, detached into its own process group, with the cleaned environment.
  * An agent's command passes `envOptions` so it runs without the user's credentials (ADR 007).
  */
-export function spawnGroup(command: string, cwd: string, env: Record<string, string | undefined> = {}, envOptions: CleanEnvOptions = {}): ChildProcess {
-  return spawn('bash', ['-c', command], { cwd, env: cleanEnv(env, envOptions), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+export function spawnGroup(command: string, cwd: string, env: Record<string, string | undefined> = {}, envOptions: CleanEnvOptions = {}, opts: { hide?: string[] } = {}): ChildProcess {
+  // The project's code, which bots edit: in the jail, without the user's credentials, an agent's
+  // socket, the session bus, or Crew's own model connection (server/jail).
+  const gone = Object.fromEntries([...AGENT_VARS, ...crewModelVars()].map((k) => [k, undefined]));
+  const clean = cleanEnv({ ...gone, ...env }, envOptions);
+  for (const k of Object.keys(gone)) if (!(k in env)) delete clean[k];
+  const { file, args } = jailed(command, cwd, cleanEnv(env, envOptions), opts.hide);
+  return spawn(file, args, { cwd, env: clean, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 /** SIGTERM to the whole group, SIGKILL after `graceMs` if it has not exited. Resolves once it is gone (or given up on). */

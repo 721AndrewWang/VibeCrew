@@ -153,3 +153,78 @@ describe('the command guard', () => {
     expect(hostAllowed('127.0.0.5', [])).toBe(true);
   });
 });
+
+describe("the project's secret files", () => {
+  // .env and its kind hold the project's keys and passwords: a bot reading one hands them to the
+  // model and the transcript, whatever the project's code does with them at runtime.
+  it('may not be read or changed by a command', () => {
+    for (const cmd of [
+      'cat .env',
+      'cat ./backend/.env.local',
+      'source .env',
+      '. .env',
+      'grep KEY .env',
+      'head -5 .env.production',
+      'cp .env /tmp/x',
+      'cp .env.example .env',
+      'python -c "print(open(\'.env\').read())"',
+      'cat certs/server.pem',
+      'cat deploy/id_ed25519',
+      'cat config/credentials.json',
+      'cat .envrc',
+      'cat config/secrets.yaml',
+      'cat .env*',
+      'cat .e?v',
+      'cat .en[v]',
+      'cat .env.d/app',
+    ])
+      expect(outcome(cmd), cmd).toBe('credentials');
+  });
+
+  it('do not take in their examples, nor files that only look alike', () => {
+    for (const cmd of [
+      'cat .env.example',
+      'cat .env.sample',
+      'cat .env.template',
+      'cat .env.production.example',
+      'cat .env.example.local',
+      'cat src/env.ts',
+      'cat src/dotenv.py',
+      'ls -la',
+      'cat secrets.ts',
+      'rg load_dotenv backend',
+      'cat i18n/en.key',
+      'cat src/id_rsa_parser.ts',
+      'cat keys/id_rsa.pub',
+      'cat id_ed25519.pub',
+      'ls *',
+      'cat *.md',
+      'ls *.json',
+      'git add *.json',
+      'kubectl apply -f k8s/*.yml',
+      'cat .eslintrc*',
+    ])
+      expect(outcome(cmd), cmd).not.toBe('credentials');
+  });
+
+  it('says to ask the user, when a task needs one (a .env made from its example)', () => {
+    const v = guardCommand('cp .env.example .env', ctx);
+    expect(v.kind === 'deny' && v.reason).toMatch(/ask the user/i);
+  });
+
+  it('may not be read with a tool either', () => {
+    expect(guardTool('Read', { file_path: '/work/app/.env' }, ctx).kind).toBe('deny');
+    expect(guardTool('Read', { file_path: '/work/app/backend/.env.local' }, ctx).kind).toBe('deny');
+    expect(guardTool('Edit', { file_path: '/work/app/.env', old_string: 'a', new_string: 'b' }, ctx).kind).toBe('deny');
+    expect(guardTool('Read', { file_path: '/work/app/.env.example' }, ctx).kind).not.toBe('deny');
+    expect(guardTool('Grep', { pattern: 'KEY', path: '/work/app', glob: '.env*' }, ctx).kind).toBe('deny');
+    expect(guardTool('Glob', { pattern: '**/.env' }, ctx).kind).toBe('deny');
+    expect(guardTool('Grep', { pattern: 'KEY', glob: '.e*' }, ctx).kind).toBe('deny');
+    expect(guardTool('Grep', { pattern: 'KEY', glob: '*.{env,yml}' }, ctx).kind).toBe('deny');
+    expect(guardTool('Read', { file_path: '/work/app/.env.d/app' }, ctx).kind).toBe('deny');
+    expect(guardTool('Read', { file_path: '/work/app/keys/id_rsa.pub' }, ctx).kind).not.toBe('deny');
+    // Listing names reads no secret; Grep reads contents.
+    expect(guardTool('Glob', { pattern: '**/*.json' }, ctx).kind).not.toBe('deny');
+    expect(guardTool('Grep', { pattern: 'x', glob: '*.json' }, ctx).kind).not.toBe('deny');
+  });
+});

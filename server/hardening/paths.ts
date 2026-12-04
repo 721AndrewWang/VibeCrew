@@ -212,3 +212,74 @@ const SECRET_FILE =
 export function secretFile(rel: string): boolean {
   return SECRET_FILE.test(rel);
 }
+
+/**
+ * A file that holds a project's keys and passwords, by its name: .env and its variants and .envrc
+ * (not an example of one), certificate and key stores (not *.key, which is also code's), secrets.yaml, private keys, credentials JSON. Not a project's .npmrc (registry settings, its tokens usually ${NPM_TOKEN}). Narrower than
+ * secretFile (no secrets.*, which can be code): agents may neither read nor change one (server/guard).
+ */
+const SECRET_NAME =
+  /^(?!.*(example|sample|template))(\.env(\.[\w.-]+)?|\.envrc|[^/]*\.(pem|p12|pfx|keystore|jks)|id_(rsa|ed25519|ecdsa|dsa)|\.netrc|\.pypirc|\.git-credentials|[^/]*credentials[^/]*\.json|service-account[^/]*\.json|secrets?\.(ya?ml|json|toml|env|ini))$/i;
+
+export const secretFileName = (p: string) => SECRET_NAME.test(p.split(/[\\/]/).pop() ?? '');
+
+/** A path through a secret file or folder (.env, or a file in .env.d/): any of its parts. */
+export const secretPath = (p: string) => p.split(/[\\/]/).some((part) => part !== '' && SECRET_NAME.test(part));
+
+/** Words in a glob that name a secret file. */
+const SECRET_WORD = /(\.env|envrc|secret|credential|\.pem|\.p12|\.pfx|\.jks|keystore|^id_|netrc|pypirc|git-credentials|service-account)/i;
+
+/** Names a glob would have to reach to name a secret file: one of each kind. */
+const SAMPLES = [
+  '.env',
+  '.env.local',
+  '.env.production',
+  '.envrc',
+  '.netrc',
+  '.git-credentials',
+  '.pypirc',
+  'id_rsa',
+  'id_ed25519',
+  'a.pem',
+  'a.p12',
+  'a.pfx',
+  'a.jks',
+  'a.keystore',
+  'secrets.yaml',
+  'secrets.yml',
+  'secrets.json',
+  'credentials.json',
+  'service-account.json',
+];
+
+/** `{a,b}` in a glob, as the alternatives a shell or ripgrep would read (one level). */
+const braces = (g: string): string[] => {
+  const m = /\{([^{}]*)\}/.exec(g);
+  return m ? m[1].split(',').flatMap((alt) => braces(g.slice(0, m.index) + alt + g.slice(m.index + m[0].length))) : [g];
+};
+
+/**
+ * Whether a glob's last part (`.env*`, `.e?v`, `*.{env,yml}`) could name a secret file. `*` reaches a
+ * leading dot only when `dotfiles` (ripgrep's globs; a shell's don't), and a glob with nothing but
+ * wildcards names nothing in particular (`ls *`).
+ */
+export function globNamesSecret(glob: string, dotfiles: boolean): boolean {
+  const last = glob.split('/').pop() ?? '';
+  if (!/[*?[{]/.test(last)) return false;
+  return braces(last).some((g) => {
+    // Its words must name a secret (.env, secret, credential, .pem, id_…), or begin one of the dotfiles (.e*):
+    // an extension a secret file shares (*.json, *.yml) names nothing in particular.
+    const words = g.replace(/\[[^\]]*\]|[*?]/g, '');
+    const start = g.split(/[*?[]/)[0];
+    const named = SECRET_WORD.test(words) || (start.length >= 2 && start.startsWith('.') && SAMPLES.some((s) => s.startsWith('.') && s.startsWith(start.toLowerCase())));
+    if (!named) return false;
+    const re = new RegExp(
+      `^${g
+        .replace(/[.+^$()|\\]/g, '\\$&')
+        .replace(/\*/g, '[^/]*')
+        .replace(/\?/g, '[^/]')}$`,
+      'i',
+    );
+    return SAMPLES.some((s) => re.test(s) && (dotfiles || !s.startsWith('.') || g.startsWith('.')));
+  });
+}

@@ -12,7 +12,7 @@ import path from 'node:path';
 import type { GuardVerdict } from '../shared/types';
 import { EDIT_TOOLS, harmless } from './agents/permissions';
 import { cdTarget, deny, hardenedToolVerdict, hardenedVerdict, type Segment, scanShell, splitSegments } from './hardening/commands';
-import { expandHome, type PathContext, within } from './hardening/paths';
+import { expandHome, globNamesSecret, type PathContext, secretFileName, secretPath, within } from './hardening/paths';
 
 export interface GuardContext {
   /** The folder the command runs in. */
@@ -57,9 +57,13 @@ export const CREDENTIAL_PATHS = [
   '.password-store',
 ];
 
+/** A project's secret file named anywhere in a command's text (open('.env') in a script, a key file): see secretFileName. */
+const SECRET_IN_TEXT =
+  /(^|[\s'"=:/(<])(?![\w.-]*(example|sample|template))(\.env(\.[\w-]+)*|\.envrc|[\w.-]+\.(pem|p12|pfx|jks|keystore)|id_(rsa|ed25519|ecdsa|dsa)|[\w.-]*credentials[\w.-]*\.json|secrets?\.(ya?ml|json|toml|env|ini))(?=$|[\s'"):;|&<>,])/i;
+
 /** Credential files recognisable anywhere in a command, even relative to an unknown folder. */
 const CREDENTIAL_ANYWHERE =
-  /(^|[\s'"=:/(])(\.ssh\/|\.aws\/(credentials|config)\b|\.git-credentials\b|\.netrc\b|\.config\/(gh|hub|gcloud|glab-cli)\/|\.docker\/config\.json\b|\.kube\/config\b|\.gnupg\/|\.claude\/\.credentials\.json\b|\.pypirc\b|\.cargo\/credentials|\.password-store\b|id_(rsa|ed25519|ecdsa|dsa)\b)/;
+  /(^|[\s'"=:/(])(\.ssh\/|\.aws\/(credentials|config)\b|\.git-credentials\b|\.netrc\b|\.config\/(gh|hub|gcloud|glab-cli)\/|\.docker\/config\.json\b|\.kube\/config\b|\.gnupg\/|\.claude\/\.credentials\.json\b|\.pypirc\b|\.cargo\/credentials|\.password-store\b|id_(rsa|ed25519|ecdsa|dsa)\b(?!\.pub))/;
 
 const LOCAL_HOSTS = /^(localhost|.*\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|::1|\[::1\])$/i;
 
@@ -201,13 +205,20 @@ function secretRoots(ctx: GuardContext): string[] {
 export function credentialPath(p: string, ctx: GuardContext): string | null {
   if (!p) return null;
   const abs = path.resolve(ctx.cwd, expandHome(p, ctx.home));
-  return secretRoots(ctx).find((root) => within(abs, root)) ?? null;
+  // A project's own secret file (.env, a key, credentials.json) wherever it is.
+  const root = secretRoots(ctx).find((r) => within(abs, r));
+  if (root) return root;
+  // A project's own secret file or folder (.env, .env.d/app), wherever it is; or a glob that would name one.
+  return secretPath(abs) || globNamesSecret(p, false) ? p : null;
 }
 
 /** A credential file named anywhere in a command's text (whatever reads it: cat, cp, a script). */
 function credentialInText(text: string, ctx: GuardContext): string | null {
   const m = text.match(CREDENTIAL_ANYWHERE);
   if (m) return m[2];
+  const s = text.match(SECRET_IN_TEXT);
+  // Group 2 is the lookahead's (example|sample|template); the file is group 3.
+  if (s) return s[3] ?? s[0].trim();
   for (const root of secretRoots(ctx)) {
     const rel = path.relative(ctx.home, root);
     const forms = rel.startsWith('..') ? [root] : [root, `~/${rel}`, `$HOME/${rel}`, `\${HOME}/${rel}`];
@@ -222,7 +233,9 @@ function credentialInText(text: string, ctx: GuardContext): string | null {
 const credentialDeny = (what: string) =>
   deny(
     'credentials',
-    `Blocked by Crew's command guard: ${what} holds credentials, and agents may not read or change credential files. Don't look for another way to get at them; if a task needs a credential, tell the user.`,
+    secretFileName(what) || SECRET_IN_TEXT.test(` ${what}`)
+      ? `Blocked by Crew's command guard: ${what} is one of the project's secret files (keys, passwords), which agents may neither read nor change. Don't look for another way to get at it. If a task needs it (a .env made from its example, a value set), ask the user to do that part.`
+      : `Blocked by Crew's command guard: ${what} holds credentials, and agents may not read or change credential files. Don't look for another way to get at them; if a task needs a credential, tell the user.`,
   );
 
 // ---------------------------------------------------------------- hosts
@@ -797,13 +810,15 @@ export function guardTool(toolName: string, input: unknown, ctx: GuardContext): 
     if (v) return v;
   }
   if (toolName === 'Read' || toolName === 'Grep' || toolName === 'Glob' || toolName === 'LS' || EDIT_TOOLS.has(toolName)) {
-    // Glob's pattern is a path; Grep's is a regular expression.
-    for (const f of toolName === 'Glob' ? [...PATH_FIELDS, 'pattern'] : PATH_FIELDS) {
+    // Glob's pattern is a path; Grep's is a regular expression, but its glob names files.
+    for (const f of toolName === 'Glob' ? [...PATH_FIELDS, 'pattern'] : toolName === 'Grep' ? [...PATH_FIELDS, 'glob'] : PATH_FIELDS) {
       const v = i[f];
       if (typeof v !== 'string' || !v) continue;
       // A glob is checked by the folder it starts in, and by its text.
-      const base = f === 'pattern' ? v.replace(/[*?[{].*$/, '') : v;
-      if ((base && credentialPath(base, ctx)) || credentialInText(v, ctx)) return credentialDeny(v);
+      const base = f === 'pattern' || f === 'glob' ? v.replace(/[*?[{].*$/, '') : v;
+      // A glob naming secret files (**/.env, .env*, *.{env,yml}): ripgrep's and Glob's patterns reach dotfiles with *.
+      const named = (f === 'pattern' || f === 'glob') && (globNamesSecret(v, true) || secretFileName(v.split('/').pop() ?? ''));
+      if ((base && credentialPath(base, ctx)) || credentialInText(v, ctx) || named) return credentialDeny(v);
     }
   }
   return READ;

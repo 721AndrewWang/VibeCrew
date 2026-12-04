@@ -141,3 +141,27 @@ describe('the Router and the Watchdog are offered exactly their own tools', () =
     expect(cfg.env).toMatchObject(NO_TOOL_SEARCH);
   });
 });
+
+describe("a session's sandbox, for the project's secret files", () => {
+  it('denies reading each one the project has, so code run in the sandbox gets none of their keys', async () => {
+    const { projectSecretFiles } = await import('../../server/hardening/sandboxPolicy');
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-secrets-'));
+    for (const f of ['.env', '.env.example', 'backend/.env.local', 'apps/web/.env', 'node_modules/x/.env', 'certs/a.pem', 'src/app.ts', 'a/b/c/.env', '.config/.env', '.git/x/.env']) {
+      fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
+      fs.writeFileSync(path.join(root, f), 'x');
+    }
+    expect(
+      projectSecretFiles(root)
+        .map((p) => path.relative(root, p))
+        .sort(),
+    ).toEqual(['.config/.env', '.env', 'a/b/c/.env', 'apps/web/.env', 'backend/.env.local', 'certs/a.pem']);
+    // A link to a shared .env (a worktree's), and a folder of env files.
+    fs.symlinkSync(path.join(root, '.env'), path.join(root, 'apps', '.env'));
+    fs.mkdirSync(path.join(root, '.env.d'));
+    fs.writeFileSync(path.join(root, '.env.d', 'app'), 'x');
+    expect(projectSecretFiles(root).map((p) => path.relative(root, p))).toEqual(expect.arrayContaining(['apps/.env', '.env.d']));
+  });
+});

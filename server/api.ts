@@ -31,6 +31,7 @@ import { githubStatuses, pollGithub, syncGithub } from './github';
 import { guardTool } from './guard';
 import { brokerConnection, syncBroker } from './hardening/broker';
 import { acceptImprovement, editSettingProposal, listImprovements, proposeImprovements, rejectImprovement, revertImprovement } from './improve';
+import { jailAvailable } from './jail';
 import { getJob, jobLog, listJobs, stopJob } from './jobs';
 import { activeWorkers, dismissWorker, invalidateRouters, listWorkers, refreshWorkerSessions, routerInfos, stopWorker, unsubscribeWorker } from './layers';
 import { subscriptionsOn } from './layers/subscriptions';
@@ -56,6 +57,7 @@ import {
   updateProject,
   writeProjectFile,
 } from './projects';
+
 import { barkUrlOk, sendBark } from './push';
 import { quietly } from './quietWrites';
 import { recallOn, recallText } from './recall';
@@ -154,7 +156,7 @@ function bootstrap(): Bootstrap {
     models: MODEL_OPTIONS,
     usage: usageOf(),
     providers: PROVIDER_PRESETS,
-    features: { pty: hasPty, browser: hasBrowser(), sandbox: sandboxStatus() },
+    features: { pty: hasPty, browser: hasBrowser(), sandbox: { ...sandboxStatus(), jail: jailAvailable() } },
     auth: authStatus(),
     lanUrl: lanUrl(),
   };
@@ -493,7 +495,7 @@ export function apiRouter() {
     }
     res.json(turnTrace(m.meta?.trace));
   });
-  r.get('/sandbox', (req, res) => res.json(sandboxStatus(req.query.refresh === '1')));
+  r.get('/sandbox', (req, res) => res.json({ ...sandboxStatus(req.query.refresh === '1'), jail: jailAvailable() }));
 
   r.get('/lan', async (_req, res) => {
     const url = lanUrl();

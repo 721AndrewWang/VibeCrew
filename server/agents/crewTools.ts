@@ -8,11 +8,13 @@ import { notify } from '../bus';
 import { asyncGuide, asyncProfileFor, asyncRefusal, shapeAsync } from '../channels/profiles';
 import { chartConfined, chartPath } from '../chartFile';
 import { CHECK_CODE_HELP, checkCodeTool } from '../checkTool';
+import { devServerGate } from '../devServerGate';
 import { devServer } from '../devserver';
 import { createDraft, type DraftFields, showCommand } from '../drafts';
 import { type JobHost, jobTools } from '../jobs/tools';
 import { serverErrorsText } from '../logErrors';
 import { ANSI } from '../procs';
+import { devCommand, getProject } from '../projects';
 import { RECALL_TOOL, recallText } from '../recall';
 import { bots, messages, projects, settings } from '../store';
 import { RUN_TESTS_HELP, runTestsTool } from '../testTool';
@@ -391,6 +393,9 @@ export function crewServer(ctx: CrewContext) {
               return text('Dev server stopped.');
             }
             if (action === 'start' || action === 'restart') {
+              // The project's code, which the bot may just have edited: its commands' gate decides (server/devServerGate).
+              const refused = await devServerGate(ctx.tests, devCommand(getProject(projectId())));
+              if (refused) return fail(refused);
               if (action === 'restart') await ds.restart();
               else await ds.start();
               const deadline = Date.now() + 120_000;
