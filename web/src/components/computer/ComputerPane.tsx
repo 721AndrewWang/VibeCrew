@@ -1,6 +1,8 @@
 import {
   ChevronLeft,
+  CircleX,
   FileCode2,
+  Files,
   FlaskConical,
   FolderPlus,
   GitBranch,
@@ -16,10 +18,10 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import type { Chat } from '../../../../shared/types';
 import { api } from '../../api';
-import { applyCheckRun, applyDevErrors, type ComputerTab, chatProjectId, openModal, setComputer, toast, useStore } from '../../store';
+import { applyCheckRun, applyDevErrors, type ComputerTab, chatProjectId, type EditorTab, openModal, type PanelTab, type SideView, setComputer, toast, useStore } from '../../store';
 import { cx } from '../../utils';
 import { Glyph } from '../ui';
 import { ApiTab } from './ApiTab';
@@ -76,9 +78,123 @@ function DevControls({ projectId }: { projectId: string }) {
   );
 }
 
+/** Wide enough for the workbench (entered at WIDE, left below NARROW, so a pane at the edge doesn't flicker). */
+const WIDE = 560;
+const NARROW = 530;
+const STATUS_H = 26;
+const MIN_EDITOR_H = 120;
+
+/** The pane's size, from its first layout on (before paint), and as it changes. */
+function usePaneSize(): [(el: HTMLElement | null) => void, { width: number; height: number }] {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    setSize({ width: r.width, height: r.height });
+    const ro = new ResizeObserver(([e]) => setSize({ width: e.contentRect.width, height: e.contentRect.height }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return [setEl, size];
+}
+
+/**
+ * A splitter: dragging it changes a size in pixels within [min, max]. While dragging only `onLive`
+ * hears of it (the pane alone redraws); the size is kept when let go, or dropped if the drag is lost.
+ */
+function Splitter({
+  axis,
+  label,
+  size,
+  min,
+  max,
+  invert,
+  onLive,
+  onSize,
+}: {
+  axis: 'x' | 'y';
+  label: string;
+  size: number;
+  min: number;
+  max: number;
+  invert?: boolean;
+  onLive: (n: number | null) => void;
+  onSize: (n: number) => void;
+}) {
+  const [dragging, setDragging] = useState(false);
+  const clamp = (n: number) => Math.max(min, Math.min(max, Math.round(n)));
+  return (
+    <div
+      className={cx('wb-splitter', axis === 'x' ? 'wb-splitter-v' : 'wb-splitter-h', dragging && 'dragging')}
+      role="separator"
+      tabIndex={0}
+      aria-label={label}
+      aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
+      aria-valuenow={size}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? 40 : 10;
+        const more = axis === 'x' ? 'ArrowRight' : 'ArrowUp';
+        const less = axis === 'x' ? 'ArrowLeft' : 'ArrowDown';
+        if (e.key !== more && e.key !== less) return;
+        e.preventDefault();
+        // Right or up makes it bigger: the side bar grows rightward, the panel upward.
+        onSize(clamp(size + (e.key === more ? step : -step)));
+      }}
+      onPointerDown={(e) => {
+        const start = axis === 'x' ? e.clientX : e.clientY;
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        setDragging(true);
+        const at = (ev: PointerEvent) => {
+          const d = (axis === 'x' ? ev.clientX : ev.clientY) - start;
+          return clamp(size + (invert ? -d : d));
+        };
+        const move = (ev: PointerEvent) => onLive(at(ev));
+        const end = (ev: PointerEvent) => {
+          el.removeEventListener('pointermove', move);
+          el.removeEventListener('pointerup', end);
+          el.removeEventListener('pointercancel', end);
+          el.removeEventListener('lostpointercapture', end);
+          setDragging(false);
+          onLive(null);
+          if (ev.type === 'pointerup') onSize(at(ev));
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', end);
+        el.addEventListener('pointercancel', end);
+        el.addEventListener('lostpointercapture', end);
+      }}
+    />
+  );
+}
+
+const ACTIVITY: { id: SideView; label: string; title: string; icon: typeof Globe; tab: ComputerTab }[] = [
+  { id: 'explorer', label: 'Explorer', title: 'Explorer', icon: Files, tab: 'files' },
+  { id: 'scm', label: 'Source Control', title: 'Source control', icon: GitCompareArrows, tab: 'changes' },
+  { id: 'testing', label: 'Testing', title: 'Testing', icon: FlaskConical, tab: 'tests' },
+];
+const EDITORS: { id: EditorTab; label: string; icon: typeof Globe }[] = [
+  { id: 'browser', label: 'Preview', icon: Globe },
+  { id: 'files', label: 'Files', icon: FileCode2 },
+  { id: 'api', label: 'API', icon: Send },
+];
+const PANELS: { id: PanelTab; label: string }[] = [
+  { id: 'terminal', label: 'Terminal' },
+  { id: 'problems', label: 'Problems' },
+];
+
+/**
+ * The right pane. Narrow, it shows one tab at a time; wide enough, it is laid out as an editor's
+ * workbench (views in a side bar, editors, a bottom panel, a status bar). Both are one tree: every
+ * tab is mounted once in the same place, and the layout is only CSS around it, so switching between
+ * them (a maximize, a resize) loses no state: an unsaved edit, the preview, the terminals.
+ */
 export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }) {
-  const tab = useStore((s) => s.computer.tab);
-  const maximized = useStore((s) => s.computer.maximized);
+  const computer = useStore((s) => s.computer);
+  const { tab, maximized } = computer;
   // The chat's isolated workspace when it has one: preview, files and terminal all follow it.
   const projectId = useStore((s) => chatProjectId(chat, s.projects));
   const project = useStore((s) => (projectId ? s.projects[projectId] : null));
@@ -87,8 +203,20 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
   const failedTests = testRun && testRun.status !== 'running' ? testRun.counts.failed : 0;
   const checkRun = useStore((s) => (projectId ? s.checks[projectId] : undefined));
   const checkErrors = checkRun && checkRun.status !== 'running' ? checkRun.counts.errors : 0;
+  const checkWarnings = checkRun && checkRun.status !== 'running' ? checkRun.counts.warnings : 0;
   const serverErrors = useStore((s) => (projectId ? (s.devErrors[projectId]?.length ?? 0) : 0));
   const connected = useStore((s) => s.connected);
+  const [measure, { width, height }] = usePaneSize();
+  const [wideNow, setWideNow] = useState(false);
+  const phone = typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 760px)').matches;
+  useLayoutEffect(() => {
+    if (!width) return;
+    setWideNow((w) => (w ? width >= NARROW : width >= WIDE));
+  }, [width]);
+  const wide = wideNow && !phone && !!project;
+  const [treeSlot, setTreeSlot] = useState<HTMLElement | null>(null);
+  const [liveSide, setLiveSide] = useState<number | null>(null);
+  const [livePanel, setLivePanel] = useState<number | null>(null);
   // The badge counts errors from the first look: load what the dev server printed before this page
   // did, and again after a reconnect (the server may have restarted meanwhile).
   useEffect(() => {
@@ -104,56 +232,87 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
       .catch(() => {});
   }, [projectId, connected]);
 
+  const badge = (id: ComputerTab) => (
+    <>
+      {id === 'browser' && errors > 0 && <span className="tab-badge">{errors}</span>}
+      {id === 'tests' && failedTests > 0 && <span className="tab-badge">{failedTests}</span>}
+      {id === 'terminal' && serverErrors > 0 && <span className="tab-badge">{serverErrors}</span>}
+      {id === 'problems' && checkErrors > 0 && <span className="tab-badge">{checkErrors}</span>}
+      {id === 'problems' && checkRun?.status === 'running' && <span className="spinner tiny" />}
+      {id === 'tests' && testRun?.status === 'running' && <span className="spinner tiny" />}
+    </>
+  );
+  const labelOf = (id: ComputerTab, label: string) =>
+    id === 'tests' && failedTests > 0
+      ? `${label}, ${failedTests} failed`
+      : id === 'problems' && checkErrors > 0
+        ? `${label}, ${checkErrors} error${checkErrors === 1 ? '' : 's'}`
+        : id === 'terminal' && serverErrors > 0
+          ? `${label}, ${serverErrors} server error${serverErrors === 1 ? '' : 's'}`
+          : label;
+  const windowButtons = (
+    <>
+      <button className="icon-btn hide-mobile" title={maximized ? 'Restore' : 'Maximize'} onClick={() => setComputer({ maximized: !maximized })}>
+        {maximized ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+      </button>
+      <button className="icon-btn hide-mobile" title="Collapse" onClick={() => setComputer({ open: false, maximized: false })}>
+        <X size={16} />
+      </button>
+    </>
+  );
+
+  // The workbench's layout; a saved one from before it existed opens the panel its last tab was in.
+  const side = computer.side === undefined ? (width >= 860 ? 'explorer' : null) : computer.side;
+  const maxSide = Math.max(200, width - 44 - 320);
+  const sideWidth = Math.min(liveSide ?? computer.sideWidth ?? 240, maxSide);
+  const editor = computer.editor ?? (tab === 'files' || tab === 'api' ? tab : 'browser');
+  const panel = computer.panel ?? (tab === 'problems' ? 'problems' : 'terminal');
+  const panelOpen = computer.panelOpen ?? (tab === 'terminal' || tab === 'problems');
+  const maxPanel = Math.max(100, height - STATUS_H - 36 - MIN_EDITOR_H);
+  const panelHeight = Math.min(livePanel ?? computer.panelHeight ?? 220, maxPanel);
+  /** Where each tab is now: its slot shown in this layout, and whether it is on screen. */
+  const where: Record<ComputerTab, boolean> = wide
+    ? {
+        files: editor === 'files',
+        changes: side === 'scm',
+        tests: side === 'testing',
+        browser: editor === 'browser',
+        api: editor === 'api',
+        terminal: panel === 'terminal',
+        problems: panel === 'problems',
+      }
+    : { files: tab === 'files', changes: tab === 'changes', tests: tab === 'tests', browser: tab === 'browser', api: tab === 'api', terminal: tab === 'terminal', problems: tab === 'problems' };
+  const onScreen = (id: ComputerTab) => visible && where[id] && (!wide || (((id !== 'changes' && id !== 'tests') || !!side) && ((id !== 'terminal' && id !== 'problems') || panelOpen)));
+  const slot = (id: ComputerTab) => cx('comp-panel', !where[id] && 'hidden');
+  const c = checkRun?.counts;
+
   return (
-    <section className={cx('computer', !visible && 'hidden')}>
-      <div className="comp-head">
-        <button className="icon-btn only-mobile" onClick={() => useStore.setState({ mobilePane: 'chat' })} aria-label="Back to chat">
-          <ChevronLeft size={20} />
-        </button>
-        <div className="comp-tabs" role="tablist">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              role="tab"
-              title={t.label}
-              aria-label={
-                t.id === 'tests' && failedTests > 0
-                  ? `${t.label}, ${failedTests} failed`
-                  : t.id === 'problems' && checkErrors > 0
-                    ? `${t.label}, ${checkErrors} error${checkErrors === 1 ? '' : 's'}`
-                    : t.id === 'terminal' && serverErrors > 0
-                      ? `${t.label}, ${serverErrors} server error${serverErrors === 1 ? '' : 's'}`
-                      : t.label
-              }
-              className={cx('comp-tab', tab === t.id && 'on')}
-              onClick={() => setComputer({ tab: t.id })}
-            >
-              <t.icon size={15} />
-              <span className="comp-tab-label">{t.label}</span>
-              {t.id === 'browser' && errors > 0 && <span className="tab-badge">{errors}</span>}
-              {t.id === 'tests' && failedTests > 0 && <span className="tab-badge">{failedTests}</span>}
-              {t.id === 'terminal' && serverErrors > 0 && <span className="tab-badge">{serverErrors}</span>}
-              {t.id === 'problems' && checkErrors > 0 && <span className="tab-badge">{checkErrors}</span>}
-              {t.id === 'problems' && checkRun?.status === 'running' && <span className="spinner tiny" />}
-              {t.id === 'tests' && testRun?.status === 'running' && <span className="spinner tiny" />}
-            </button>
-          ))}
-        </div>
-        <span className="spacer" />
-        {project?.workspace && (
-          <button className="branch-pill" title={`Isolated workspace: ${project.path}`} onClick={() => setComputer({ tab: 'changes' })}>
-            <GitBranch size={12} />
-            <span>{project.workspace.branch}</span>
+    <section ref={measure} className={cx('computer', wide ? 'workbench' : 'one-tab', !visible && 'hidden')}>
+      {!wide && (
+        <div className="comp-head">
+          <button className="icon-btn only-mobile" onClick={() => useStore.setState({ mobilePane: 'chat' })} aria-label="Back to chat">
+            <ChevronLeft size={20} />
           </button>
-        )}
-        {project && <DevControls projectId={project.id} />}
-        <button className="icon-btn hide-mobile" title={maximized ? 'Restore' : 'Maximize'} onClick={() => setComputer({ maximized: !maximized })}>
-          {maximized ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-        </button>
-        <button className="icon-btn hide-mobile" title="Collapse" onClick={() => setComputer({ open: false, maximized: false })}>
-          <X size={16} />
-        </button>
-      </div>
+          <div className="comp-tabs" role="tablist">
+            {TABS.map((t) => (
+              <button key={t.id} role="tab" title={t.label} aria-label={labelOf(t.id, t.label)} className={cx('comp-tab', tab === t.id && 'on')} onClick={() => setComputer({ tab: t.id })}>
+                <t.icon size={15} />
+                <span className="comp-tab-label">{t.label}</span>
+                {badge(t.id)}
+              </button>
+            ))}
+          </div>
+          <span className="spacer" />
+          {project?.workspace && (
+            <button className="branch-pill" title={`Isolated workspace: ${project.path}`} onClick={() => setComputer({ tab: 'changes' })}>
+              <GitBranch size={12} />
+              <span>{project.workspace.branch}</span>
+            </button>
+          )}
+          {project && <DevControls projectId={project.id} />}
+          {windowButtons}
+        </div>
+      )}
       {!project ? (
         <div className="empty" style={{ flex: 1 }}>
           <div className="big">
@@ -168,30 +327,146 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
           </div>
         </div>
       ) : (
-        <div className="comp-body">
-          {/* Tabs stay mounted so the preview, editor and terminals keep their state. */}
-          <div className={cx('comp-panel', tab !== 'browser' && 'hidden')}>
-            <BrowserTab key={project.id} chat={chat} project={project} active={visible && tab === 'browser'} />
-          </div>
-          <div className={cx('comp-panel', tab !== 'files' && 'hidden')}>
-            <FilesTab key={project.id} chat={chat} project={project} active={visible && tab === 'files'} />
-          </div>
-          <div className={cx('comp-panel', tab !== 'terminal' && 'hidden')}>
-            <TerminalTab key={project.id} chat={chat} project={project} active={visible && tab === 'terminal'} />
-          </div>
-          <div className={cx('comp-panel', tab !== 'tests' && 'hidden')}>
-            <TestsTab key={project.id} chat={chat} project={project} active={visible && tab === 'tests'} />
-          </div>
-          <div className={cx('comp-panel', tab !== 'problems' && 'hidden')}>
-            <ProblemsTab key={project.id} chat={chat} project={project} active={visible && tab === 'problems'} />
-          </div>
-          <div className={cx('comp-panel', tab !== 'api' && 'hidden')}>
-            <ApiTab key={project.id} chat={chat} project={project} />
-          </div>
-          <div className={cx('comp-panel', tab !== 'changes' && 'hidden')}>
-            <ChangesTab key={project.id} chat={chat} project={project} active={visible && tab === 'changes'} />
+        <div className="wb-main">
+          {wide && (
+            <div className="wb-activity" role="toolbar" aria-label="Views" aria-orientation="vertical">
+              {ACTIVITY.map((a) => (
+                <button
+                  key={a.id}
+                  aria-pressed={side === a.id}
+                  title={a.title}
+                  aria-label={labelOf(a.tab, a.label)}
+                  className={cx('comp-tab', 'wb-act', side === a.id && 'on')}
+                  onClick={() => setComputer({ side: side === a.id ? null : a.id })}
+                >
+                  <a.icon size={20} />
+                  <span className="comp-tab-label">{a.label}</span>
+                  {badge(a.tab)}
+                </button>
+              ))}
+            </div>
+          )}
+          <aside className={cx('wb-side', wide && !side && 'closed')} style={wide ? { width: sideWidth } : undefined} aria-label={wide ? 'Side bar' : undefined}>
+            {wide && <div className="wb-side-title">{ACTIVITY.find((a) => a.id === side)?.title.toUpperCase()}</div>}
+            <div className="wb-side-body">
+              <div ref={setTreeSlot} className={cx('comp-panel', 'wb-explorer', !(wide && side === 'explorer') && 'hidden')} />
+              <div className={slot('changes')}>
+                <ChangesTab key={project.id} chat={chat} project={project} active={onScreen('changes')} />
+              </div>
+              <div className={slot('tests')}>
+                <TestsTab key={project.id} chat={chat} project={project} active={onScreen('tests')} />
+              </div>
+            </div>
+          </aside>
+          {wide && side && <Splitter axis="x" label="Side bar size" size={sideWidth} min={160} max={maxSide} onLive={setLiveSide} onSize={(n) => setComputer({ sideWidth: n })} />}
+          <div className="wb-center">
+            <div className="wb-editors">
+              {wide && (
+                <div className="wb-editor-head">
+                  <div className="wb-editor-tabs" role="tablist" aria-label="Editors">
+                    {EDITORS.map((e) => (
+                      <button
+                        key={e.id}
+                        role="tab"
+                        aria-selected={editor === e.id}
+                        aria-label={labelOf(e.id, e.label)}
+                        className={cx('comp-tab', 'wb-etab', editor === e.id && 'on')}
+                        onClick={() => setComputer({ tab: e.id })}
+                      >
+                        <e.icon size={14} />
+                        <span className="comp-tab-label">{e.label}</span>
+                        {badge(e.id)}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="spacer" />
+                  {windowButtons}
+                </div>
+              )}
+              <div className="wb-editor-body">
+                <div className={slot('browser')}>
+                  <BrowserTab key={project.id} chat={chat} project={project} active={onScreen('browser')} />
+                </div>
+                <div className={slot('files')}>
+                  <FilesTab key={project.id} chat={chat} project={project} active={onScreen('files') || (wide && side === 'explorer' && visible)} treeSlot={wide ? treeSlot : null} />
+                </div>
+                <div className={slot('api')}>
+                  <ApiTab key={project.id} chat={chat} project={project} />
+                </div>
+              </div>
+            </div>
+            {wide && panelOpen && <Splitter axis="y" label="Panel size" size={panelHeight} min={100} max={maxPanel} invert onLive={setLivePanel} onSize={(n) => setComputer({ panelHeight: n })} />}
+            <div className={cx('wb-panel', wide && !panelOpen && 'closed')} style={wide ? { height: panelHeight } : undefined}>
+              {wide && (
+                <div className="wb-panel-head">
+                  <div className="wb-panel-tabs" role="tablist" aria-label="Panel">
+                    {PANELS.map((t) => (
+                      <button
+                        key={t.id}
+                        role="tab"
+                        aria-selected={panel === t.id}
+                        aria-label={labelOf(t.id, t.label)}
+                        className={cx('comp-tab', 'wb-ptab', panel === t.id && 'on')}
+                        onClick={() => setComputer({ tab: t.id })}
+                      >
+                        <span className="comp-tab-label">{t.label}</span>
+                        {badge(t.id)}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="spacer" />
+                  <button className="icon-btn sm" title="Close panel" aria-label="Close panel" onClick={() => setComputer({ panelOpen: false })}>
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
+              <div className="wb-panel-body">
+                <div className={slot('terminal')}>
+                  <TerminalTab key={project.id} chat={chat} project={project} active={onScreen('terminal')} />
+                </div>
+                <div className={slot('problems')}>
+                  <ProblemsTab key={project.id} chat={chat} project={project} active={onScreen('problems')} />
+                </div>
+              </div>
+            </div>
           </div>
         </div>
+      )}
+      {wide && project && (
+        <footer className="wb-status">
+          {project.workspace && (
+            <button className="wb-stat" title={`Isolated workspace: ${project.path}`} onClick={() => setComputer({ side: 'scm' })}>
+              <GitBranch size={12} /> {project.workspace.branch}
+            </button>
+          )}
+          <button
+            className="wb-stat"
+            aria-label={`Problems: ${c?.errors ?? 0} errors, ${c?.warnings ?? 0} warnings`}
+            title="Problems"
+            onClick={() => setComputer(panelOpen && panel === 'problems' ? { panelOpen: false } : { tab: 'problems' })}
+          >
+            <CircleX size={12} /> {checkErrors} <TriangleAlert size={12} /> {checkWarnings}
+          </button>
+          {testRun && testRun.status !== 'idle' && (
+            <button className="wb-stat" aria-label={`Tests: ${testRun.counts.failed} failed, ${testRun.counts.passed} passed`} title="Testing" onClick={() => setComputer({ side: 'testing' })}>
+              <FlaskConical size={12} /> {testRun.status === 'running' ? '…' : `${testRun.counts.passed} ✓ ${testRun.counts.failed ? `${testRun.counts.failed} ✗` : ''}`}
+            </button>
+          )}
+          {errors > 0 && (
+            <button className="wb-stat" title="Errors in the preview's console" onClick={() => setComputer({ tab: 'browser' })}>
+              <Globe size={12} /> {errors}
+            </button>
+          )}
+          <button
+            className="wb-stat"
+            title={panelOpen && panel === 'terminal' ? 'Hide the terminal' : 'Show the terminal'}
+            onClick={() => setComputer(panelOpen && panel === 'terminal' ? { panelOpen: false } : { tab: 'terminal' })}
+          >
+            <SquareTerminal size={12} />
+          </button>
+          <span className="spacer" />
+          <DevControls projectId={project.id} />
+        </footer>
       )}
     </section>
   );
