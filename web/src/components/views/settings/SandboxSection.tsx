@@ -49,13 +49,21 @@ export function SandboxSection() {
           {status.missing.length > 0 && <CodeLine code={`sudo apt install ${status.missing.join(' ')}`} />}
         </div>
       )}
-      {status.jail === false && (
+      {status.jail === false ? (
         <div className="notice warn" data-testid="jail-unavailable">
           <div>
-            bubblewrap can't run here, so the project's code Crew starts itself (the dev server, test and check runs, bots' background jobs) can read your credentials (~/.ssh and the like). Code a bot
-            wrote runs there.
+            bubblewrap can't run here, so the project's code Crew starts itself (the dev server, test and check runs, bots' background jobs when the sandbox is off) runs as you: it can read your
+            credentials (~/.ssh and the like) and write anywhere you can, such as a program in ~/.local/bin that your own shell runs later. Code a bot wrote runs there. On Linux, install bubblewrap to
+            confine it.
           </div>
         </div>
+      ) : (
+        status.jail && (
+          <div className="hint" data-testid="jail-on">
+            The project's code Crew starts itself (the dev server, test and check runs, bots' background jobs) runs in a jail: it can't read your credentials or see your other programs, and it writes
+            only to its project, a temp folder of its own and package caches. Your toolchains, ~/.local/bin and other projects are read only to it.
+          </div>
+        )
       )}
       <div className="field span-all">
         <label>Allowed domains</label>

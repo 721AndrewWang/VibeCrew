@@ -14,6 +14,7 @@ import { bus } from './bus';
 import type { CleanEnvOptions } from './config';
 import { readFileIn, readSmallText, realInProject, stampOf } from './confinedRead';
 import { projectSecretFiles } from './hardening/sandboxPolicy';
+import { allowJailWrites } from './jail';
 import { killGroup, spawnGroup } from './procs';
 import { findParts, inPart, jsNeedsInstall, nodeModulesOf, partOf, partOfFile, pmOf, rootOf } from './projectParts';
 import { configOf, getProject, HttpError, readPackageJson, relInProject, resolveInProject } from './projects';
@@ -190,7 +191,7 @@ export function reportDir(project: Project): string {
     realInProject(root, path.relative(root, dir));
     return dir;
   } catch {
-    return fs.mkdtempSync(path.join(os.tmpdir(), 'crew-tests-'));
+    return tempReportDir(root);
   }
 }
 
@@ -216,8 +217,15 @@ export function cacheReportDir(project: Project, cacheName: string): string {
     if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n');
     return dir;
   } catch {
-    return fs.mkdtempSync(path.join(os.tmpdir(), 'crew-tests-'));
+    return tempReportDir(project.path);
   }
+}
+
+/** A report folder in the temp folder, which the jail's code gets as an empty one of its own: this one the project's jailed runs may write. */
+function tempReportDir(project: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-tests-'));
+  allowJailWrites(dir, project);
+  return dir;
 }
 
 /** Removes a report; whatever the project's code put at its path instead (a folder), it never throws. */
