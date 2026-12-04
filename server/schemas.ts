@@ -90,6 +90,8 @@ export const ProjectPatch = z
     setupCommand: text(2000),
     testCommand: text(2000),
     testReport: text(500),
+    testEnv: text(8000),
+    testEnvFromDotenv: z.boolean(),
     checkCommand: text(2000),
     checkReport: text(500),
     commitGuide: text(2000),

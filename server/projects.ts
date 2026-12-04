@@ -10,6 +10,7 @@ import { normalizeGithub } from './github/config';
 import { cleanDomains } from './sandbox';
 import { normalizeProjectSpeculative } from './speculative/config';
 import { projects, settings, uid } from './store';
+import { checkTestEnv } from './testEnv';
 
 const run = promisify(execFile);
 
@@ -225,6 +226,8 @@ type ProjectPatch = Partial<
     | 'setupCommand'
     | 'testCommand'
     | 'testReport'
+    | 'testEnv'
+    | 'testEnvFromDotenv'
     | 'checkCommand'
     | 'checkReport'
     | 'commitGuide'
@@ -258,6 +261,12 @@ export function updateProject(id: string, patch: ProjectPatch): Project {
     p.testCommand = command;
     p.testReport = rel;
   }
+  if (patch.testEnv !== undefined) {
+    const problem = checkTestEnv(patch.testEnv);
+    if (problem) throw new HttpError(400, `Test environment: ${problem}`);
+    p.testEnv = patch.testEnv.trim() ? patch.testEnv.slice(0, 8000) : undefined;
+  }
+  if (patch.testEnvFromDotenv !== undefined) p.testEnvFromDotenv = patch.testEnvFromDotenv === true || undefined;
   if (patch.checkCommand !== undefined || patch.checkReport !== undefined) {
     const command = patch.checkCommand !== undefined ? text(patch.checkCommand, 2000) : p.checkCommand;
     const rel = patch.checkReport !== undefined ? text(patch.checkReport, 500) : p.checkReport;

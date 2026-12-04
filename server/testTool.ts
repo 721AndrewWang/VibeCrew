@@ -19,14 +19,14 @@ const WAIT_MS = 20 * 60_000;
 export function botExecutor(spec: CommandSpec, title = 'Run the tests'): TestExecutor {
   const { sandbox } = spec;
   if (!sandbox) return directExecutor(spec.env, spec.envOptions ?? {});
-  return (command, cwd, onOutput) => {
+  return (command, cwd, onOutput, extra = {}) => {
     let settle: (code: number | null) => void = () => {};
     const done = new Promise<number | null>((resolve) => {
       settle = resolve;
     });
     const run = runSandboxed(
       command,
-      { cwd, title, timeoutMin: SANDBOX_TIMEOUT_MIN, sandbox, denyRules: spec.denyRules, deniedReason: spec.deniedReason, env: spec.agentEnv },
+      { cwd, title, timeoutMin: SANDBOX_TIMEOUT_MIN, sandbox, denyRules: spec.denyRules, deniedReason: spec.deniedReason, env: { ...spec.agentEnv, ...extra } },
       {
         onOutput,
         onExit: (r) => {

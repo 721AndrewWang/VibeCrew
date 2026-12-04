@@ -62,6 +62,8 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
   const [setupCommand, setSetupCommand] = useState(project.setupCommand || '');
   const [testCommand, setTestCommand] = useState(project.testCommand || '');
   const [testReport, setTestReport] = useState(project.testReport || '');
+  const [testEnv, setTestEnv] = useState(project.testEnv || '');
+  const [testEnvFromDotenv, setTestEnvFromDotenv] = useState(!!project.testEnvFromDotenv);
   const [checkCommand, setCheckCommand] = useState(project.checkCommand || '');
   const [checkReport, setCheckReport] = useState(project.checkReport || '');
   const [commitGuide, setCommitGuide] = useState(project.commitGuide || '');
@@ -97,6 +99,8 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
         setupCommand,
         testCommand,
         testReport,
+        testEnv,
+        testEnvFromDotenv,
         checkCommand,
         checkReport,
         commitGuide,
@@ -161,6 +165,16 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
           <label>Test report file</label>
           <input className="input mono" value={testReport} placeholder="e.g. report.xml" onChange={(e) => setTestReport(e.target.value)} />
           <div className="hint">The JUnit XML or CTRF JSON file the command writes, relative to the project root.</div>
+        </div>
+        <div className="field span-all">
+          <label>Test environment</label>
+          <textarea className="input mono" rows={3} value={testEnv} placeholder={'One per line, e.g.\nDATABASE_URL=postgresql://localhost/app_test'} onChange={(e) => setTestEnv(e.target.value)} />
+          <div className="hint">
+            Variables for every test run, yours and the bots', and for every command a bot runs here, ahead of the project's .env. Crew won't run tests (nor let a bot run them itself) while a .env, or
+            its own environment, names a database or service connection that isn't set here, so the tests can't reach a real one by accident. A default written in the code isn't seen: set the variable
+            here to cover it.
+          </div>
+          <Toggle label="Let the tests use the connections in .env and Crew's environment" on={testEnvFromDotenv} onChange={setTestEnvFromDotenv} />
         </div>
         <div className="field">
           <label>Check command</label>
