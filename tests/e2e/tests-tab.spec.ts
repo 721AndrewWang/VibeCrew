@@ -94,6 +94,39 @@ test.describe('Tests tab', () => {
     await expect(page.locator('.msg.bot').last()).toContainText('Tests failed: 1 failed', { timeout: 30_000 });
   });
 
+  test("runs the project's own test command, set in its settings, and reads its JUnit XML", async ({ page, crew }) => {
+    const b = await crew.api('GET', '/bootstrap');
+    const dir = b.projects[0].path;
+    fs.writeFileSync(path.join(dir, 'calc_test.go'), 'package calc\n');
+    fs.writeFileSync(
+      path.join(dir, 'report.src'),
+      '<testsuite><testcase classname="calc" name="TestAdd" file="calc_test.go" line="3"/><testcase classname="calc" name="TestDiv" file="calc_test.go" line="9"><failure message="want 2, got 3">calc_test.go:11: want 2, got 3</failure></testcase></testsuite>',
+    );
+    await openChat(page, crew, b.chats[0].id);
+    await page.locator('.sb-nav-item[title="Projects"]').click();
+    await page.locator('.pc-actions').first().getByRole('button', { name: 'Settings' }).click();
+    await page
+      .locator('.field', { has: page.locator('label', { hasText: /^Test command$/ }) })
+      .locator('input')
+      .fill('cp report.src report.xml; exit 1');
+    await page
+      .locator('.field', { has: page.locator('label', { hasText: /^Test report file$/ }) })
+      .locator('input')
+      .fill('report.xml');
+    await page.locator('.btn.primary', { hasText: /Save$/ }).click();
+    await expect(page.locator('.toast', { hasText: 'Project settings saved' })).toBeVisible();
+
+    await openChat(page, crew, b.chats[0].id);
+    await page.locator('.comp-tab', { hasText: 'Tests' }).click();
+    await expect(page.locator('.tests-status')).toHaveText('The test command · not run yet');
+    await page.getByRole('button', { name: 'Run all' }).click();
+    await expect(page.locator('.tests-status')).toHaveText(/^1 failed · 1 passed · /, { timeout: 30_000 });
+    await expect(page.locator('.t-test.failed .t-name')).toHaveText('TestDiv');
+    // It runs every test: no file is run by itself.
+    await expect(page.getByRole('button', { name: 'Run failed files' })).toHaveCount(0);
+    await expect(page.locator('.t-file-head').getByTitle(/again$/)).toHaveCount(0);
+  });
+
   test('says when a project has no test runner', async ({ page, crew }) => {
     const b = await crew.api('GET', '/bootstrap');
     await openChat(page, crew, b.chats[0].id);

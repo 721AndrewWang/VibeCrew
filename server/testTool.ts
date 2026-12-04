@@ -40,7 +40,7 @@ export function botExecutor(spec: CommandSpec): TestExecutor {
 }
 
 export const RUN_TESTS_HELP =
-  "Run the project's tests (Vitest, Playwright) and get back what failed: each failure's file, line, message and the project files its stack went through, or the end of the output when the run itself went wrong. Use it to check your work after changing code, instead of starting the test runner with Bash: the user watches the run in Crew's Tests tab. Give files to run only those test files (paths relative to the project); leave it out to run them all. It waits for the run to end; when your commands run in the sandbox, each runner (Vitest, Playwright) has at most 10 minutes, so prefer the files you changed.";
+  "Run the project's tests (Vitest, Playwright, pytest, or the project's own test command) and get back what failed: each failure's file, line, message and the project files its stack went through, or the end of the output when the run itself went wrong. Use it to check your work after changing code, instead of starting the test runner with Bash: the user watches the run in Crew's Tests tab. Give files to run only those test files (paths relative to the project; not with the project's own command, which runs them all); leave it out to run them all. It waits for the run to end; when your commands run in the sandbox, each runner has at most 10 minutes, so prefer the files you changed.";
 
 const STILL_RUNNING = `The tests are still running after ${WAIT_MS / 60_000} minutes. The user can follow them in the Tests tab; say so in your reply rather than waiting.`;
 

@@ -18,7 +18,7 @@ const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
 const plain = (s: string) => s.replace(ANSI, '');
 
 /** A path the runner named, relative to the project, or null when it is not inside it. */
-function inProject(file: string, root: string): string | null {
+export function inProject(file: string, root: string): string | null {
   const rel = path.relative(root, path.resolve(root, file));
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
   return rel.split(path.sep).join('/');
@@ -66,7 +66,7 @@ const titles = (v: unknown) =>
 const caseId = (runner: TestRunner, file: string, name: string[], n: number) => `${runner}:${file}:${name.join(' › ')}#${n}`;
 
 /** Gives repeated names (two tests with one title) distinct ids, in report order. */
-function withIds(runner: TestRunner, file: string, tests: Omit<TestCaseResult, 'id'>[]): TestCaseResult[] {
+export function withIds(runner: TestRunner, file: string, tests: Omit<TestCaseResult, 'id'>[]): TestCaseResult[] {
   const seen = new Map<string, number>();
   return tests.map((t) => {
     const key = t.name.join('\u0000');
@@ -76,7 +76,7 @@ function withIds(runner: TestRunner, file: string, tests: Omit<TestCaseResult, '
   });
 }
 
-function fileStatus(tests: { status: TestStatus }[], failedOutside: boolean): TestStatus {
+export function fileStatus(tests: { status: TestStatus }[], failedOutside: boolean): TestStatus {
   if (failedOutside || tests.some((t) => t.status === 'failed')) return 'failed';
   if (tests.length && tests.every((t) => t.status === 'skipped')) return 'skipped';
   return 'passed';
@@ -226,8 +226,13 @@ export function testCounts(files: TestFileResult[]): { passed: number; failed: n
 
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** The command that runs one test (or one file) again, for a bot or the user to type. */
-export function singleTestCommand(runner: TestRunner, file: string, line?: number): string {
+/**
+ * The command that runs one test (or one file) again, for a bot or the user to type; null for a
+ * project's own test command, which runs them all.
+ */
+export function singleTestCommand(runner: TestRunner, file: string, line?: number, titles: string[] = []): string | null {
+  if (runner === 'custom') return null;
+  if (runner === 'pytest') return `python -m pytest ${shellQuote([file, ...titles].join('::'))}`;
   const target = shellQuote(line ? `${file}:${line}` : file);
   return runner === 'vitest' ? `npx vitest run ${target}` : `npx playwright test ${target}`;
 }

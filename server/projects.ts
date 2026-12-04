@@ -221,6 +221,8 @@ type ProjectPatch = Partial<
     | 'devCommand'
     | 'staticRoot'
     | 'setupCommand'
+    | 'testCommand'
+    | 'testReport'
     | 'commitGuide'
     | 'noAttribution'
     | 'askRules'
@@ -242,6 +244,16 @@ export function updateProject(id: string, patch: ProjectPatch): Project {
   if (patch.devCommand !== undefined) p.devCommand = patch.devCommand.trim() || undefined;
   if (patch.staticRoot !== undefined) p.staticRoot = patch.staticRoot.trim() || undefined;
   if (patch.setupCommand !== undefined) p.setupCommand = text(patch.setupCommand, 2000);
+  if (patch.testCommand !== undefined || patch.testReport !== undefined) {
+    const command = patch.testCommand !== undefined ? text(patch.testCommand, 2000) : p.testCommand;
+    const rel = patch.testReport !== undefined ? text(patch.testReport, 500) : p.testReport;
+    // A file in the project: the run reads it (server/testRunner, through confinedRead).
+    if (rel && (path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..'))) throw new HttpError(400, 'The test report must be a file in the project (a relative path)');
+    // One without the other would be ignored, and the detected runners run instead: refused.
+    if (!command !== !rel) throw new HttpError(400, 'Set both the test command and the report file it writes, or neither');
+    p.testCommand = command;
+    p.testReport = rel;
+  }
   if (patch.commitGuide !== undefined) p.commitGuide = text(patch.commitGuide, 2000);
   if (patch.noAttribution !== undefined) p.noAttribution = patch.noAttribution === true || undefined;
   if (patch.requireChallenge !== undefined) p.requireChallenge = patch.requireChallenge === true || undefined;

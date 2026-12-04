@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { notAFile } from '../../shared/defaults';
 import type { Attachment, Bot, Chat, ChatMessage, Project, Skill } from '../../shared/types';
 import { DATA } from '../config';
 import { MODEL_OPTIONS } from '../data/catalog';
@@ -338,7 +339,11 @@ function attachmentBlock(a: Attachment, budget = { left: PAGE_TEXT_BUDGET }): st
         // run_tests puts the bot's check where the user is looking (the Tests tab); the command is for a bot without it.
         defuseTestFailure(
           defuseUntrusted(
-            `After changing the code, if you have the run_tests tool, check your fix with it (files: ${JSON.stringify([String(a.file)])}): the user sees the result in the Tests tab. Otherwise run just this one test in a shell: ${singleTestCommand(a.runner, String(a.file), a.line)}`,
+            a.runner === 'custom'
+              ? "After changing the code, if you have the run_tests tool, check your fix with it, with no files: the project's own test command runs them all. The user sees the result in the Tests tab."
+              : notAFile(String(a.file))
+                ? 'After changing the code, if you have the run_tests tool, check your fix with it, with no files: the report named no file for this test, so run them all. The user sees the result in the Tests tab.'
+                : `After changing the code, if you have the run_tests tool, check your fix with it (files: ${JSON.stringify([String(a.file)])}): the user sees the result in the Tests tab. Otherwise run just this one test in a shell: ${singleTestCommand(a.runner, String(a.file), a.line, a.titles)}`,
           ),
         ),
       ];

@@ -88,6 +88,11 @@ describe('a file a bot asks to chart', () => {
     await expect(chartConfined(fs.realpathSync(path.join(outside, 'payroll.csv')), root)).rejects.toThrow(/outside the project/);
   });
 
+  it('is not a hard link to a file elsewhere (a path inside can be the same file as one outside)', async () => {
+    fs.linkSync(path.join(outside, 'payroll.csv'), path.join(root, 'hard.csv'));
+    await expect(chartConfined(fs.realpathSync(path.join(root, 'hard.csv')), root)).rejects.toThrow(/link/);
+  });
+
   it('is refused when reading it would be: a blocked action applies to the chart tool too', () => {
     expect(() => chartPath(project, 'secrets/keys.csv', ['Read(./secrets/**)'])).toThrow(/blocked/i);
   });

@@ -9,12 +9,11 @@ import path from 'node:path';
 import { type ChartData, type ChartSpec, type ChartType, chartData, chartSvg, columnKinds, columnNames, statsLines, suggestChart } from '../shared/chart';
 import type { Project, Workbook } from '../shared/types';
 import { matchingRule } from './agents/permissions';
+import { readFileIn, realInProject } from './confinedRead';
 import { csvPreview } from './csvPreview';
 import { sheetPreview } from './docText';
 import { type Actor, guardRefusal } from './safety';
 import { untrusted } from './untrusted';
-
-const within = (p: string, root: string) => p === root || p.startsWith(root + path.sep);
 
 /**
  * The file a bot asked to chart, as a real path inside the project, or why not. Crew reads it outside
@@ -22,16 +21,7 @@ const within = (p: string, root: string) => p === root || p.startsWith(root + pa
  * that leads out (realpath), and not blocked by a rule or the guard (a credential file, say).
  */
 export function chartPath(project: Project, rel: string, denyRules: string[], actor: Actor = {}): string {
-  const root = fs.realpathSync(path.resolve(project.path));
-  const abs = path.resolve(root, rel.replace(/^[/\\]+/, ''));
-  if (!within(abs, root)) throw new Error('That path is outside the project');
-  let real: string;
-  try {
-    real = fs.realpathSync(abs);
-  } catch {
-    throw new Error('There is no such file in the project');
-  }
-  if (real === root || !within(real, root)) throw new Error('That path is outside the project (through a link)');
+  const { real, root } = realInProject(project.path, rel);
   const input = { file_path: real };
   // A rule may be written through the project's own path, a link to where it really is: both are asked.
   const rule = matchingRule(denyRules, 'Read', input, root) ?? matchingRule(denyRules, 'Read', { file_path: path.resolve(project.path, rel) }, path.resolve(project.path));
@@ -47,35 +37,7 @@ export function chartPath(project: Project, rel: string, denyRules: string[], ac
  * point the read elsewhere (the readers would otherwise open the path again).
  */
 export async function chartConfined(real: string, root: string, req: ChartRequest = {}): Promise<FileChart> {
-  let fd: number;
-  try {
-    fd = fs.openSync(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-  } catch {
-    throw new Error('The file is not there, or not a file Crew may read');
-  }
-  let bytes: Buffer;
-  try {
-    let opened = real;
-    try {
-      opened = fs.readlinkSync(`/proc/self/fd/${fd}`);
-    } catch {
-      /* no /proc (not Linux): the realpath check stands */
-    }
-    if (!within(fs.realpathSync(opened), fs.realpathSync(root))) throw new Error('That path is outside the project (through a link)');
-    const st = fs.fstatSync(fd);
-    if (!st.isFile()) throw new Error('That is not a file');
-    if (st.size > MAX_BYTES) throw new Error('The file is too large to chart (over 50 MB)');
-    bytes = Buffer.alloc(st.size);
-    let off = 0;
-    while (off < bytes.length) {
-      const n = fs.readSync(fd, bytes, off, bytes.length - off, off);
-      if (!n) break;
-      off += n;
-    }
-    bytes = bytes.subarray(0, off);
-  } finally {
-    fs.closeSync(fd);
-  }
+  const { bytes } = readFileIn(real, root, MAX_BYTES);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-chart-'));
   try {
     const copy = path.join(dir, `data${path.extname(real).toLowerCase()}`);

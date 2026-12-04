@@ -228,6 +228,8 @@ describe('the command to run one test', () => {
     expect(singleTestCommand('vitest', 'tests/math.test.ts', 9)).toBe("npx vitest run 'tests/math.test.ts:9'");
     expect(singleTestCommand('playwright', "e2e/it's.spec.ts", 8)).toBe("npx playwright test 'e2e/it'\\''s.spec.ts:8'");
     expect(singleTestCommand('vitest', 'tests/math.test.ts')).toBe("npx vitest run 'tests/math.test.ts'");
+    expect(singleTestCommand('pytest', 'tests/test_math.py', 9, ['TestObjects', 'test_compares'])).toBe("python -m pytest 'tests/test_math.py::TestObjects::test_compares'");
+    expect(singleTestCommand('custom', 'calc_test.go', 9, ['TestDiv'])).toBeNull();
   });
 });
 

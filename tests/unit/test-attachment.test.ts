@@ -78,6 +78,20 @@ describe('a test failure in the prompt', () => {
     expect(out).toMatch(/may have changed/i);
   });
 
+  it("checks a fix with the project's own command when that is what ran the test", () => {
+    const out = renderUserMessage(msg(failure({ runner: 'custom', file: 'calc_test.go', titles: ['TestDiv'] })));
+    expect(out).toContain('<test_failure runner="custom" file="calc_test.go" line="9" test="TestDiv">');
+    expect(out).toMatch(/run_tests tool, check your fix with it, with no files: the project's own test command runs them all/);
+    expect(cleanTestFailure(failure({ runner: 'pytest' }))).not.toBeNull();
+  });
+
+  it('runs every test when the report named no file for it, and names no file to run', () => {
+    const out = renderUserMessage(msg(failure({ runner: 'pytest', file: 'class: tests.test_a', titles: ['t'] })));
+    expect(out).toMatch(/run_tests tool, check your fix with it, with no files/);
+    expect(out).not.toContain('files: ["class:');
+    expect(out).not.toContain("pytest 'class:");
+  });
+
   it('says when the output was cut short', () => {
     expect(renderUserMessage(msg(failure({ cut: true })))).toMatch(/shortened/i);
   });

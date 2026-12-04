@@ -60,6 +60,8 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
   const [devCommand, setDevCommand] = useState(project.devCommand || '');
   const [staticRoot, setStaticRoot] = useState(project.staticRoot || '');
   const [setupCommand, setSetupCommand] = useState(project.setupCommand || '');
+  const [testCommand, setTestCommand] = useState(project.testCommand || '');
+  const [testReport, setTestReport] = useState(project.testReport || '');
   const [commitGuide, setCommitGuide] = useState(project.commitGuide || '');
   const [noAttribution, setNoAttribution] = useState(!!project.noAttribution);
   const [askRules, setAskRules] = useState((project.askRules || []).join('\n'));
@@ -91,6 +93,8 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
         devCommand,
         staticRoot,
         setupCommand,
+        testCommand,
+        testReport,
         commitGuide,
         noAttribution,
         askRules: rules,
@@ -140,6 +144,19 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
           <label>Workspace setup command</label>
           <input className="input mono" value={setupCommand} placeholder="e.g. npm ci, or uv sync && cd frontend && bun install" onChange={(e) => setSetupCommand(e.target.value)} />
           <div className="hint">Runs in every new isolated workspace (e.g. to install dependencies) before the bot starts working.</div>
+        </div>
+        <div className="field">
+          <label>Test command</label>
+          <input className="input mono" value={testCommand} placeholder="e.g. go test -v ./... 2>&1 | go-junit-report > report.xml" onChange={(e) => setTestCommand(e.target.value)} />
+          <div className="hint">
+            For tests Crew doesn't find by itself (Vitest, Playwright and pytest it does). The Tests tab runs this instead, then reads the report below. A runner that can't write JUnit XML itself
+            needs a converter installed (go-junit-report or gotestsum for Go).
+          </div>
+        </div>
+        <div className="field">
+          <label>Test report file</label>
+          <input className="input mono" value={testReport} placeholder="e.g. report.xml" onChange={(e) => setTestReport(e.target.value)} />
+          <div className="hint">The JUnit XML or CTRF JSON file the command writes, relative to the project root.</div>
         </div>
         <div className="field span-all">
           <label>Commit message guidelines</label>
