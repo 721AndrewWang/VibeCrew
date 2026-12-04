@@ -47,3 +47,67 @@ export interface TurnResult {
   /** The model that produced most of the output. */
   model?: string;
 }
+
+/**
+ * Crew's canonical tool vocabulary (ADR 111): the tool names and input fields its gates understand
+ * (`guard.ts`, `agents/permissions.ts`, `orchestrator/permissionGate.ts`, `hardening/commands.ts`,
+ * `untrusted.ts`, `safety.ts`) and that bots' saved allow/ask/deny rules are written in. They are
+ * Claude Code's. Every engine's adapter translates its own tool calls into these before a gate sees
+ * them (a command → `Bash`, a file change → `Edit`/`Write` per file, Crew's own tools →
+ * `mcp__crew__…`), so the gates, the rules and the UI hold for every engine unchanged. A tool an
+ * engine has that none of these can express gets a new entry here, and the gates learn it.
+ */
+export const CANONICAL_TOOLS = [
+  // Commands
+  'Bash',
+  'BashOutput',
+  'KillShell',
+  // Changing files
+  'Edit',
+  'MultiEdit',
+  'Write',
+  'NotebookEdit',
+  // Reading files
+  'Read',
+  'NotebookRead',
+  'Grep',
+  'Glob',
+  'LS',
+  // The web
+  'WebFetch',
+  'WebSearch',
+  // The agent's own workings
+  'Task',
+  'Agent',
+  'TaskOutput',
+  'TodoWrite',
+  'ToolSearch',
+  'ExitPlanMode',
+  'AskUserQuestion',
+  'Skill',
+  'ListMcpResourcesTool',
+  'ReadMcpResourceTool',
+] as const;
+
+export type CanonicalToolName = (typeof CANONICAL_TOOLS)[number];
+
+/** The input fields the gates read, per tool: what an adapter must fill in when it translates a call. */
+export interface CanonicalInputs {
+  Bash: { command: string; description?: string; run_in_background?: boolean; timeout?: number };
+  Edit: { file_path: string; old_string?: string; new_string?: string };
+  MultiEdit: { file_path: string; edits?: unknown[] };
+  Write: { file_path: string; content?: string };
+  NotebookEdit: { notebook_path: string };
+  Read: { file_path: string };
+  Grep: { pattern: string; path?: string; glob?: string };
+  Glob: { pattern: string; path?: string };
+  LS: { path: string };
+  WebFetch: { url: string; prompt?: string };
+  WebSearch: { query: string };
+}
+
+/** A tool call as the gates see it: a canonical tool, or one of Crew's own tools (`mcp__crew__…`) or an MCP server's. */
+export type CanonicalCall =
+  | { [K in keyof CanonicalInputs]: { name: K; input: CanonicalInputs[K] } }[keyof CanonicalInputs]
+  | { name: Exclude<CanonicalToolName, keyof CanonicalInputs>; input: Record<string, unknown> }
+  | { name: `mcp__${string}`; input: Record<string, unknown> };

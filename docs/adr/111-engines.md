@@ -81,21 +81,28 @@ interface EngineSession {
 }
 
 interface TurnSink {
-  event(e: TurnEvent): void; // text, thinking, tool call (with a Crew `kind`), result, usage, error
+  event(e: TurnEvent): void; // text, thinking, tool call (in the canonical vocabulary), result, usage, error
   approve(req: ApprovalRequest): Promise<ApprovalDecision>;
   midTurnInput?(): string | null;
 }
 ```
 
-- **Tool kinds instead of tool names.** Each adapter maps its engine's tools to Crew kinds
-  (`shell`, `edit`, `read`, `search`, `web`, `mcp`, `agent`, `other`), with the target path or command
-  extracted. `guard.ts`, `permissionGate.ts`, `untrusted.ts`, `safety.ts`, the watchdog's signals and
-  the UI move from Claude Code names to kinds. This is the largest single change and the one most
-  likely to weaken a gate by accident: it gets its own tests that every rule still fires for every
-  Claude Code tool it fires for today.
-- **Crew's rule model.** Allow and ask rules become Crew rules over kinds and patterns; each adapter
-  translates them into what its engine pre-approves. Stored `Bash(x:*)`-style rules are migrated
-  (and kept readable as they are).
+- **A canonical tool vocabulary.** Crew's gates (`guard.ts`, `agents/permissions.ts`,
+  `permissionGate.ts`, `hardening/commands.ts`, `untrusted.ts`, `safety.ts`), bots' saved
+  allow/ask/deny rules and the UI read tool calls by name and input fields. Rather than rewrite them
+  around new "kinds", which risks weakening a gate by accident and would need the saved rules
+  migrated, Crew takes Claude Code's tool names and input shapes as its **canonical vocabulary**
+  (`CANONICAL_TOOLS`, `CanonicalInputs` and `CanonicalCall` in `server/engines/types.ts`). Every
+  engine's adapter translates its calls into it before a gate sees them: a Codex command becomes
+  `Bash {command}`, a file change one `Edit`/`Write {file_path}` per file, a dynamic tool
+  `mcp__crew__<name>`. For Claude Code the translation is the identity. A unit test keeps the
+  vocabulary and the gates in step: every tool name a gate checks must be in it. A tool an engine
+  has that the vocabulary cannot express gets a new entry, and the gates learn it, in the same
+  change. The cost: Crew's internal vocabulary carries Claude Code's names.
+- **Rules keep their syntax.** Allow and ask rules stay as they are written today (`Bash(npm:*)`,
+  `Edit(src/**)`), since they are in the canonical vocabulary; each adapter translates them into
+  what its engine pre-approves, if anything (for Codex: nothing, every call asks, see Phase 0
+  findings). No migration.
 - **Approvals: what reaches Crew is part of the contract.** An engine's own pre-approval (Claude
   Code's allow rules, `acceptEdits`, its auto-mode classifier; Codex's "known safe" commands, its
   Guardian reviewer) decides some calls without asking Crew. Each adapter states exactly which calls
@@ -175,7 +182,8 @@ An engine is offered only while all hold, checked by its contract tests on its p
    that can bypass `approve()` are listed (`selfApproves`) and none of them writes or reaches the
    network.
 2. **It runs in the engine jail** (section 2), and the engine is unavailable wherever that jail is.
-3. It reaches Crew's tools only through the local MCP server, and its tool calls map to Crew kinds.
+3. It reaches Crew's tools only as host-provided tools (or, for engines without them, the local MCP
+   server), and its adapter translates every tool call into the canonical vocabulary.
 4. **No credential is readable inside its jail**; it reaches models through the broker or gateway.
 5. It sends nothing off the machine beyond the model requests Crew routes: no telemetry, session
    upload, hosted web search or self-update.
@@ -214,11 +222,11 @@ adversarial review.
    approval request, and does `apply_patch` inside the workspace ask? Does `turn/steer` give mid-turn
    input? Do the broker or gateway paths work for its credentials? Needs the user's go-ahead to run
    `codex` on this machine. Its findings are added to this ADR before phase 1 starts.
-1. **The Claude Code adapter, behind Crew's types, with no change in behavior.** Recorded SDK-stream
-   fixtures for the mapping to `TurnEvent`s (seen failing first, since today only a test that skips
-   without Claude Code or bwrap builds a `BotSession`); `oneShot` behind the engine; tool kinds in
-   place of names with tests that every rule still fires; the rule model and its migration; usage
-   and Trace through the engine. Every existing test passes unchanged.
+1. **The Claude Code adapter, behind Crew's types, with no change in behavior.** In steps: (1.1)
+   the SDK imported only under `server/engines/claude-code/`, enforced by a test; (1.2) the SDK's
+   messages mapped to `TurnEvent`s, checked against a golden recording of what Crew made of them
+   before the change; (1.3) the canonical tool vocabulary, with its test; (1.4) `oneShot`, usage and
+   Trace through the engine. Every existing test passes unchanged.
 2. **The engine jail profile**, with escape tests (writing a toolchain `bin`, reading another
    process's environment, reaching a credential file, writing the engine's own config).
 3. **The local MCP server**: Unix socket, peer check, Worker tools only, audited; tests that another
@@ -321,8 +329,8 @@ What this changes in the decision:
 
 - Crew's safety guarantees become properties an engine must prove at admission, not Claude Code
   features.
-- Phase 1 touches every safety rule (names to kinds). It is the riskiest part and gets the most
-  tests.
+- The safety rules are not rewritten: they read the canonical vocabulary, and each adapter's
+  translation into it is what its contract tests check.
 - Per-engine contract tests, pinned versions and the configuration Crew writes become maintenance.
 - A second engine is not offered on macOS until the engine jail exists there.
 
