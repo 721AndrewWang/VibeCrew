@@ -357,7 +357,14 @@ export function isBinary(buf: Buffer): boolean {
 
 export function readProjectFile(project: Project, rel: string): { path: string; content?: string; binary?: boolean; size: number; tooLarge?: boolean } {
   const abs = resolveInProject(project, rel);
-  const st = fs.statSync(abs);
+  let st: fs.Stats | undefined;
+  try {
+    st = fs.statSync(abs, { throwIfNoEntry: false });
+  } catch (e) {
+    // A path through a file (a/b where a is a file) isn't there either.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOTDIR') throw e;
+  }
+  if (!st) throw new HttpError(404, 'File not found');
   if (st.isDirectory()) throw new HttpError(400, 'This is a folder');
   if (st.size > 2 * 1024 * 1024) return { path: rel, size: st.size, tooLarge: true };
   const buf = fs.readFileSync(abs);

@@ -46,7 +46,7 @@ export type View = 'chat' | 'bots' | 'skills' | 'routines' | 'projects' | 'trigg
 export type ComputerTab = 'browser' | 'files' | 'terminal' | 'tests' | 'problems' | 'api' | 'changes';
 /** The wide pane's workbench (ComputerPane): a view in the side bar, an editor, and the bottom panel. */
 export type SideView = 'explorer' | 'scm' | 'testing';
-export type EditorTab = 'browser' | 'files' | 'api';
+export type EditorTab = 'browser' | 'files' | 'api' | 'diff';
 export type PanelTab = 'terminal' | 'problems';
 export interface ComputerLayout {
   open: boolean;
@@ -61,6 +61,20 @@ export interface ComputerLayout {
   panel?: PanelTab;
   panelOpen?: boolean;
   panelHeight?: number;
+}
+
+export interface DiffDoc {
+  projectId: string;
+  kind: 'turn' | 'git';
+  path: string;
+  chatId?: string;
+  turnId?: string;
+  nonce: number;
+}
+
+export interface OpenDocs {
+  paths: string[];
+  active: string | null;
 }
 
 /** Where a tab is in the workbench: asking for a tab shows it in either layout. */
@@ -161,6 +175,12 @@ export interface AppState {
   view: View;
   activeChatId: string | null;
   computer: ComputerLayout;
+  /** The files open in each project's editor (as tabs), and the one shown; FilesTab holds their text. */
+  openDocs: Record<string, OpenDocs>;
+  /** The open files with unsaved edits, by project (FilesTab says). */
+  dirtyDocs: Record<string, string[]>;
+  /** The change shown in the workbench's diff editor: a turn's change to a file, or one not yet committed. */
+  diffDoc?: DiffDoc;
   focusTurn?: { chatId: string; turnId: string; path?: string; nonce: number };
   openFile?: { projectId: string; path: string; line?: number; nonce: number };
   /** Asks the terminal tab to open a new terminal running this command. */
@@ -201,7 +221,10 @@ function cachedLogo(): LogoId {
 function loadUi(): Partial<AppState> {
   try {
     const s = JSON.parse(localStorage.getItem(LS_UI) || '{}');
-    return { computer: { open: true, tab: 'browser', width: 46, maximized: false, ...s.computer }, activeChatId: s.activeChatId ?? null, drafts: s.drafts || {} };
+    const docs: Record<string, OpenDocs> = {};
+    for (const [id, d] of Object.entries((s.openDocs || {}) as Record<string, OpenDocs>))
+      if (Array.isArray(d?.paths)) docs[id] = { paths: d.paths.filter((p) => typeof p === 'string').slice(0, 60), active: typeof d.active === 'string' ? d.active : null };
+    return { computer: { open: true, tab: 'browser', width: 46, maximized: false, ...s.computer }, activeChatId: s.activeChatId ?? null, drafts: s.drafts || {}, openDocs: docs };
   } catch {
     return {};
   }
@@ -272,6 +295,8 @@ export const useStore = create<AppState>(() => ({
   view: 'chat',
   activeChatId: null,
   computer: { open: true, tab: 'browser', width: 46, maximized: false },
+  openDocs: {},
+  dirtyDocs: {},
   drafts: {},
   preview: {},
   toasts: [],
@@ -283,12 +308,82 @@ export const useStore = create<AppState>(() => ({
 const set = useStore.setState;
 const get = useStore.getState;
 
+/**
+ * Unsaved edits to open files, by project and path. They outlive the editor (another view, another
+ * project, a reload) so a tab that comes back still holds them; kept apart from the store as they
+ * change with every keystroke, and saved to the browser a moment after (up to 1 MB in all).
+ */
+const LS_DOC_DRAFTS = 'vc-doc-drafts';
+/** An unsaved text, and a hash of the file's text it was edited from (to tell if the file changed since). */
+export interface DocDraft {
+  text: string;
+  base: string;
+}
+const docDrafts: Record<string, Record<string, DocDraft>> = (() => {
+  try {
+    const all = JSON.parse(localStorage.getItem(LS_DOC_DRAFTS) || '{}');
+    return all && typeof all === 'object' ? all : {};
+  } catch {
+    return {};
+  }
+})();
+/** A short hash of a text (FNV-1a): enough to tell a file's text changed. */
+export function textHash(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  return `${s.length}:${(h >>> 0).toString(36)}`;
+}
+function saveDocDrafts() {
+  clearTimeout(draftTimer);
+  draftTimer = undefined;
+  try {
+    // Past 1 MB the largest drafts aren't kept across a reload; the others still are.
+    const all = Object.entries(docDrafts).flatMap(([pid, ds]) => Object.entries(ds).map(([path, d]) => ({ pid, path, d, n: d.text.length })));
+    all.sort((a, b) => a.n - b.n);
+    const kept: Record<string, Record<string, DocDraft>> = {};
+    let size = 0;
+    for (const x of all) {
+      size += x.n + x.path.length + 64;
+      if (size > 1_000_000) break;
+      kept[x.pid] = { ...kept[x.pid], [x.path]: x.d };
+    }
+    localStorage.setItem(LS_DOC_DRAFTS, JSON.stringify(kept));
+  } catch {
+    /* storage full or blocked */
+  }
+}
+let draftTimer: number | undefined;
+const baseHashes = new Map<string, { src: string; hash: string }>();
+// Leaving the page: what was typed in the last moment is kept too.
+window.addEventListener('pagehide', () => {
+  if (draftTimer !== undefined) saveDocDrafts();
+});
+export const docDraft = (projectId: string, path: string): DocDraft | undefined => docDrafts[projectId]?.[path];
+/** Keeps a file's unsaved text (`base`: the file's text it was edited from); undefined forgets it. */
+export function setDocDraft(projectId: string, path: string, text: string | undefined, base = '') {
+  if (text === undefined) {
+    if (docDrafts[projectId]?.[path] === undefined) return;
+    delete docDrafts[projectId][path];
+  } else {
+    // The base is the same text keystroke after keystroke: hashed once.
+    const key = `${projectId}\0${path}`;
+    let b = baseHashes.get(key);
+    if (!b || b.src !== base) {
+      b = { src: base, hash: textHash(base) };
+      baseHashes.set(key, b);
+    }
+    docDrafts[projectId] = { ...docDrafts[projectId], [path]: { text, base: b.hash } };
+  }
+  clearTimeout(draftTimer);
+  draftTimer = window.setTimeout(saveDocDrafts, 500);
+}
+
 let saveTimer: number | undefined;
 useStore.subscribe((s) => {
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
     try {
-      localStorage.setItem(LS_UI, JSON.stringify({ computer: s.computer, activeChatId: s.activeChatId, drafts: s.drafts }));
+      localStorage.setItem(LS_UI, JSON.stringify({ computer: s.computer, activeChatId: s.activeChatId, drafts: s.drafts, openDocs: s.openDocs }));
     } catch {
       /* storage full or blocked */
     }
@@ -717,6 +812,52 @@ export async function sendMessage(chatId: string, textOverride?: string) {
     set({ drafts: { ...get().drafts, [chatId]: d } });
     toast('Send failed', (e as Error).message, 'error');
   }
+}
+
+/** Opens a file in a project's editor as a tab (or shows its tab), and makes it the one shown. */
+export function openDoc(projectId: string, path: string) {
+  const s = get();
+  const d = s.openDocs[projectId] ?? { paths: [], active: null };
+  let paths = d.paths.includes(path) ? d.paths : [...d.paths, path];
+  // Past 30 tabs the oldest go, but never one with unsaved edits.
+  const dirty = s.dirtyDocs[projectId] ?? [];
+  while (paths.length > 30) {
+    const drop = paths.find((p) => p !== path && !dirty.includes(p));
+    if (!drop) break;
+    paths = paths.filter((p) => p !== drop);
+  }
+  set({ openDocs: { ...s.openDocs, [projectId]: { paths, active: path } } });
+}
+
+/** Shows a change in the workbench's diff editor. */
+export function openDiff(d: Omit<DiffDoc, 'nonce'>) {
+  set({ diffDoc: { ...d, nonce: Date.now() }, computer: { ...get().computer, editor: 'diff' } });
+}
+
+/** Closes the diff editor: the files open there show, else the preview. */
+export function closeDiff() {
+  const s = get();
+  const back = s.diffDoc && s.openDocs[s.diffDoc.projectId]?.paths.length ? 'files' : 'browser';
+  set({ diffDoc: undefined, computer: { ...s.computer, editor: s.computer.editor === 'diff' ? back : s.computer.editor } });
+}
+
+/** Closes a file's tab; the one beside it is shown if it was. */
+export function closeDoc(projectId: string, path: string) {
+  const s = get();
+  const d = s.openDocs[projectId];
+  if (!d) return;
+  const i = d.paths.indexOf(path);
+  const paths = d.paths.filter((p) => p !== path);
+  const active = d.active === path ? (paths[Math.min(i, paths.length - 1)] ?? null) : d.active;
+  setDocDraft(projectId, path, undefined);
+  set({ openDocs: { ...s.openDocs, [projectId]: { paths, active } } });
+}
+
+export function setDirtyDocs(projectId: string, paths: string[]) {
+  const s = get();
+  const cur = s.dirtyDocs[projectId] ?? [];
+  if (cur.length === paths.length && cur.every((p, i) => p === paths[i])) return;
+  set({ dirtyDocs: { ...s.dirtyDocs, [projectId]: paths } });
 }
 
 export function setComputer(patch: Partial<ComputerLayout>) {

@@ -2,13 +2,14 @@ import { AtSign, ChartLine, ChevronRight, File, FileCode2, FileText, Folder, Fol
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Chat, Project } from '../../../../shared/types';
-import { api, type FileContent, type TreeEntry } from '../../api';
-import { addAttachment, attachmentId, setComputer, toast, updatePreview, useStore } from '../../store';
+import { ApiError, api, type FileContent, type TreeEntry } from '../../api';
+import { addAttachment, attachmentId, closeDoc, docDraft, openDoc, setComputer, setDirtyDocs, setDocDraft, textHash, toast, updatePreview, useStore } from '../../store';
 import { cx, fmtBytes } from '../../utils';
 import { Glyph } from '../ui';
 import type { PickedChart } from './ChartView';
 import { CodeEditor } from './CodeEditor';
 import { DocPreview } from './DocPreview';
+import { DocTabs } from './DocTabs';
 import { CsvTable, SheetPreview } from './SheetPreview';
 import type { PickedCells } from './sheetSelection';
 
@@ -27,6 +28,9 @@ function fileIcon(name: string) {
   return <File size={14} className="fi" />;
 }
 
+type Doc = { file: FileContent | null; text: string; dirty: boolean };
+const NO_PATHS: string[] = [];
+
 /** `treeSlot`: where the file tree goes instead of beside the editor (the workbench's Explorer). */
 export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; project: Project; active: boolean; treeSlot?: HTMLElement | null }) {
   const filesVersion = useStore((s) => s.filesVersion[project.id] || 0);
@@ -34,10 +38,25 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
   const openReq = useStore((s) => s.openFile);
   const [children, setChildren] = useState<Record<string, TreeEntry[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set(['']));
-  const [openPath, setOpenPath] = useState<string | null>(null);
-  const [file, setFile] = useState<FileContent | null>(null);
-  const [text, setText] = useState('');
-  const [dirty, setDirty] = useState(false);
+  // The open files (tabs, kept in the store), each with its text and whether it has unsaved edits.
+  const od = useStore((s) => s.openDocs[project.id]);
+  const paths = od?.paths ?? NO_PATHS;
+  const openPath = od?.active ?? null;
+  const [docs, setDocs] = useState<Record<string, Doc>>({});
+  const loading = useRef(new Set<string>());
+  /** Each file's latest read: an older one coming back later is dropped. */
+  const reads = useRef<Record<string, number>>({});
+  const docsNow = useRef(docs);
+  docsNow.current = docs;
+  /** Files asked for by a link (a bot's message): one that isn't there says so. */
+  const asked = useRef(new Set<string>());
+  /** When each file was last saved here: the change on disk that follows is ours, not news. */
+  const savedAt = useRef<Record<string, number>>({});
+  const doc = openPath ? docs[openPath] : undefined;
+  const file = doc?.file ?? null;
+  const text = doc?.text ?? '';
+  const dirty = !!doc?.dirty;
+  const patchDoc = useCallback((path: string, patch: Partial<Doc>) => setDocs((d) => ({ ...d, [path]: { ...(d[path] ?? { file: null, text: '', dirty: false }), ...patch } })), []);
   const [saving, setSaving] = useState(false);
   const [treeOpen, setTreeOpen] = useState(true);
   const [flash, setFlash] = useState<Set<string>>(new Set());
@@ -61,25 +80,73 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
     [project.id],
   );
 
-  const openFile = useCallback(
-    async (path: string, keepDirtyCheck = true) => {
-      if (keepDirtyCheck && dirty && openPath && path !== openPath && !window.confirm(`"${openPath}" has unsaved changes. Switch anyway?`)) return;
-      setOpenPath(path);
-      setDirty(false);
+  /**
+   * Reads a file from disk into its tab. First read: unsaved edits kept from before (another view,
+   * a reload) come back over it. Read again (`again`, changed on disk): only while it has none.
+   */
+  const load = useCallback(
+    async (path: string, again = false) => {
       if (IMAGE_EXT.test(path) || DOC_EXT.test(path) || SHEET_EXT.test(path)) {
-        setFile({ path, binary: true, size: 0 });
+        setDocs((d) => ({ ...d, [path]: { file: { path, binary: true, size: 0 }, text: '', dirty: false } }));
         return;
       }
+      if (!again && loading.current.has(path)) return;
+      loading.current.add(path);
+      const n = (reads.current[path] ?? 0) + 1;
+      reads.current[path] = n;
       try {
         const f = await api.file(project.id, path);
-        setFile(f);
-        setText(f.content ?? '');
+        if (reads.current[path] !== n) return;
+        asked.current.delete(path);
+        const body = f.content ?? '';
+        // Unsaved edits kept from before come back over a file read for the first time (or after a
+        // failed read), unless it can't be edited here now (grown too large, binary).
+        const draft = f.content !== undefined ? docDraft(project.id, path) : undefined;
+        const back = !docsNow.current[path]?.file && draft && draft.text !== body ? draft : undefined;
+        // Typed into since the read began: the edits stay.
+        setDocs((d) => (d[path]?.dirty ? d : { ...d, [path]: { file: f, text: back?.text ?? body, dirty: !!back } }));
+        if (back && back.base !== textHash(body)) toast(`${path} changed since your unsaved edits`, 'Your edits are kept; saving them replaces what is on disk now.', 'warn');
       } catch (e) {
-        toast('Failed to open file', (e as Error).message, 'error');
+        if (reads.current[path] !== n) return;
+        const missing = e instanceof ApiError && e.status === 404 && /file not found/i.test(e.message);
+        const draft = docDraft(project.id, path);
+        if (missing && draft && !docsNow.current[path]?.file) {
+          // Gone, with unsaved edits: they stay, as a new file saving puts back.
+          setDocs((d) => ({ ...d, [path]: { file: { path, content: '', size: 0 }, text: draft.text, dirty: true } }));
+          toast(`${path} isn't there any more`, 'Your unsaved edits are kept; saving puts the file back.', 'warn');
+        } else if (missing) {
+          // Gone (renamed, deleted): its tab goes, quietly unless it was just asked for.
+          if (asked.current.delete(path)) toast(`${path} isn't there`, undefined, 'error');
+          closeDoc(project.id, path);
+        } else {
+          toast(`Couldn't open ${path}`, (e as Error).message, 'error');
+          setDocs((d) => (d[path] ? d : { ...d, [path]: { file: null, text: '', dirty: false } }));
+        }
+      } finally {
+        if (reads.current[path] === n) loading.current.delete(path);
       }
     },
-    [project.id, dirty, openPath],
+    [project.id],
   );
+  const openFile = (path: string) => openDoc(project.id, path);
+
+  // Each open file read once; a closed one forgotten (with its edits: closing asked first).
+  useEffect(() => {
+    for (const p of paths) if (!docs[p]) void load(p);
+    if (Object.keys(docs).some((p) => !paths.includes(p))) setDocs((d) => Object.fromEntries(Object.entries(d).filter(([p]) => paths.includes(p))));
+  }, [paths, docs, load]);
+
+  // Which open files have unsaved edits: their tabs say so, and the edits are kept outside the editor.
+  useEffect(() => {
+    for (const p of paths) {
+      const d = docs[p];
+      if (d?.file) setDocDraft(project.id, p, d.dirty ? d.text : undefined, d.file.content ?? '');
+    }
+    setDirtyDocs(
+      project.id,
+      paths.filter((p) => docs[p]?.dirty),
+    );
+  }, [project.id, paths, docs]);
 
   // First load when the tab is shown.
   useEffect(() => {
@@ -96,12 +163,16 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
     if (lastChanged?.length) {
       setFlash(new Set(lastChanged));
       const t = setTimeout(() => setFlash(new Set()), 2500);
-      if (openPath && lastChanged.includes(openPath) && (DOC_EXT.test(openPath) || SHEET_EXT.test(openPath))) setDocVersion((v) => v + 1);
-      else if (openPath && lastChanged.includes(openPath) && CSV_EXT.test(openPath)) {
-        // A CSV the server reads (large, or not UTF-8) loads again by version; one read here, by its text.
-        setDocVersion((v) => v + 1);
-        if (!dirty) void openFile(openPath, false);
-      } else if (openPath && lastChanged.includes(openPath) && !dirty) void openFile(openPath, false);
+      // Every open file changed on disk is read again, unless it has unsaved edits.
+      for (const p of lastChanged.filter((c) => paths.includes(c))) {
+        if (DOC_EXT.test(p) || SHEET_EXT.test(p)) setDocVersion((v) => v + 1);
+        else if (CSV_EXT.test(p)) {
+          // A CSV the server reads (large, or not UTF-8) loads again by version; one read here, by its text.
+          setDocVersion((v) => v + 1);
+          if (!docs[p]?.dirty) void load(p, true);
+        } else if (!docs[p]?.dirty) void load(p, true);
+        else if (Date.now() - (savedAt.current[p] ?? 0) > 3000) toast(`${p} changed on disk`, 'Your unsaved edits are kept; saving them replaces the change.', 'warn');
+      }
       return () => clearTimeout(t);
     }
   }, [filesVersion]);
@@ -117,9 +188,9 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
     for (const d of dirs) void loadDir(d);
     setExpanded((e) => new Set([...e, ...dirs]));
     setGoto(openReq.line ? { path: openReq.path, line: openReq.line, nonce: openReq.nonce } : undefined);
-    // The file is open already: just go to the line (loading it again would drop unsaved edits).
-    if (openReq.path === openPath && file?.path === openPath) return;
-    void openFile(openReq.path);
+    // Open already: its tab comes forward, edits and all.
+    if (!paths.includes(openReq.path)) asked.current.add(openReq.path);
+    openFile(openReq.path);
   }, [openReq?.nonce]);
 
   const toggle = (dir: string) => {
@@ -132,13 +203,15 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
     setExpanded(next);
   };
 
-  const save = async () => {
-    if (!openPath || !dirty) return;
+  const save = async (path = openPath) => {
+    if (!path || !docs[path]?.dirty) return;
     setSaving(true);
     try {
-      await api.saveFile(project.id, openPath, text);
-      setFile((f) => (f && f.path === openPath ? { ...f, content: text } : f));
-      setDirty(false);
+      const body = docs[path]?.text ?? '';
+      savedAt.current[path] = Date.now();
+      await api.saveFile(project.id, path, body);
+      savedAt.current[path] = Date.now();
+      setDocs((d) => (d[path]?.file ? { ...d, [path]: { ...d[path], file: { ...(d[path].file as FileContent), content: body }, dirty: d[path].text !== body } } : d));
     } catch (e) {
       toast('Save failed', (e as Error).message, 'error');
     } finally {
@@ -154,7 +227,7 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
           style={{ paddingLeft: 8 + depth * 14 }}
           onClick={() => {
             if (e.type === 'dir') return toggle(e.path);
-            void openFile(e.path);
+            openFile(e.path);
             // From the workbench's Explorer: the Files editor comes forward, as an editor's would.
             if (treeSlot) setComputer({ tab: 'files' });
           }}
@@ -229,10 +302,16 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
               <PanelLeft size={14} />
             </button>
           )}
-          <span className="editor-path">
-            {openPath || 'Select a file'}
-            {dirty && <span className="dirty-dot" title="Unsaved" />}
-          </span>
+          {/* Narrow, the open files are tabs here; in the workbench they are its editor tabs, and this names the file. */}
+          {treeSlot ? (
+            <span className="editor-path">{openPath || 'Select a file'}</span>
+          ) : paths.length ? (
+            <div className="doc-tabs-row" role="tablist" aria-label="Open files">
+              <DocTabs projectId={project.id} current />
+            </div>
+          ) : (
+            <span className="editor-path">Select a file</span>
+          )}
           <span className="spacer" />
           {openPath && (
             <>
@@ -278,7 +357,7 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
               >
                 <AtSign size={13} /> Mention
               </button>
-              <button className="btn sm" disabled={!dirty || saving} onClick={save} title="Save (Ctrl/⌘+S)">
+              <button className="btn sm" disabled={!dirty || saving} onClick={() => void save()} title="Save (Ctrl/⌘+S)">
                 <Save size={13} /> Save
               </button>
             </>
@@ -347,19 +426,32 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
               <p>{file.tooLarge ? `File too large (${fmtBytes(file.size)}) to open here.` : 'This is a binary file and cannot be shown as text.'}</p>
             </div>
           )}
-          {openPath && file && file.path === openPath && file.content !== undefined && !csvTable && (
-            <CodeEditor
-              path={openPath}
-              value={text}
-              onChange={(v) => {
-                setText(v);
-                setDirty(v !== file.content);
-              }}
-              onSave={save}
-              goto={goto?.path === openPath ? goto : undefined}
-              onGoto={() => setGoto(undefined)}
-            />
+          {openPath && doc && !doc.file && (
+            <div className="empty">
+              <p>Couldn't open this file.</p>
+              <button className="btn sm" onClick={() => void load(openPath, true)}>
+                Try again
+              </button>
+            </div>
           )}
+          {/* One editor per open text file, kept while its tab is open: its undo history and place stay. */}
+          {paths.map((p) => {
+            const d = docs[p];
+            if (!d?.file || d.file.path !== p || d.file.content === undefined) return null;
+            if (CSV_EXT.test(p) && (p !== openPath || csvTable)) return null;
+            return (
+              <div key={p} className={cx('doc-editor', p !== openPath && 'hidden')}>
+                <CodeEditor
+                  path={p}
+                  value={d.text}
+                  onChange={(v) => patchDoc(p, { text: v, dirty: v !== d.file?.content })}
+                  onSave={() => void save(p)}
+                  goto={goto?.path === p ? goto : undefined}
+                  onGoto={() => setGoto(undefined)}
+                />
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

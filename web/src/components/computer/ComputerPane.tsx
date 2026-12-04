@@ -18,15 +18,16 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Chat } from '../../../../shared/types';
 import { api } from '../../api';
-import { applyCheckRun, applyDevErrors, type ComputerTab, chatProjectId, type EditorTab, openModal, type PanelTab, type SideView, setComputer, toast, useStore } from '../../store';
+import { applyCheckRun, applyDevErrors, type ComputerTab, chatProjectId, closeDiff, type EditorTab, openModal, type PanelTab, type SideView, setComputer, toast, useStore } from '../../store';
 import { cx } from '../../utils';
 import { Glyph } from '../ui';
 import { ApiTab } from './ApiTab';
 import { BrowserTab } from './BrowserTab';
-import { ChangesTab } from './ChangesTab';
+import { ChangesTab, DiffEditor } from './ChangesTab';
+import { CloseableTab, DocTabs } from './DocTabs';
 import { FilesTab } from './FilesTab';
 import { ProblemsTab } from './ProblemsTab';
 import { TerminalTab } from './TerminalTab';
@@ -176,9 +177,8 @@ const ACTIVITY: { id: SideView; label: string; title: string; icon: typeof Globe
   { id: 'scm', label: 'Source Control', title: 'Source control', icon: GitCompareArrows, tab: 'changes' },
   { id: 'testing', label: 'Testing', title: 'Testing', icon: FlaskConical, tab: 'tests' },
 ];
-const EDITORS: { id: EditorTab; label: string; icon: typeof Globe }[] = [
+const EDITORS: { id: Exclude<EditorTab, 'diff'>; label: string; icon: typeof Globe }[] = [
   { id: 'browser', label: 'Preview', icon: Globe },
-  { id: 'files', label: 'Files', icon: FileCode2 },
   { id: 'api', label: 'API', icon: Send },
 ];
 const PANELS: { id: PanelTab; label: string }[] = [
@@ -206,6 +206,10 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
   const checkWarnings = checkRun && checkRun.status !== 'running' ? checkRun.counts.warnings : 0;
   const serverErrors = useStore((s) => (projectId ? (s.devErrors[projectId]?.length ?? 0) : 0));
   const connected = useStore((s) => s.connected);
+  const hasDocs = useStore((s) => !!projectId && (s.openDocs[projectId]?.paths.length ?? 0) > 0);
+  const diffDoc = useStore((s) => (s.diffDoc && s.diffDoc.projectId === projectId ? s.diffDoc : undefined));
+  const activeDoc = useStore((s) => (projectId ? s.openDocs[projectId]?.active : null));
+  const editorTabs = useRef<HTMLDivElement>(null);
   const [measure, { width, height }] = usePaneSize();
   const [wideNow, setWideNow] = useState(false);
   const phone = typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 760px)').matches;
@@ -265,7 +269,9 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
   const side = computer.side === undefined ? (width >= 860 ? 'explorer' : null) : computer.side;
   const maxSide = Math.max(200, width - 44 - 320);
   const sideWidth = Math.min(liveSide ?? computer.sideWidth ?? 240, maxSide);
-  const editor = computer.editor ?? (tab === 'files' || tab === 'api' ? tab : 'browser');
+  const picked = computer.editor ?? (tab === 'files' || tab === 'api' ? tab : 'browser');
+  // The diff editor shows only while it holds a change of this project (it isn't kept across reloads).
+  const editor = picked === 'diff' && !diffDoc ? (hasDocs ? 'files' : 'browser') : picked;
   const panel = computer.panel ?? (tab === 'problems' ? 'problems' : 'terminal');
   const panelOpen = computer.panelOpen ?? (tab === 'terminal' || tab === 'problems');
   const maxPanel = Math.max(100, height - STATUS_H - 36 - MIN_EDITOR_H);
@@ -284,6 +290,17 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
     : { files: tab === 'files', changes: tab === 'changes', tests: tab === 'tests', browser: tab === 'browser', api: tab === 'api', terminal: tab === 'terminal', problems: tab === 'problems' };
   const onScreen = (id: ComputerTab) => visible && where[id] && (!wide || (((id !== 'changes' && id !== 'tests') || !!side) && ((id !== 'terminal' && id !== 'problems') || panelOpen)));
   const slot = (id: ComputerTab) => cx('comp-panel', !where[id] && 'hidden');
+  // The editor row scrolls when its tabs don't fit: the one shown is kept in view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: run when the tab shown changes
+  useEffect(() => {
+    const strip = editorTabs.current;
+    const tab = strip?.querySelector<HTMLElement>('[role="tab"].on');
+    if (!strip || !tab) return;
+    // Only the row scrolls (scrollIntoView would move the page and the pane with it).
+    const left = tab.offsetLeft - strip.offsetLeft;
+    if (left < strip.scrollLeft) strip.scrollLeft = left;
+    else if (left + tab.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = left + tab.offsetWidth - strip.clientWidth;
+  }, [editor, activeDoc, diffDoc?.nonce, wide]);
   const c = checkRun?.counts;
 
   return (
@@ -351,7 +368,7 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
             <div className="wb-side-body">
               <div ref={setTreeSlot} className={cx('comp-panel', 'wb-explorer', !(wide && side === 'explorer') && 'hidden')} />
               <div className={slot('changes')}>
-                <ChangesTab key={project.id} chat={chat} project={project} active={onScreen('changes')} />
+                <ChangesTab key={project.id} chat={chat} project={project} active={onScreen('changes')} asEditors={wide} />
               </div>
               <div className={slot('tests')}>
                 <TestsTab key={project.id} chat={chat} project={project} active={onScreen('tests')} />
@@ -363,7 +380,7 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
             <div className="wb-editors">
               {wide && (
                 <div className="wb-editor-head">
-                  <div className="wb-editor-tabs" role="tablist" aria-label="Editors">
+                  <div ref={editorTabs} className="wb-editor-tabs" role="tablist" aria-label="Editors">
                     {EDITORS.map((e) => (
                       <button
                         key={e.id}
@@ -378,6 +395,28 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
                         {badge(e.id)}
                       </button>
                     ))}
+                    {/* The open files, one tab each; with none open, the Files editor under its own name. */}
+                    {hasDocs ? (
+                      <DocTabs projectId={project.id} current={editor === 'files'} strip />
+                    ) : (
+                      <button role="tab" aria-selected={editor === 'files'} className={cx('comp-tab', 'wb-etab', editor === 'files' && 'on')} onClick={() => setComputer({ tab: 'files' })}>
+                        <FileCode2 size={14} />
+                        <span className="comp-tab-label">Files</span>
+                      </button>
+                    )}
+                    {diffDoc && (
+                      <CloseableTab
+                        on={editor === 'diff'}
+                        title={`${diffDoc.path} (changes)`}
+                        name={`${diffDoc.path.split('/').pop()} diff`}
+                        className="comp-tab wb-etab diff-tab"
+                        labelClass="comp-tab-label"
+                        onSelect={() => setComputer({ editor: 'diff' })}
+                        onClose={closeDiff}
+                      >
+                        <GitCompareArrows size={14} /> {diffDoc.path.split('/').pop()} <span className="muted">diff</span>
+                      </CloseableTab>
+                    )}
                   </div>
                   <span className="spacer" />
                   {windowButtons}
@@ -393,6 +432,11 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
                 <div className={slot('api')}>
                   <ApiTab key={project.id} chat={chat} project={project} />
                 </div>
+                {wide && diffDoc && (
+                  <div className={cx('comp-panel', editor !== 'diff' && 'hidden')}>
+                    <DiffEditor project={project} />
+                  </div>
+                )}
               </div>
             </div>
             {wide && panelOpen && <Splitter axis="y" label="Panel size" size={panelHeight} min={100} max={maxPanel} invert onLive={setLivePanel} onSize={(n) => setComputer({ panelHeight: n })} />}
