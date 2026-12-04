@@ -4,6 +4,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { type CleanEnvOptions, cleanEnv } from './config';
 import { AGENT_VARS, crewModelVars, jailed } from './jail';
+import { attachNet } from './jailNet';
 
 /** A colour or cursor code (CSI), or a title or link code (OSC, ended by BEL or ST). An OSC never spans another ESC, which keeps matching linear. */
 export const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
@@ -18,8 +19,12 @@ export function spawnGroup(command: string, cwd: string, env: Record<string, str
   const gone = Object.fromEntries([...AGENT_VARS, ...crewModelVars()].map((k) => [k, undefined]));
   const clean = cleanEnv({ ...gone, ...env }, envOptions);
   for (const k of Object.keys(gone)) if (!(k in env)) delete clean[k];
-  const { file, args } = jailed(command, cwd, cleanEnv(env, envOptions), opts.hide);
-  return spawn(file, args, { cwd, env: clean, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const { file, args, net } = jailed(command, cwd, cleanEnv(env, envOptions), opts.hide, { network: true });
+  for (const k of net?.unset ?? []) delete clean[k];
+  // A jail with a network of its own says where it is on fd 3 and waits on fd 4 until that network is set up (server/jailNet).
+  const child = spawn(file, args, { cwd, env: clean, detached: true, stdio: net ? ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'] });
+  if (net) attachNet(child, net.tools, net.hostPorts, net.reserved);
+  return child;
 }
 
 /** SIGTERM to the whole group, SIGKILL after `graceMs` if it has not exited. Resolves once it is gone (or given up on). */

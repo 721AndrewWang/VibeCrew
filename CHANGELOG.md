@@ -4,6 +4,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security
+
+- **Crew's API wants its access token from this machine too.** A request from localhost was trusted as yours, so the project's code Crew runs could drive Crew (change settings, start a bot) through any program on this machine that relays a connection, such as a local proxy. The desktop app sends the token itself; in a browser, open the **Local** link Crew prints when it starts (or **Open in Browser** from the tray) once, and it sets a cookie. Scripts of your own that call Crew's API need the `X-Crew-Token` header. The preview no longer passes that cookie on to a dev server.
+- **The jail gets a network of its own where pasta is installed** (`sudo apt install passt`). The dev server, test and check runs and bots' jobs then reach the internet but not this machine's localhost services (Crew, a browser's debugging port) or the desktop's display, which they could type into your terminal through. What they listen on is still on localhost for the preview. A project that uses a local service, such as a database on localhost, names its port under the project's settings → **Local services the project's code may reach**; a proxy on localhost (`https_proxy=http://127.0.0.1:…`) isn't used there unless its port is named too, so tools go direct. Without pasta, Settings → Sandbox says the jail shares the network.
+
 ### Added
 
 - **Super-agent: speculative fixes on pull requests go the whole way** (no new setting; see `docs/adr/110-finish-deferred.md`). A failing check on a pull request whose head commit is not in your repository no longer skips the speculative fix: Crew fetches the pull request's head read-only from the remote that points at its repository, changing none of your branches. A verified fix for a pull request is also offered as a drafted push to the pull request's branch, showing the exact command, remote and branch; nothing is pushed until you approve it, and it is not offered for a fork you cannot push to. Agents can recall a speculative fix by its `sp_…` id: what it was for, whether Crew's checks proved it, and how big the diff is, with the full diff one step further.

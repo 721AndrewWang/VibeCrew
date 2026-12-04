@@ -6,9 +6,11 @@
 // back (read only, but for the caches installs fill), credential files and stores don't, and
 // neither do the agents' sockets or the session bus. It writes only to the project it runs in (not
 // that project's git folder or editor settings), temp folders of its own and caches of its own,
-// and it sees no other process. The network is shared (a dev server needs it): so are abstract
-// sockets (the desktop's X11 and ICE) and Crew's own API on localhost, which this jail does not
-// cut off. What reaches the user's servers is gone. Where bubblewrap can't run (macOS, or a kernel without user namespaces)
+// and it sees no other process. Where pasta is installed it has a network of its own
+// (server/jailNet): the internet, but neither this machine's localhost services nor its abstract
+// sockets (the desktop's X11 and ICE); elsewhere it shares this machine's network, and Settings
+// says so. Crew's own API wants its access token either way (security.ts). What reaches the user's
+// servers is gone. Where bubblewrap can't run (macOS, or a kernel without user namespaces)
 // the code runs as the user, as before; the Settings' sandbox status says so (jailAvailable).
 // Crew doesn't refuse to run it then: where the jail can't run, neither can a bot's own sandbox
 // on Linux, so the bot's own commands could do the same; on macOS refusing would end dev servers.
@@ -21,6 +23,7 @@ import path from 'node:path';
 import { DATA, HOME_DIR } from './config';
 import { CREDENTIAL_PATHS } from './guard';
 import { gitCommonDir } from './hardening/sandboxPolicy';
+import { type NetTools, probeNet } from './jailNet';
 import { logger } from './log';
 import { findTrustedBin } from './sandbox';
 
@@ -198,6 +201,11 @@ export interface JailOptions {
   cacheHome?: string;
   /** A process namespace of its own (default): no other process to see (command lines carry tokens) or signal. Off only where bubblewrap can't mount /proc. */
   pidNamespace?: boolean;
+  /**
+   * A network of its own (server/jailNet), set up by Crew once bubblewrap says where (--info-fd 3)
+   * and before the command runs (--block-fd 4): the caller spawns it with those two pipes.
+   */
+  network?: boolean;
 }
 
 /**
@@ -365,6 +373,7 @@ export function jailArgs(command: string, opts: JailOptions): string[] {
     if (!shared && kind(dir) === 'dir') args.push('--tmpfs', dir);
     else if (kind(sock) && !(opts.runtimeDir && within(sock, opts.runtimeDir))) args.push('--ro-bind', '/dev/null', sock);
   }
+  if (opts.network) args.push('--unshare-net', '--info-fd', '3', '--block-fd', '4');
   // Not --die-with-parent: a job outlives a crash of Crew, which stops it on restart (ADR 105); its process group reaches the jail too.
   args.push('--', 'bash', '-c', command);
   return args;
@@ -405,6 +414,30 @@ export function jailRuntime(): Jail | null {
   return available ?? null;
 }
 
+let net: NetTools | null | undefined;
+let netUnknownSince = 0;
+
+/** pasta and Python, when they give a jail like this one a network of its own here (checked once; again a minute after a probe cut off); null: it shares this machine's network. */
+function netFor(jail: Jail): NetTools | null {
+  if (net !== undefined) return net;
+  if (Date.now() - netUnknownSince < 60_000) return null;
+  const pasta = findTrustedBin('pasta');
+  const python = findTrustedBin('python3');
+  if (!pasta || !python) {
+    log.warn("pasta isn't installed: the project's code Crew starts shares this machine's network (its localhost services, the desktop's sockets); install passt to give it its own");
+    net = null;
+    return net;
+  }
+  const tools = { pasta, python };
+  const works = probeNet(tools, jail.bin, ['--ro-bind', '/', '/', '--dev', '/dev', ...(jail.pid ? ['--unshare-pid', '--proc', '/proc'] : []), '--tmpfs', os.tmpdir()]);
+  if (works === null) {
+    netUnknownSince = Date.now();
+    return null;
+  }
+  net = works ? tools : null;
+  return net;
+}
+
 export const jailBin = () => jailRuntime()?.bin ?? null;
 
 /** The jail for one run: when the probe was cut off, the jail anyway (a run that fails beats one unconfined). */
@@ -442,6 +475,40 @@ const DOCKER_SOCKETS = () => [
 let roots: () => string[] = () => [];
 export function setJailRoots(fn: () => string[]) {
   roots = fn;
+}
+
+/** The ports on this machine's loopback the code run at `top` may reach where its jail has a network of its own (set at startup, server/index). */
+let ports: (top: string) => number[] = () => [];
+export function setJailPorts(fn: (top: string) => number[]) {
+  ports = fn;
+}
+
+/**
+ * Ports here a jail's listener never comes out on, even when free: Crew's own (while it is down
+ * after a crash a job's jail lives on, and the desktop app would take what answers there for Crew)
+ * and the preview's. It comes out on another port instead (jailNet hostPort).
+ */
+let reservedPorts: () => number[] = () => [];
+export function setJailReservedPorts(fn: () => number[]) {
+  reservedPorts = fn;
+}
+
+const PROXY_VARS = ['http_proxy', 'https_proxy', 'all_proxy', 'ftp_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'FTP_PROXY'];
+
+/** Proxy variables naming a proxy on this machine's loopback, but for one at a port in `allowed`: the jail's own network has no such proxy, so its tools go direct. */
+export function loopbackProxies(env: Record<string, string | undefined>, allowed: number[]): string[] {
+  return PROXY_VARS.filter((k) => {
+    const v = env[k];
+    if (!v) return false;
+    try {
+      const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `http://${v}`);
+      const h = u.hostname.replace(/^\[|\]$/g, '');
+      const port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
+      return (h === 'localhost' || h === '::1' || /^127\./.test(h)) && !allowed.includes(port);
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** Folders Crew made for a project's jailed runs to write (a report's folder in the temp folder), by project: writable in that project's jail while they exist. */
@@ -494,7 +561,14 @@ export function jailCacheHome(top: string): string {
 }
 
 /** How Crew starts `command` in `cwd` as the project's code: in the jail when it can, else in bash as before. `hide`: more files it may not see. */
-export function jailed(command: string, cwd: string, env: Record<string, string | undefined>, hide: string[] = []): { file: string; args: string[] } {
+export function jailed(
+  command: string,
+  cwd: string,
+  env: Record<string, string | undefined>,
+  hide: string[] = [],
+  // A network of its own only for a caller that spawns bwrap with the pipes it then needs (procs.spawnGroup): without them it would wait for ever.
+  opts: { network?: boolean } = {},
+): { file: string; args: string[]; net?: { tools: NetTools; hostPorts: number[]; reserved: number[]; unset: string[] } } {
   const jail = jailForRun();
   if (!jail) return { file: 'bash', args: ['-c', command] };
   const uid = process.getuid?.();
@@ -513,8 +587,12 @@ export function jailed(command: string, cwd: string, env: Record<string, string 
   for (const d of madeForJail.keys()) if (!fs.existsSync(d)) madeForJail.delete(d);
   const reports = [...madeForJail].filter(([, owner]) => within(owner, top) || within(top, owner)).map(([d]) => d);
   const tmpDirs = uniq(['/tmp', '/var/tmp', os.tmpdir(), env.TMPDIR ?? ''].filter((p) => path.isAbsolute(p)).map(real));
+  const tools = opts.network ? netFor(jail) : null;
+  const hostPorts = tools ? ports(top) : [];
   return {
     file: jail.bin,
+    // A proxy on this machine's loopback, which a network of its own can't reach: gone from the environment bwrap starts with, so its tools go direct.
+    net: tools ? { tools, hostPorts, reserved: reservedPorts(), unset: loopbackProxies(env, hostPorts) } : undefined,
     args: jailArgs(command, {
       home: os.homedir(),
       // CREW_JAIL_KEEP: more writable folders, set by whoever starts Crew (Crew strips CREW_* from what it starts).
@@ -532,9 +610,16 @@ export function jailed(command: string, cwd: string, env: Record<string, string 
       // Through a link (/var/run is /run): bwrap mounts on the real path.
       dockerSockets: [...new Set([...DOCKER_SOCKETS(), ...SYSTEM_SOCKETS].map(real).filter(Boolean))],
       hide,
+      network: !!tools,
     }),
   };
 }
 
 /** Whether the project's code Crew starts runs in the jail here (for the sandbox status). */
 export const jailAvailable = () => jailRuntime() !== null;
+
+/** Whether that jail has a network of its own here (pasta installed): neither this machine's localhost services nor the desktop's sockets. */
+export const jailNetworkAvailable = () => {
+  const j = jailRuntime();
+  return !!j && !!netFor(j);
+};

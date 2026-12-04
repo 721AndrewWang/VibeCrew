@@ -7,6 +7,7 @@ import { bus, internal } from './bus';
 import { INJECT_SCRIPT } from './config';
 import { devServer } from './devserver';
 import { devCommand, getProject, staticRoot } from './projects';
+import { withoutAccessCookie } from './security';
 import { settings } from './store';
 import { ensureWatch } from './watcher';
 
@@ -233,7 +234,8 @@ class PreviewServer {
   private proxy(req: http.IncomingMessage, res: http.ServerResponse, target: string) {
     const t = new URL(target);
     const selfOrigin = `http://${req.headers.host}`;
-    const headers: http.OutgoingHttpHeaders = { ...req.headers, host: t.host };
+    const headers: http.OutgoingHttpHeaders = { ...req.headers, host: t.host, cookie: withoutAccessCookie(req.headers.cookie) };
+    if (headers.cookie === undefined) delete headers.cookie;
     delete headers['accept-encoding'];
     if (typeof headers.origin === 'string') headers.origin = t.origin;
     if (typeof headers.referer === 'string') headers.referer = headers.referer.replace(selfOrigin, t.origin);
@@ -284,6 +286,11 @@ class PreviewServer {
         let v = req.rawHeaders[i + 1];
         if (/^host$/i.test(k)) v = t.host;
         else if (/^origin$/i.test(k)) v = t.origin;
+        else if (/^cookie$/i.test(k)) {
+          const rest = withoutAccessCookie(v);
+          if (!rest) continue;
+          v = rest;
+        }
         raw += `${k}: ${v}\r\n`;
       }
       upstream.write(raw + '\r\n');

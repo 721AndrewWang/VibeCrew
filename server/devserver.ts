@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import type { DevServerState, Project, ServerError } from '../shared/types';
 import { bus } from './bus';
+import { forwardedHere, hostPort, listenerFor, onHostPort } from './jailNet';
 import { ErrorCollector } from './logErrors';
 import { ANSI, killGroup, spawnGroup } from './procs';
 import { devCommand, getProject, needsInstall, packageManager } from './projects';
@@ -24,6 +25,8 @@ class DevServer {
   private log = '';
   private stopping = false;
   private urlTimer: NodeJS.Timeout | null = null;
+  /** The run whose output named its URL: that URL is on its way (hostPort), later lines don't count. */
+  private urlFrom: ChildProcess | null = null;
   /** The errors in this run's output (server/logErrors); null until Crew starts the dev server. */
   private collector: ErrorCollector | null = null;
   private root = '';
@@ -39,6 +42,21 @@ class DevServer {
   /** The dev server's process (its group leader), while it runs. */
   pid(): number | undefined {
     return this.proc?.pid;
+  }
+
+  /**
+   * Where its jail's port is forwarded on this machine, when Crew saw the jail listen there
+   * (server/jailNet): never just the port its output names, which it could point anywhere here.
+   */
+  forwardedPort(): number | undefined {
+    if (!this.proc || !this.state.url) return undefined;
+    const port = Number(new URL(this.state.url).port);
+    return forwardedHere(this.proc, port) ? port : undefined;
+  }
+
+  /** The process that listens on this machine for it when its jail has a network of its own (server/jailNet). */
+  listener(): number | undefined {
+    return this.proc ? listenerFor(this.proc) : undefined;
   }
 
   /** Whether Crew has started this dev server since it began: only then are its errors read. */
@@ -143,7 +161,7 @@ class DevServer {
     const onData = (buf: Buffer) => {
       const text = buf.toString('utf8');
       this.append(text.replace(/(?<!\r)\n/g, '\r\n'));
-      if (this.state.status === 'starting' && !this.state.url) {
+      if (this.state.status === 'starting' && !this.state.url && this.urlFrom !== child) {
         const plain = text.replace(ANSI, '');
         for (const line of plain.split('\n')) {
           const m = line.match(URL_RE);
@@ -151,7 +169,16 @@ class DevServer {
           // Prefer the "Local:" address over "Network:" ones.
           if (/network/i.test(line) && !/local/i.test(line)) continue;
           const host = /^(0\.0\.0\.0|\[::1?\])$/.test(m[2]) ? 'localhost' : m[2];
-          this.onUrl(`${m[1]}://${host}:${m[3]}${m[4] || '/'}`);
+          this.urlFrom = child;
+          // In a jail with a network of its own, the port it names is the jail's: here it may be another (server/jailNet).
+          const at = (port: number) => `${m[1]}://${host}:${port}${m[4] || '/'}`;
+          void hostPort(child, Number(m[3])).then((port) => {
+            if (this.urlFrom === child && this.state.status === 'starting' && !this.state.url) this.onUrl(at(port));
+          });
+          // It restarted on its port while another program took that port here: the preview follows.
+          onHostPort(child, Number(m[3]), (port) => {
+            if (this.proc === child && this.state.url) this.setUrl(at(port));
+          });
           break;
         }
       }
@@ -238,6 +265,9 @@ class DevServer {
 }
 
 const servers = new Map<string, DevServer>();
+
+/** The project's dev server's port on this machine, when its jail's own listener is forwarded there (a test run in the jail may reach it). */
+export const devServerForwardedPort = (projectId: string) => servers.get(projectId)?.forwardedPort();
 
 export function devServer(projectId: string): DevServer {
   let s = servers.get(projectId);

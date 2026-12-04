@@ -62,8 +62,20 @@ export function SandboxSection() {
           <div className="hint" data-testid="jail-on">
             The project's code Crew starts itself (the dev server, test and check runs, bots' background jobs) runs in a jail: it can't read your credentials or see your other programs, and it writes
             only to its project, a temp folder of its own and package caches. Your toolchains, ~/.local/bin and other projects are read only to it.
+            {status.jailNet
+              ? " It has a network of its own: it reaches the internet, but not this machine's localhost services (Crew, a browser's debugging port) nor the desktop, except the ports a project lets it reach."
+              : null}
           </div>
         )
+      )}
+      {status.jail && status.jailNet === false && (
+        <div className="notice warn" data-testid="jail-net-shared">
+          <div>
+            That jail shares this machine's network: the project's code can reach every service on localhost and the desktop's display (an X server lets your own programs in), which could type into
+            your terminal. Install passt to give it a network of its own.
+          </div>
+          <CodeLine code="sudo apt install passt" />
+        </div>
       )}
       <div className="field span-all">
         <label>Allowed domains</label>

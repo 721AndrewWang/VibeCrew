@@ -45,8 +45,8 @@ describe('document preview routes', () => {
   });
 
   it('refuses a page that is not a number, and a key that is not a key', async () => {
-    expect((await fetch(`${crew.base}/api/doc-preview/${'a'.repeat(64)}/abc`)).status).toBe(400);
-    expect((await fetch(`${crew.base}/api/doc-preview/..%2F..%2Fsettings.json/1`)).status).toBe(400);
+    expect((await fetch(`${crew.base}/api/doc-preview/${'a'.repeat(64)}/abc`, { headers: { 'x-crew-token': crew.token } })).status).toBe(400);
+    expect((await fetch(`${crew.base}/api/doc-preview/..%2F..%2Fsettings.json/1`, { headers: { 'x-crew-token': crew.token } })).status).toBe(400);
   });
 
   it.skipIf(!canRender)('gives the page count and serves each page as a PNG', async () => {
@@ -55,7 +55,7 @@ describe('document preview routes', () => {
     expect(info.pages).toBe(3);
     expect(info.key).toMatch(/^[a-f0-9]{64}$/);
     expect(info.truncated).toBe(false);
-    const r = await fetch(`${crew.base}/api/doc-preview/${info.key}/2`);
+    const r = await fetch(`${crew.base}/api/doc-preview/${info.key}/2`, { headers: { 'x-crew-token': crew.token } });
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toBe('image/png');
     expect(Buffer.from(await r.arrayBuffer()).subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
@@ -67,7 +67,7 @@ describe('document preview routes', () => {
 
   it.skipIf(!canRender)('answers 404 for a page past the end', async () => {
     const info = await crew.api('GET', `/projects/${projectId}/doc-preview?path=${q('docs/report.pdf')}`);
-    const r = await fetch(`${crew.base}/api/doc-preview/${info.key}/9`);
+    const r = await fetch(`${crew.base}/api/doc-preview/${info.key}/9`, { headers: { 'x-crew-token': crew.token } });
     expect(r.status).toBe(404);
   });
 });

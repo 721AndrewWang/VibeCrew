@@ -75,6 +75,7 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
   const [autoPaths, setAutoPaths] = useState(auto.paths.join('\n'));
   const [families, setFamilies] = useState<SkillFamily[]>(project.skillFamilies || []);
   const [passEnv, setPassEnv] = useState((project.passEnv || []).join('\n'));
+  const [localPorts, setLocalPorts] = useState((project.localPorts || []).join(', '));
   const [spec, setSpec] = useState<ProjectSpeculative>(project.speculative || DEFAULT_PROJECT_SPECULATIVE);
   const setSignal = (k: keyof ProjectSpeculative['signals'], v: boolean) => setSpec({ ...spec, signals: { ...spec.signals, [k]: v } });
   const [github, setGithub] = useState<GithubChannel>(project.github || DEFAULT_GITHUB);
@@ -111,6 +112,11 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
         skillFamilies: families,
         speculative: spec,
         ...(project.github || github.enabled ? { github } : {}),
+        // Not a port: refused by the server, which says so.
+        localPorts: localPorts
+          .split(/[\s,]+/)
+          .filter(Boolean)
+          .map(Number),
         passEnv: passEnv
           .split(/[\s,]+/)
           .map((x) => x.trim())
@@ -225,6 +231,14 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
           <label>Pass these credentials through to bots</label>
           <textarea className="input mono" rows={1} value={passEnv} placeholder="Variable names, e.g. NPM_TOKEN" onChange={(e) => setPassEnv(e.target.value)} />
           <div className="hint">Crew keeps tokens and keys from its environment out of bot sessions (Settings → Safety). Name one here only if this project's commands really need it.</div>
+        </div>
+        <div className="field span-all">
+          <label>Local services the project's code may reach</label>
+          <input className="input mono" value={localPorts} placeholder="Ports, e.g. 5432, 6379" onChange={(e) => setLocalPorts(e.target.value)} />
+          <div className="hint">
+            The dev server, test runs and bots' jobs run in a jail with a network of its own where the machine has pasta: they reach the internet, but no service on this machine's localhost (the
+            desktop, Crew, a browser's debugging port) other than the ports named here, such as a local database. Don't name a proxy: it would take the code anywhere on localhost.
+          </div>
         </div>
         {!project.workspace && <ProjectWebhook project={project} />}
         <GithubChannelSection projectId={project.id} value={github} onChange={setGithub} />

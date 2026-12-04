@@ -60,7 +60,7 @@ describe.skipIf(!claudeCli())('turn traces', () => {
   it('serves the raw rows as JSON Lines', async () => {
     const { messages } = await crew.api('GET', `/chats/${chatId}/messages?limit=5`);
     const m = messages.filter((x: any) => x.role === 'bot').at(-1);
-    const r = await fetch(`${crew.base}/api/chats/${chatId}/messages/${m.id}/trace?raw=1`);
+    const r = await fetch(`${crew.base}/api/chats/${chatId}/messages/${m.id}/trace?raw=1`, { headers: { 'x-crew-token': crew.token } });
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toContain('ndjson');
     const lines = (await r.text()).trim().split('\n');
