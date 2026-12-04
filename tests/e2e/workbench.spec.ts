@@ -3,7 +3,7 @@ import path from 'node:path';
 import { allowFailedRequest, expect, openChat, test } from './fixtures';
 
 // The right pane laid out as an editor's workbench once it is wide enough: an activity bar of views
-// (Explorer, Source Control, Testing) beside a side bar, editor tabs (Preview, Files, API), a bottom
+// (Explorer, Search, Source Control, Testing) beside a side bar, editor tabs (Preview, Files, API), a bottom
 // panel (Terminal, Problems) and a status bar. Narrower, it keeps its one-tab-at-a-time layout.
 
 const SHOTS = process.env.CREW_SHOTS;
@@ -18,7 +18,7 @@ test.describe('the workbench', () => {
     await expect(wb).toBeVisible();
 
     // Views on the left; the Explorer's tree is the Files editor's.
-    await expect(wb.locator('.wb-activity button')).toHaveCount(3);
+    await expect(wb.locator('.wb-activity button')).toHaveCount(4);
     await wb.getByRole('button', { name: 'Explorer' }).click();
     const side = wb.locator('.wb-side');
     await expect(side).toBeVisible();
@@ -201,7 +201,7 @@ test.describe('the workbench', () => {
     await expect(tabs.locator('[role="tab"].on')).toHaveText('styles.css');
     // Deleted while the page is away: after a reload its tab is gone, quietly (the reads of it are refused).
     allowFailedRequest(page, /file\?path=styles\.css/);
-    allowFailedRequest(page, /\/styles\.css$/);
+    allowFailedRequest(page, /\/styles\.css(\?|$)/);
     await page.waitForTimeout(700);
     fs.unlinkSync(path.join(b.projects[0].path, 'styles.css'));
     await page.reload();
@@ -231,7 +231,7 @@ test.describe('the workbench', () => {
     fs.writeFileSync(path.join(dir, 'main.js'), 'console.log("bot");\n');
     fs.unlinkSync(path.join(dir, 'styles.css'));
     allowFailedRequest(page, /file\?path=styles\.css/);
-    allowFailedRequest(page, /\/styles\.css$/);
+    allowFailedRequest(page, /\/styles\.css(\?|$)/);
     await openChat(page, crew, b.chats[0].id);
     await expect(page.locator('.toast', { hasText: 'main.js changed since your unsaved edits' })).toBeVisible();
     await expect(page.locator('.toast', { hasText: "styles.css isn't there any more" })).toBeVisible();

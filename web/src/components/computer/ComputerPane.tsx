@@ -12,6 +12,7 @@ import {
   Minimize2,
   Play,
   RotateCw,
+  Search,
   Send,
   Square,
   SquareTerminal,
@@ -30,6 +31,8 @@ import { ChangesTab, DiffEditor } from './ChangesTab';
 import { CloseableTab, DocTabs } from './DocTabs';
 import { FilesTab } from './FilesTab';
 import { ProblemsTab } from './ProblemsTab';
+import { QuickOpen } from './QuickOpen';
+import { SearchView } from './SearchView';
 import { TerminalTab } from './TerminalTab';
 import { TestsTab } from './TestsTab';
 
@@ -172,8 +175,10 @@ function Splitter({
   );
 }
 
-const ACTIVITY: { id: SideView; label: string; title: string; icon: typeof Globe; tab: ComputerTab }[] = [
+/** The workbench's views; `tab`: the one-tab layout's tab showing the same thing, if any. */
+const ACTIVITY: { id: SideView; label: string; title: string; icon: typeof Globe; tab?: ComputerTab }[] = [
   { id: 'explorer', label: 'Explorer', title: 'Explorer', icon: Files, tab: 'files' },
+  { id: 'search', label: 'Search', title: 'Search', icon: Search },
   { id: 'scm', label: 'Source Control', title: 'Source control', icon: GitCompareArrows, tab: 'changes' },
   { id: 'testing', label: 'Testing', title: 'Testing', icon: FlaskConical, tab: 'tests' },
 ];
@@ -221,6 +226,39 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
   const [treeSlot, setTreeSlot] = useState<HTMLElement | null>(null);
   const [liveSide, setLiveSide] = useState<number | null>(null);
   const [livePanel, setLivePanel] = useState<number | null>(null);
+  const [quickOpen, setQuickOpen] = useState(false);
+  /** Bumped by Ctrl+Shift+F: the search box takes the focus once it is on screen. */
+  const [searchFocus, setSearchFocus] = useState(0);
+  // An editor's shortcuts: Ctrl+P to open a file by name, Ctrl+Shift+F to search the project (in the
+  // workbench: a narrow pane is maximized first).
+  useEffect(() => {
+    // Also with the pane closed: the shortcut opens it.
+    if (!project || phone) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented) return;
+      // By the key's place too: on a layout without Latin letters e.key is another letter.
+      const k = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : e.code === 'KeyP' ? 'p' : e.code === 'KeyF' ? 'f' : '';
+      if (k === 'p' && !e.shiftKey) {
+        // In the terminal Ctrl+P is the shell's (the previous command).
+        if (e.target instanceof Element && e.target.closest('.xterm')) return;
+        // Never the browser's Print dialog; with a dialog open (that one answers keys), nothing else.
+        e.preventDefault();
+        if (document.querySelector('.modal-backdrop, .qo-backdrop')) return;
+        if (!visible) setComputer({ open: true });
+        setQuickOpen(true);
+      } else if (k === 'f' && e.shiftKey) {
+        if (document.querySelector('.modal-backdrop, .qo-backdrop')) return;
+        e.preventDefault();
+        // The search is in the workbench: a pane too narrow for it is maximized. A closed pane has no
+        // width yet; it opens at its share of the window.
+        const narrow = visible ? !wide : (window.innerWidth * computer.width) / 100 < WIDE;
+        setComputer({ open: true, side: 'search', ...(narrow ? { maximized: true } : {}) });
+        setSearchFocus(Date.now());
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [visible, project, phone, wide, computer.width]);
   // The badge counts errors from the first look: load what the dev server printed before this page
   // did, and again after a reconnect (the server may have restarted meanwhile).
   useEffect(() => {
@@ -352,13 +390,13 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
                   key={a.id}
                   aria-pressed={side === a.id}
                   title={a.title}
-                  aria-label={labelOf(a.tab, a.label)}
+                  aria-label={a.tab ? labelOf(a.tab, a.label) : a.label}
                   className={cx('comp-tab', 'wb-act', side === a.id && 'on')}
                   onClick={() => setComputer({ side: side === a.id ? null : a.id })}
                 >
                   <a.icon size={20} />
                   <span className="comp-tab-label">{a.label}</span>
-                  {badge(a.tab)}
+                  {a.tab && badge(a.tab)}
                 </button>
               ))}
             </div>
@@ -367,6 +405,9 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
             {wide && <div className="wb-side-title">{ACTIVITY.find((a) => a.id === side)?.title.toUpperCase()}</div>}
             <div className="wb-side-body">
               <div ref={setTreeSlot} className={cx('comp-panel', 'wb-explorer', !(wide && side === 'explorer') && 'hidden')} />
+              <div className={cx('comp-panel', !(wide && side === 'search') && 'hidden')}>
+                <SearchView key={project.id} project={project} active={visible && wide && side === 'search'} focus={searchFocus} />
+              </div>
               <div className={slot('changes')}>
                 <ChangesTab key={project.id} chat={chat} project={project} active={onScreen('changes')} asEditors={wide} />
               </div>
@@ -512,6 +553,7 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
           <DevControls projectId={project.id} />
         </footer>
       )}
+      {quickOpen && project && <QuickOpen projectId={project.id} onClose={() => setQuickOpen(false)} />}
     </section>
   );
 }

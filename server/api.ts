@@ -40,6 +40,7 @@ import { logger } from './log';
 import { botStatuses, invalidateAllSessions, invalidateProject, resetChat, resolveApproval, sendUserMessage, setPreviewPage, stopChat } from './orchestrator';
 import { noteEditorWrite } from './outsideEdits';
 import { ensurePreview, previewInfos, restartPreviews } from './preview';
+import { listProjectFiles, searchProject } from './projectSearch';
 import {
   allProjects,
   chatProjectId,
@@ -679,6 +680,26 @@ export function apiRouter() {
   channelRoutes(r);
 
   r.get('/projects/:id/tree', (req, res) => res.json(listDir(getProject(req.params.id), str(req.query.path))));
+  r.get('/projects/:id/files', async (req, res) => res.json(await listProjectFiles(getProject(req.params.id))));
+  r.get('/projects/:id/search', async (req, res) => {
+    // The page asks again as the query changes: a search nobody waits for stops.
+    let gone = false;
+    res.on('close', () => {
+      gone = true;
+    });
+    res.json(
+      await searchProject(
+        getProject(req.params.id),
+        {
+          query: str(req.query.q).slice(0, 500),
+          regex: req.query.regex === '1',
+          matchCase: req.query.case === '1',
+          wholeWord: req.query.word === '1',
+        },
+        () => gone,
+      ),
+    );
+  });
   r.get('/projects/:id/file', (req, res) => res.json(readProjectFile(getProject(req.params.id), str(req.query.path))));
   r.put('/projects/:id/file', (req, res) => {
     const project = getProject(req.params.id);

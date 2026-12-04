@@ -64,9 +64,10 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, {
     method,
+    signal,
     headers: body !== undefined ? { 'content-type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     credentials: 'same-origin',
@@ -127,6 +128,26 @@ export interface TurnDiff {
 }
 
 /** A file's changes: a unified diff, or for Word and PowerPoint files their text before and after. */
+export interface SearchQuery {
+  query: string;
+  regex?: boolean;
+  matchCase?: boolean;
+  wholeWord?: boolean;
+}
+
+export interface SearchMatch {
+  line: number;
+  col: number;
+  len: number;
+  text: string;
+  at: number;
+}
+
+export interface SearchResult {
+  files: { path: string; matches: SearchMatch[] }[];
+  truncated: boolean;
+}
+
 export interface FileDiff {
   diff: string;
   /** null: the file isn't there; missing (undefined): it couldn't be read. */
@@ -220,6 +241,9 @@ export const api = {
   terminals: (id: string) => get<{ id: string; title: string; exited: boolean }[]>(`/api/projects/${id}/terminals`),
   git: (id: string) => get<GitStatus>(`/api/projects/${id}/git`),
   gitDiff: (id: string, path: string) => get<FileDiff>(`/api/projects/${id}/git/diff?path=${q(path)}`),
+  projectFiles: (id: string) => get<{ files: string[]; truncated: boolean }>(`/api/projects/${id}/files`),
+  search: (id: string, o: SearchQuery, signal?: AbortSignal) =>
+    request<SearchResult>('GET', `/api/projects/${id}/search?q=${q(o.query)}${o.regex ? '&regex=1' : ''}${o.matchCase ? '&case=1' : ''}${o.wholeWord ? '&word=1' : ''}`, undefined, signal),
   commit: (id: string, message: string) => post<GitStatus>(`/api/projects/${id}/git/commit`, { message }),
   screenshot: (id: string, path: string, device: string, fullPage = false) => post<UploadResult>(`/api/projects/${id}/screenshot`, { path, device, fullPage }),
   fs: (path?: string) => get<{ path: string; parent: string | null; home: string; entries: { name: string; path: string; isProject: boolean }[] }>(`/api/fs${path ? `?path=${q(path)}` : ''}`),
