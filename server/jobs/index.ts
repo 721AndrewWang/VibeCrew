@@ -4,13 +4,13 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { isJobRunning } from '../../shared/status';
 import type { BackgroundJob, JobLog } from '../../shared/types';
 import type { AgentSession, TurnHooks } from '../agents/session';
 import type { TurnStream } from '../agents/stream';
 import { bus } from '../bus';
 import { type CleanEnvOptions, DATA } from '../config';
+import type { Options } from '../engines/types';
 import { redact } from '../hardening/redactor';
 import { runLogged } from '../layers/turn';
 import { logger } from '../log';
@@ -189,7 +189,7 @@ export interface TaskSpec {
   session(jobId: string): AgentSession;
   content: string;
   /** The tool gate: the bot's own, its approval cards in the sub-task's transcript; `jobId` names it in the audit log. */
-  hooks(stream: TurnStream, status: (waiting: string | null) => void, jobId: string): Omit<TurnHooks, 'onMessage'>;
+  hooks(stream: TurnStream, status: (waiting: string | null) => void, jobId: string): Omit<TurnHooks, 'onEvent'>;
 }
 
 /** Starts a sub-task: one turn of a background session of the same bot, kept in its own log. */

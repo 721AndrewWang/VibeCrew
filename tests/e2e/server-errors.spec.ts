@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, openChat, test } from './fixtures';
+import { allowServerError, expect, openChat, test } from './fixtures';
 
 // Errors in the dev server's output: a badge on the Terminal tab, a list beside the output, the
 // project's lines to open, and an error to attach to a message (server/logErrors).
@@ -23,6 +23,8 @@ server.listen(0, () => console.log('ready on http://localhost:' + server.address
 `;
 
 test('dev server errors show beside the output, open where they happened, and attach to a message', async ({ page, crew }) => {
+  // The preview answers its "dev server hasn't started yet" page (a 503 by design) while the dev server starts.
+  allowServerError(page, /^http:\/\/127\.0\.0\.1:\d+\/$/, ['x-crew-preview', 'dev-server-not-started']);
   const b = await crew.api('GET', '/bootstrap');
   const project = b.projects[0];
   const chatId = b.chats[0].id;

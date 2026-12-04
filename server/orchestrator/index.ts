@@ -1,5 +1,4 @@
 import os from 'node:os';
-import type { CanUseTool, McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
 import type { Attachment, Bot, Chat, ChatMessage, MessageTrigger, Project, Trigger } from '../../shared/types';
 import { type CrewContext, crewServer, draftAction } from '../agents/crewTools';
 import { permissionModeFor } from '../agents/permissions';
@@ -17,6 +16,7 @@ import { botModel } from '../claudeAuth';
 import { FAKE_AGENT } from '../config';
 import { withPageText } from '../docPreview';
 import type { DraftFields } from '../drafts';
+import type { CanUseTool, McpServerConfig } from '../engines/types';
 import { recordFriction } from '../friction';
 import { autoCommit, commitSubject, gitError } from '../gitops';
 import { type Delivery, forgetChatJobs, jobsRunningIn, onJobDone, outputOf, runningJobs, stopChatJobs } from '../jobs';
@@ -698,7 +698,7 @@ async function runTurn(job: Job) {
   const cwd = project?.path || os.homedir();
   const gate = permissionGate({ chat, bot, project, cwd, stream });
   const hooks = {
-    onMessage: (m: Parameters<TurnStream['handle']>[0]) => stream.handle(m),
+    onEvent: (e: Parameters<TurnStream['handle']>[0]) => stream.handle(e),
     beforeEdit: (fp: string | undefined) => recorder?.beforeEdit(fp),
     canUseTool: gate,
   };

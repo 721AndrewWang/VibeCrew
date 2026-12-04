@@ -1,0 +1,854 @@
+{
+  "streamed thinking, text and a tool call whose input arrives in pieces": {
+    "parts": [
+      {
+        "type": "thinking",
+        "text": "Let me look."
+      },
+      {
+        "type": "text",
+        "text": "Checking the files."
+      },
+      {
+        "type": "tool",
+        "id": "t1",
+        "name": "Bash",
+        "input": {
+          "command": "ls -la"
+        },
+        "status": "done",
+        "startedAt": "<time>",
+        "result": "README.md\nsrc",
+        "endedAt": "<time>"
+      },
+      {
+        "type": "text",
+        "text": "Done."
+      }
+    ],
+    "status": "done",
+    "error": null,
+    "meta": {
+      "sessionCostUsd": 0.0123,
+      "sessionTokens": {
+        "input": 120,
+        "cacheRead": 20,
+        "cacheWrite": 10,
+        "output": 130
+      },
+      "durationMs": 4567,
+      "numTurns": 3,
+      "model": "claude-haiku"
+    },
+    "finalText": "Checking the files.\n\nDone.",
+    "events": [
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 0,
+        "part": {
+          "type": "thinking",
+          "text": "Let me look."
+        }
+      },
+      {
+        "t": "msg_text",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 0,
+        "delta": "Let me "
+      },
+      {
+        "t": "msg_text",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 0,
+        "delta": "look."
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 1,
+        "part": {
+          "type": "text",
+          "text": "Checking the files."
+        }
+      },
+      {
+        "t": "msg_text",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 1,
+        "delta": " the files."
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 2,
+        "part": {
+          "type": "tool",
+          "id": "t1",
+          "name": "Bash",
+          "input": {
+            "command": "ls -la"
+          },
+          "status": "done",
+          "startedAt": "<time>",
+          "result": "README.md\nsrc",
+          "endedAt": "<time>"
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 2,
+        "part": {
+          "type": "tool",
+          "id": "t1",
+          "name": "Bash",
+          "input": {
+            "command": "ls -la"
+          },
+          "status": "done",
+          "startedAt": "<time>",
+          "result": "README.md\nsrc",
+          "endedAt": "<time>"
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 2,
+        "part": {
+          "type": "tool",
+          "id": "t1",
+          "name": "Bash",
+          "input": {
+            "command": "ls -la"
+          },
+          "status": "done",
+          "startedAt": "<time>",
+          "result": "README.md\nsrc",
+          "endedAt": "<time>"
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 2,
+        "part": {
+          "type": "tool",
+          "id": "t1",
+          "name": "Bash",
+          "input": {
+            "command": "ls -la"
+          },
+          "status": "done",
+          "startedAt": "<time>",
+          "result": "README.md\nsrc",
+          "endedAt": "<time>"
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 3,
+        "part": {
+          "type": "text",
+          "text": "Done."
+        }
+      },
+      {
+        "t": "msg_text",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 3,
+        "delta": "Done."
+      }
+    ],
+    "activity": [["thinking", null], ["tool", "Bash"], ["tool", "Bash · 2s"], ["thinking", null], ["thinking", null]]
+  },
+  "a complete message that did not stream, with MCP and server tools": {
+    "parts": [
+      {
+        "type": "text",
+        "text": "Not streamed."
+      },
+      {
+        "type": "tool",
+        "id": "t2",
+        "name": "mcp__crew__run_tests",
+        "input": {
+          "file": "a.test.ts"
+        },
+        "status": "done",
+        "parent": null,
+        "startedAt": "<time>",
+        "result": "all passed",
+        "endedAt": "<time>"
+      },
+      {
+        "type": "tool",
+        "id": "t3",
+        "name": "web_search",
+        "input": {
+          "query": "x"
+        },
+        "status": "done",
+        "parent": null,
+        "startedAt": "<time>",
+        "result": "results",
+        "endedAt": "<time>"
+      }
+    ],
+    "status": "done",
+    "error": null,
+    "meta": {
+      "sessionCostUsd": 0.0123,
+      "sessionTokens": {
+        "input": 120,
+        "cacheRead": 20,
+        "cacheWrite": 10,
+        "output": 130
+      },
+      "durationMs": 4567,
+      "numTurns": 1,
+      "model": "claude-haiku"
+    },
+    "finalText": "Not streamed.",
+    "events": [
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 0,
+        "part": {
+          "type": "text",
+          "text": "Not streamed."
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 1,
+        "part": {
+          "type": "tool",
+          "id": "t2",
+          "name": "mcp__crew__run_tests",
+          "input": {
+            "file": "a.test.ts"
+          },
+          "status": "done",
+          "parent": null,
+          "startedAt": "<time>",
+          "result": "all passed",
+          "endedAt": "<time>"
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 2,
+        "part": {
+          "type": "tool",
+          "id": "t3",
+          "name": "web_search",
+          "input": {
+            "query": "x"
+          },
+          "status": "done",
+          "parent": null,
+          "startedAt": "<time>",
+          "result": "results",
+          "endedAt": "<time>"
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 1,
+        "part": {
+          "type": "tool",
+          "id": "t2",
+          "name": "mcp__crew__run_tests",
+          "input": {
+            "file": "a.test.ts"
+          },
+          "status": "done",
+          "parent": null,
+          "startedAt": "<time>",
+          "result": "all passed",
+          "endedAt": "<time>"
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 2,
+        "part": {
+          "type": "tool",
+          "id": "t3",
+          "name": "web_search",
+          "input": {
+            "query": "x"
+          },
+          "status": "done",
+          "parent": null,
+          "startedAt": "<time>",
+          "result": "results",
+          "endedAt": "<time>"
+        }
+      }
+    ],
+    "activity": [["tool", "mcp__crew__run_tests"], ["tool", "web_search"], ["thinking", null], ["thinking", null]]
+  },
+  "a subagent's tool calls nest under its parent, and its stream events are ignored": {
+    "parts": [
+      {
+        "type": "tool",
+        "id": "task1",
+        "name": "Task",
+        "input": {
+          "prompt": "look around"
+        },
+        "status": "done",
+        "parent": null,
+        "startedAt": "<time>",
+        "result": "the subagent found it",
+        "endedAt": "<time>"
+      },
+      {
+        "type": "tool",
+        "id": "t4",
+        "name": "Read",
+        "input": {
+          "file_path": "/x"
+        },
+        "status": "done",
+        "parent": "task1",
+        "startedAt": "<time>",
+        "result": "contents",
+        "endedAt": "<time>"
+      }
+    ],
+    "status": "done",
+    "error": null,
+    "meta": {
+      "sessionCostUsd": 0.0123,
+      "sessionTokens": {
+        "input": 120,
+        "cacheRead": 20,
+        "cacheWrite": 10,
+        "output": 130
+      },
+      "durationMs": 4567,
+      "numTurns": 3,
+      "model": "claude-haiku"
+    },
+    "finalText": "",
+    "events": [
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 0,
+        "part": {
+          "type": "tool",
+          "id": "task1",
+          "name": "Task",
+          "input": {
+            "prompt": "look around"
+          },
+          "status": "done",
+          "parent": null,
+          "startedAt": "<time>",
+          "result": "the subagent found it",
+          "endedAt": "<time>"
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 1,
+        "part": {
+          "type": "tool",
+          "id": "t4",
+          "name": "Read",
+          "input": {
+            "file_path": "/x"
+          },
+          "status": "done",
+          "parent": "task1",
+          "startedAt": "<time>",
+          "result": "contents",
+          "endedAt": "<time>"
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 1,
+        "part": {
+          "type": "tool",
+          "id": "t4",
+          "name": "Read",
+          "input": {
+            "file_path": "/x"
+          },
+          "status": "done",
+          "parent": "task1",
+          "startedAt": "<time>",
+          "result": "contents",
+          "endedAt": "<time>"
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 0,
+        "part": {
+          "type": "tool",
+          "id": "task1",
+          "name": "Task",
+          "input": {
+            "prompt": "look around"
+          },
+          "status": "done",
+          "parent": null,
+          "startedAt": "<time>",
+          "result": "the subagent found it",
+          "endedAt": "<time>"
+        }
+      }
+    ],
+    "activity": [["tool", "Task"], ["thinking", null], ["thinking", null]]
+  },
+  "a failed tool call, an image in a result, and a result longer than the cap": {
+    "parts": [
+      {
+        "type": "tool",
+        "id": "t5",
+        "name": "Bash",
+        "input": {
+          "command": "false"
+        },
+        "status": "error",
+        "parent": null,
+        "startedAt": "<time>",
+        "result": "exit 1",
+        "endedAt": "<time>"
+      },
+      {
+        "type": "tool",
+        "id": "t6",
+        "name": "mcp__crew__screenshot",
+        "input": {},
+        "status": "done",
+        "parent": null,
+        "startedAt": "<time>",
+        "result": "Screenshot taken",
+        "endedAt": "<time>",
+        "images": ["<upload>"]
+      },
+      {
+        "type": "tool",
+        "id": "t7",
+        "name": "Read",
+        "input": {
+          "file_path": "/big"
+        },
+        "status": "done",
+        "parent": null,
+        "startedAt": "<time>",
+        "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n…(30000 characters in total)",
+        "endedAt": "<time>"
+      }
+    ],
+    "status": "done",
+    "error": null,
+    "meta": {
+      "sessionCostUsd": 0.0123,
+      "sessionTokens": {
+        "input": 120,
+        "cacheRead": 20,
+        "cacheWrite": 10,
+        "output": 130
+      },
+      "durationMs": 4567,
+      "numTurns": 3,
+      "model": "claude-haiku"
+    },
+    "finalText": "",
+    "events": [
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 0,
+        "part": {
+          "type": "tool",
+          "id": "t5",
+          "name": "Bash",
+          "input": {
+            "command": "false"
+          },
+          "status": "error",
+          "parent": null,
+          "startedAt": "<time>",
+          "result": "exit 1",
+          "endedAt": "<time>"
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 1,
+        "part": {
+          "type": "tool",
+          "id": "t6",
+          "name": "mcp__crew__screenshot",
+          "input": {},
+          "status": "done",
+          "parent": null,
+          "startedAt": "<time>",
+          "result": "Screenshot taken",
+          "endedAt": "<time>",
+          "images": ["<upload>"]
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 2,
+        "part": {
+          "type": "tool",
+          "id": "t7",
+          "name": "Read",
+          "input": {
+            "file_path": "/big"
+          },
+          "status": "done",
+          "parent": null,
+          "startedAt": "<time>",
+          "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n…(30000 characters in total)",
+          "endedAt": "<time>"
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 0,
+        "part": {
+          "type": "tool",
+          "id": "t5",
+          "name": "Bash",
+          "input": {
+            "command": "false"
+          },
+          "status": "error",
+          "parent": null,
+          "startedAt": "<time>",
+          "result": "exit 1",
+          "endedAt": "<time>"
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 1,
+        "part": {
+          "type": "tool",
+          "id": "t6",
+          "name": "mcp__crew__screenshot",
+          "input": {},
+          "status": "done",
+          "parent": null,
+          "startedAt": "<time>",
+          "result": "Screenshot taken",
+          "endedAt": "<time>",
+          "images": ["<upload>"]
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 2,
+        "part": {
+          "type": "tool",
+          "id": "t7",
+          "name": "Read",
+          "input": {
+            "file_path": "/big"
+          },
+          "status": "done",
+          "parent": null,
+          "startedAt": "<time>",
+          "result": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n…(30000 characters in total)",
+          "endedAt": "<time>"
+        }
+      }
+    ],
+    "activity": [["tool", "Bash"], ["tool", "mcp__crew__screenshot"], ["tool", "Read"], ["thinking", null], ["thinking", null], ["thinking", null], ["thinking", null]]
+  },
+  "compacting, then the turn ends at the maximum number of turns with a tool still running": {
+    "parts": [
+      {
+        "type": "tool",
+        "id": "t8",
+        "name": "Bash",
+        "input": {
+          "command": "sleep 100"
+        },
+        "status": "error",
+        "parent": null,
+        "startedAt": "<time>",
+        "endedAt": "<time>"
+      }
+    ],
+    "status": "error",
+    "error": "Reached the maximum number of turns.",
+    "meta": {
+      "sessionCostUsd": 0.0123,
+      "sessionTokens": {
+        "input": 120,
+        "cacheRead": 20,
+        "cacheWrite": 10,
+        "output": 130
+      },
+      "durationMs": 4567,
+      "numTurns": 3,
+      "model": "claude-haiku"
+    },
+    "finalText": "",
+    "events": [
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 0,
+        "part": {
+          "type": "tool",
+          "id": "t8",
+          "name": "Bash",
+          "input": {
+            "command": "sleep 100"
+          },
+          "status": "error",
+          "parent": null,
+          "startedAt": "<time>",
+          "endedAt": "<time>"
+        }
+      }
+    ],
+    "activity": [["thinking", "Compacting context…"], ["tool", "Bash"]]
+  },
+  "an error code on the message and an error result": {
+    "parts": [
+      {
+        "type": "text",
+        "text": "Partial answer"
+      }
+    ],
+    "status": "error",
+    "error": "Hit a usage limit. Please try again later.",
+    "meta": {
+      "sessionCostUsd": 0.0123,
+      "sessionTokens": {
+        "input": 120,
+        "cacheRead": 20,
+        "cacheWrite": 10,
+        "output": 130
+      },
+      "durationMs": 4567,
+      "numTurns": 3,
+      "model": "claude-haiku"
+    },
+    "finalText": "Partial answer",
+    "events": [
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 0,
+        "part": {
+          "type": "text",
+          "text": "Partial answer"
+        }
+      }
+    ],
+    "activity": []
+  },
+  "a result that is an error with text": {
+    "parts": [
+      {
+        "type": "text",
+        "text": "Hm."
+      }
+    ],
+    "status": "error",
+    "error": "The API key is invalid.",
+    "meta": {
+      "sessionCostUsd": 0.0123,
+      "sessionTokens": {
+        "input": 120,
+        "cacheRead": 20,
+        "cacheWrite": 10,
+        "output": 130
+      },
+      "durationMs": 4567,
+      "numTurns": 3,
+      "model": "claude-haiku"
+    },
+    "finalText": "Hm.",
+    "events": [
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 0,
+        "part": {
+          "type": "text",
+          "text": "Hm."
+        }
+      }
+    ],
+    "activity": []
+  },
+  "edge cases: no message id, unknown blocks, deltas for no part, string and text-only user content": {
+    "parts": [
+      {
+        "type": "text",
+        "text": "Shown"
+      },
+      {
+        "type": "text",
+        "text": "Complete."
+      }
+    ],
+    "status": "done",
+    "error": null,
+    "meta": {
+      "sessionCostUsd": 0.0123,
+      "sessionTokens": {
+        "input": 120,
+        "cacheRead": 20,
+        "cacheWrite": 10,
+        "output": 130
+      },
+      "durationMs": 4567,
+      "numTurns": 3,
+      "model": "claude-haiku"
+    },
+    "finalText": "Shown\n\nComplete.",
+    "events": [
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 0,
+        "part": {
+          "type": "text",
+          "text": "Shown"
+        }
+      },
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 1,
+        "part": {
+          "type": "text",
+          "text": "Complete."
+        }
+      }
+    ],
+    "activity": [["thinking", null], ["thinking", null]]
+  },
+  "a subagent's error, and a result with no usage or cost": {
+    "parts": [
+      {
+        "type": "tool",
+        "id": "task2",
+        "name": "Task",
+        "input": {},
+        "status": "error",
+        "parent": null,
+        "startedAt": "<time>",
+        "endedAt": "<time>"
+      }
+    ],
+    "status": "error",
+    "error": "The model service is busy. Please try again later.",
+    "meta": {
+      "sessionCostUsd": "<undefined>",
+      "sessionTokens": {
+        "input": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "output": 0
+      },
+      "durationMs": 10,
+      "numTurns": 1,
+      "model": "<undefined>"
+    },
+    "finalText": "",
+    "events": [
+      {
+        "t": "msg_part",
+        "chatId": "chat1",
+        "id": "msg1",
+        "index": 0,
+        "part": {
+          "type": "tool",
+          "id": "task2",
+          "name": "Task",
+          "input": {},
+          "status": "error",
+          "parent": null,
+          "startedAt": "<time>",
+          "endedAt": "<time>"
+        }
+      }
+    ],
+    "activity": [["tool", "Task"]]
+  },
+  "an empty success result that is still an error": {
+    "parts": [],
+    "status": "error",
+    "error": "Something went wrong.",
+    "meta": {
+      "sessionCostUsd": 0.0123,
+      "sessionTokens": {
+        "input": 120,
+        "cacheRead": 20,
+        "cacheWrite": 10,
+        "output": 130
+      },
+      "durationMs": 4567,
+      "numTurns": 3,
+      "model": "claude-haiku"
+    },
+    "finalText": "",
+    "events": [],
+    "activity": []
+  }
+}

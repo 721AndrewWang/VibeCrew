@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, openChat, test } from './fixtures';
+import { allowServerError, expect, openChat, test } from './fixtures';
 
 // The API tab: a request to the project's own dev server, its response, the errors the server printed
 // meanwhile, and the exchange attached to a message (server/apiRequest).
@@ -25,6 +25,8 @@ server.listen(0, () => console.log('ready on http://localhost:' + server.address
 `;
 
 test('sends a request to the dev server, shows the response and the server errors, and attaches it', async ({ page, crew }) => {
+  // The preview answers its "dev server hasn't started yet" page (a 503 by design) while the dev server starts.
+  allowServerError(page, /^http:\/\/127\.0\.0\.1:\d+\/$/, ['x-crew-preview', 'dev-server-not-started']);
   const b = await crew.api('GET', '/bootstrap');
   const project = b.projects[0];
   fs.writeFileSync(path.join(project.path, 'package.json'), JSON.stringify({ name: 'api', private: true, scripts: { dev: 'node server.mjs' } }));

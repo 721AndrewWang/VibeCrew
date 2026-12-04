@@ -6,9 +6,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import type { SpeculativeCheck } from '../../shared/types';
 import type { CleanEnvOptions } from '../config';
+import type { Options } from '../engines/types';
 import { runDirect, runSandboxed } from '../jobs/runner';
 import { gitIn } from '../projects';
 

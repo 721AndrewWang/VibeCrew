@@ -58,7 +58,7 @@ describe.skipIf(process.platform !== 'linux' || !claudeCli() || !findTrustedBin(
     try {
       // Claude Code checks and runs bwrap as it starts, before it asks the model anything (whether or
       // not the sandbox can start on this machine): once a request has come in, it has.
-      void session.run('hi', { onMessage: () => {}, canUseTool: async () => ({ behavior: 'deny', message: 'no' }), beforeEdit: () => {} }).catch(() => {});
+      void session.run('hi', { onEvent: () => {}, canUseTool: async () => ({ behavior: 'deny', message: 'no' }), beforeEdit: () => {} }).catch(() => {});
       const until = Date.now() + 60_000;
       while (!mock.requests.length && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
       expect(mock.requests.length).toBeGreaterThan(0);
@@ -79,7 +79,7 @@ describe.skipIf(process.platform !== 'linux')('a sandboxed session without a tru
         { cwd: os.tmpdir(), systemAppend: '', permissionMode: 'default', allowRules: [], askRules: [], sandbox: sandboxSettings([]), mcpServers: {}, settingSources: [], env: cleanEnv() },
         () => {},
       );
-      await expect(session.run('hi', { onMessage: () => {}, canUseTool: async () => ({ behavior: 'deny', message: 'no' }), beforeEdit: () => {} })).rejects.toThrow(/sandbox cannot start.*CREW_BWRAP/);
+      await expect(session.run('hi', { onEvent: () => {}, canUseTool: async () => ({ behavior: 'deny', message: 'no' }), beforeEdit: () => {} })).rejects.toThrow(/sandbox cannot start.*CREW_BWRAP/);
       session.close();
     } finally {
       if (saved === undefined) delete process.env.CREW_BWRAP;
