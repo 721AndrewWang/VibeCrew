@@ -344,7 +344,7 @@ function attachmentBlock(a: Attachment, budget = { left: PAGE_TEXT_BUDGET }): st
               ? "After changing the code, if you have the run_tests tool, check your fix with it, with no files: the project's own test command runs them all. The user sees the result in the Tests tab."
               : notAFile(String(a.file))
                 ? 'After changing the code, if you have the run_tests tool, check your fix with it, with no files: the report named no file for this test, so run them all. The user sees the result in the Tests tab.'
-                : `After changing the code, if you have the run_tests tool, check your fix with it (files: ${JSON.stringify([String(a.file)])}): the user sees the result in the Tests tab. Otherwise run just this one test in a shell: ${singleTestCommand(a.runner, String(a.file), a.line, a.titles)}`,
+                : `After changing the code, if you have the run_tests tool, check your fix with it (files: ${JSON.stringify([String(a.file)])}): the user sees the result in the Tests tab. Otherwise ${((c) => (c ? `run just this one test in a shell: ${c}` : "run this test file with the project's test runner, from the folder its package.json is in."))(singleTestCommand(a.runner, String(a.file), a.line, a.titles))}`,
           ),
         ),
       ];

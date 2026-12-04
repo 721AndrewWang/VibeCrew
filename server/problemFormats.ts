@@ -5,6 +5,7 @@
 // only when that file is in the project; any other goes in a group named after its tool.
 // Pure, apart from `exists`, which says whether a project-relative path is a file.
 
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROBLEM_LIMIT } from '../shared/defaults';
 import type { CheckTool, Problem, ProblemCounts, ProblemFile, ProblemSeverity } from '../shared/types';
@@ -45,10 +46,12 @@ class Collector {
   readonly counts: ProblemCounts = { errors: 0, warnings: 0, notes: 0 };
   readonly exists: (rel: string) => boolean;
 
+  /** `base` is the folder relative paths are named from: the checker's (a part's), the project's by default. */
   constructor(
     private tool: CheckTool,
     private root: string,
     exists: (rel: string) => boolean,
+    private base = root,
   ) {
     this.exists = cached(exists);
   }
@@ -68,7 +71,7 @@ class Collector {
     if (this.full) return;
     // No file has a path this long; cut first, so a report can't make each problem cost much.
     const where = given && given.length > MAX_PATH ? `${given.slice(0, MAX_PATH)}…` : given;
-    const rel = where && where.length <= MAX_PATH ? inProject(where, this.root) : null;
+    const rel = where && where.length <= MAX_PATH ? inProject(path.isAbsolute(where) || this.base === this.root ? where : path.join(this.base, where), this.root) : null;
     let file: string;
     let problem = p;
     if (rel && this.exists(rel)) file = rel;
@@ -253,8 +256,8 @@ const TSC_AT = /^(.{1,1000}?)\((\d{1,7}),(\d{1,7})\): (error|warning|message) (T
 const TSC_GLOBAL = /^(error|warning|message) (TS\d{1,6}): (.*)$/;
 
 /** The TypeScript compiler's output (`tsc --noEmit --pretty false`, or with colours). */
-export function parseTscOutput(text: string, root: string, exists: (rel: string) => boolean): ProblemReport {
-  const out = new Collector('tsc', root, exists);
+export function parseTscOutput(text: string, root: string, exists: (rel: string) => boolean, base = root): ProblemReport {
+  const out = new Collector('tsc', root, exists, base);
   let pending: { where?: string; p: Omit<Problem, 'id'> } | null = null;
   const flush = () => {
     if (pending) out.add(pending.where, { ...pending.p, message: cut(pending.p.message, PROBLEM_LIMIT.message) });

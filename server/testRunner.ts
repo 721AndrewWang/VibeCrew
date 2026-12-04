@@ -9,15 +9,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { notAFile } from '../shared/defaults';
-import type { Project, TestFileResult, TestRunner, TestRunState } from '../shared/types';
+import type { Project, TestFileResult, TestRunner, TestRunState, TestTarget } from '../shared/types';
 import { bus } from './bus';
 import type { CleanEnvOptions } from './config';
 import { readFileIn, readSmallText, realInProject, stampOf } from './confinedRead';
 import { killGroup, spawnGroup } from './procs';
-import { configOf, getProject, HttpError, needsInstall, packageManager, readPackageJson, relInProject, resolveInProject } from './projects';
+import { findParts, inPart, jsNeedsInstall, nodeModulesOf, partOf, partOfFile, pmOf, rootOf } from './projectParts';
+import { configOf, getProject, HttpError, readPackageJson, relInProject, resolveInProject } from './projects';
 import { agentEnvOptions } from './safety';
 import { fileExists, parseAnyReport, parseJUnitXml } from './testFormats';
-import { parsePlaywrightReport, parseVitestReport, playwrightRunErrors, readReport, testCounts } from './testReport';
+import { parsePlaywrightReport, parseVitestReport, playwrightRunErrors, readReport, rebaseResults, testCounts } from './testReport';
 
 const MAX_LOG = 200_000;
 const MAX_FILES = 200;
@@ -71,12 +72,39 @@ export function usesPytest(dir: string): boolean {
  * knows what to run, and running the detected ones as well could run the same tests twice.
  */
 export function testRunners(project: Project): TestRunner[] {
+  return [...new Set(testTargets(project).map((t) => t.runner))];
+}
+
+/**
+ * Each runner with the folder it runs in: the root's, then each part's that the root lacks (a
+ * runner at the root covers the whole tree: a workspace config, pytest's own discovery).
+ */
+export function testTargets(project: Project): TestTarget[] {
   const conf = configOf(project);
-  if (conf.testCommand && conf.testReport) return ['custom'];
-  const pkg = readPackageJson(project.path);
+  if (conf.testCommand && conf.testReport) return [{ runner: 'custom', dir: '' }];
+  const root = detectedRunners(project.path);
+  const out: TestTarget[] = root.map((runner) => ({ runner, dir: '' }));
+  for (const dir of findParts(project.path)) for (const runner of detectedRunners(path.join(project.path, dir))) if (!root.includes(runner)) out.push({ runner, dir });
+  return out;
+}
+
+/** The arguments of a test script that is `bun test …` and nothing more (plain words only), or null when it isn't one. */
+export function bunTestArgs(pkg: any): string[] | null {
+  const script = typeof pkg?.scripts?.test === 'string' ? pkg.scripts.test.trim() : '';
+  const m = /^bun test(?:\s+(.*))?$/.exec(script);
+  if (!m) return null;
+  const words = (m[1] ?? '').split(/\s+/).filter(Boolean);
+  // Only words a shell reads as they are: anything else (&&, $x, quotes) and the script is run without them.
+  return words.every((w) => /^[\w./@:=*,+-]+$/.test(w)) ? words : [];
+}
+
+/** The runners a folder has by itself: from its package.json's dependencies and test script, and its Python configuration. */
+function detectedRunners(dir: string): TestRunner[] {
+  const pkg = readPackageJson(dir);
   const deps = { ...(pkg?.dependencies || {}), ...(pkg?.devDependencies || {}) };
   const out: TestRunner[] = JS_RUNNERS.filter((r) => typeof deps[PACKAGES[r]] === 'string');
-  if (usesPytest(project.path)) out.push('pytest');
+  if (bunTestArgs(pkg)) out.push('bun');
+  if (usesPytest(dir)) out.push('pytest');
   return out;
 }
 
@@ -92,9 +120,14 @@ function reportStamp(project: Project): string | undefined {
 /** A program in the project's virtualenv (its own, or the original project's), quoted for a shell; null when there is none. */
 export function venvBin(project: Project, bin: string): string | null {
   for (const venv of ['.venv', 'venv']) if (fs.existsSync(path.join(project.path, venv, 'bin', bin))) return shellQuote(`./${venv}/bin/${bin}`);
-  // An isolated workspace has no virtualenv of its own (it is not in git): the project's serves.
-  const parent = configOf(project).path;
-  if (parent !== project.path) for (const venv of ['.venv', 'venv']) if (fs.existsSync(path.join(parent, venv, 'bin', bin))) return shellQuote(path.join(parent, venv, 'bin', bin));
+  // A part without one uses the project's (a uv workspace has one at its root). An isolated
+  // workspace has none of its own (it is not in git): the original project's serves, the part's then the root's.
+  const { root, dir } = rootOf(project);
+  // configOf gives the original project only for a workspace; otherwise the project (or part) itself.
+  const original = project.workspace ? configOf(project).path : root;
+  const places = original === root ? [root] : [root, path.join(original, dir), original];
+  for (const at of new Set(places))
+    if (at !== project.path) for (const venv of ['.venv', 'venv']) if (fs.existsSync(path.join(at, venv, 'bin', bin))) return shellQuote(path.join(at, venv, 'bin', bin));
   return null;
 }
 
@@ -141,9 +174,16 @@ export const userExecutor = (project: Project) => directExecutor({}, agentEnvOpt
  * temp folder when that can't be made. What is found there is read with care (readReport).
  */
 export function reportDir(project: Project): string {
-  const dir = path.join(project.path, 'node_modules', '.cache', 'crew-tests');
+  // A part's node_modules can be its workspace's, at the root: no node_modules is made for it.
+  const nm = nodeModulesOf(project);
+  const { root } = rootOf(project);
   try {
+    if (!nm) throw new Error('no node_modules');
+    // The project's code can make node_modules a link to anywhere: then the report goes elsewhere, and nothing is made there.
+    realInProject(root, path.relative(root, nm));
+    const dir = path.join(nm, '.cache', 'crew-tests');
     fs.mkdirSync(dir, { recursive: true });
+    realInProject(root, path.relative(root, dir));
     return dir;
   } catch {
     return fs.mkdtempSync(path.join(os.tmpdir(), 'crew-tests-'));
@@ -186,7 +226,7 @@ export function removeReport(file: string) {
 }
 
 export function execPrefix(project: Project): string {
-  const pm = packageManager(project.path);
+  const pm = pmOf(project);
   return { npm: 'npx', pnpm: 'pnpm exec', yarn: 'yarn', bun: 'bunx' }[pm];
 }
 
@@ -203,6 +243,13 @@ function runnerCommand(project: Project, runner: TestRunner, files: string[], re
   if (runner === 'custom') return configOf(project).testCommand ?? 'false';
   // xunit1 puts each case's file and line in the report; the plain output stays as pytest prints it.
   if (runner === 'pytest') return `CI= ${pythonOf(project)} -m pytest --rootdir=. -o junit_family=xunit1 --junitxml=${shellQuote(report)} ${files.map((f) => shellQuote(`./${f}`)).join(' ')}`.trim();
+  // bun's JUnit XML has each case's file and line; all tests are the ones the test script names.
+  if (runner === 'bun') {
+    // Some files: the script's own options (--preload=…, --timeout=…) still hold; not its paths, nor an option whose value is the next word.
+    const args = bunTestArgs(readPackageJson(project.path)) ?? [];
+    const targets = files.length ? [...args.filter((a) => /^--[\w-]+=/.test(a)), ...files.map((f) => `./${f}`)] : args;
+    return `CI= FORCE_COLOR=1 bun test --reporter=junit --reporter-outfile=${shellQuote(report)} ${targets.map(shellQuote).join(' ')}`.trim();
+  }
   // "./" keeps a file named like an option (--config=x) a file to vitest; Playwright's are anchored paths.
   const targets = (runner === 'playwright' ? files.map((f) => exactly(project, f)) : files.map((f) => `./${f}`)).map(shellQuote).join(' ');
   // Colour on and CI mode off in the command itself, so a sandboxed run gets them too.
@@ -211,13 +258,29 @@ function runnerCommand(project: Project, runner: TestRunner, files: string[], re
   return `PLAYWRIGHT_JSON_OUTPUT_NAME=${shellQuote(report)} ${exec} playwright test --reporter=list,json ${targets}`.trim();
 }
 
-/** A run ready to go: each runner's files, command and report. */
+/** A run ready to go: each runner's folder, command and report. Files are named from the project's root. */
 export interface PreparedRun {
   project: Project;
   runners: TestRunner[];
+  targets: TestTarget[];
   files?: string[];
-  steps: { runner: TestRunner; command: string; report: string }[];
+  steps: { runner: TestRunner; dir: string; command: string; report: string }[];
 }
+
+const WHO: Record<TestRunner, string> = { vitest: 'vitest', playwright: 'playwright', pytest: 'pytest', bun: 'bun test', custom: 'The test command' };
+
+/** bun's JUnit XML has no failure message: the output has it. */
+const NO_MESSAGE = 'The test failed without a message.';
+const withBunMessages = (f: TestFileResult): TestFileResult => ({
+  ...f,
+  tests: f.tests.map((t) => (t.message === NO_MESSAGE ? { ...t, message: "bun's report gives no message: the output has it (the output view, or the run's log)." } : t)),
+});
+
+/** Whether a runner runs files like this one: pytest Python files, the others JavaScript and TypeScript ones. */
+const runsFiles = (runner: TestRunner, file: string) => (runner === 'pytest' ? /\.py$/.test(file) : runner === 'custom' || /\.(c|m)?[jt]sx?$|\.(vue|svelte|astro)$/.test(file));
+
+const targetKey = (t: TestTarget) => `${t.runner}\u0000${t.dir}`;
+const JS_TARGETS: TestRunner[] = ['vitest', 'playwright', 'bun'];
 
 /**
  * Variables a runner reads to decide it is a worker of another run (Crew's own tests start Crew
@@ -236,8 +299,8 @@ class TestRun {
   /** Resolves with the final state of the run going on. */
   private done: Promise<TestRunState>;
   private log = '';
-  /** The runner each file was last reported by, kept across partial runs. */
-  private owners = new Map<string, TestRunner>();
+  /** The runner and folder (targetKey) each file was last reported by, kept across partial runs. */
+  private owners = new Map<string, string>();
 
   constructor(public projectId: string) {
     this.state = this.idle();
@@ -269,8 +332,9 @@ class TestRun {
   /** The state with the runners the project has now (package.json can change between runs). */
   current(): TestRunState {
     const project = getProject(this.projectId);
-    const runners = testRunners(project);
-    if (runners.join() !== this.state.runners.join()) this.state = { ...this.state, runners };
+    const targets = testTargets(project);
+    const runners = [...new Set(targets.map((t) => t.runner))];
+    if (targets.map(targetKey).join() !== (this.state.targets ?? []).map(targetKey).join()) this.state = { ...this.state, runners, targets };
     return this.state;
   }
 
@@ -289,22 +353,32 @@ class TestRun {
     bus.emit({ t: 'tests_log', projectId: this.projectId, data });
   }
 
-  /** Which runner takes each file: the one that reported it last, or the only one there is. */
-  private plan(project: Project, runners: TestRunner[], files: string[] | undefined): Map<TestRunner, string[]> {
-    const plan = new Map<TestRunner, string[]>();
-    if (!files) {
-      for (const r of runners) plan.set(r, []);
-      return plan;
-    }
-    if (runners.includes('custom')) throw new HttpError(400, "The project's own test command runs every test: run them all");
+  /**
+   * Which runner takes each file: the one that reported it last, or else the only one in the part
+   * the file is in. Each target's files are named from its folder.
+   */
+  private plan(project: Project, targets: TestTarget[], files: string[] | undefined): { target: TestTarget; files: string[] }[] {
+    if (!files) return targets.map((target) => ({ target, files: [] }));
+    if (targets.some((t) => t.runner === 'custom')) throw new HttpError(400, "The project's own test command runs every test: run them all");
+    const plan = new Map<string, { target: TestTarget; files: string[] }>();
     for (const file of files) {
       const abs = resolveInProject(project, file);
       if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new HttpError(400, `There is no file ${file} in the project`);
-      const runner = this.owners.get(file) ?? (runners.length === 1 ? runners[0] : undefined);
-      if (!runner || !runners.includes(runner)) throw new HttpError(400, `Run all the tests once so Crew knows which runner ${file} belongs to`);
-      plan.set(runner, [...(plan.get(runner) || []), file]);
+      // The file's part (any part, runners or not), then a runner of its kind there, else at the root, which covers the tree.
+      const dir = partOfFile(['', ...findParts(project.path)], file) ?? '';
+      const kind = targets.filter((t) => runsFiles(t.runner, file));
+      const own = kind.filter((t) => t.dir === dir);
+      const candidates = own.length ? own : kind.filter((t) => t.dir === '');
+      const owner = this.owners.get(file);
+      const target = targets.find((t) => targetKey(t) === owner) ?? (candidates.length === 1 ? candidates[0] : undefined);
+      if (!target) throw new HttpError(400, `Run all the tests once so Crew knows which runner ${file} belongs to`);
+      const entry = plan.get(targetKey(target)) ?? { target, files: [] };
+      // From the runner's folder (a part's config can take in files outside it: ../shared).
+      entry.files.push(target.dir ? path.posix.relative(target.dir, file) : file);
+      plan.set(targetKey(target), entry);
     }
-    return plan;
+    // The root's first: each later step's folder is named in full, so the gate reads every one where it runs.
+    return [...plan.values()].sort((a, b) => Number(a.target.dir !== '') - Number(b.target.dir !== ''));
   }
 
   /** The user's run, started at once. */
@@ -317,23 +391,29 @@ class TestRun {
   prepare(files?: string[]): PreparedRun {
     if (this.state.status === 'running') throw new HttpError(409, 'The tests are already running');
     const project = getProject(this.projectId);
-    const runners = testRunners(project);
-    if (!runners.length) throw new HttpError(400, "This project has no tests Crew finds (Vitest, Playwright or pytest): set a test command and the report it writes in the project's settings");
+    const targets = testTargets(project);
+    const runners = [...new Set(targets.map((t) => t.runner))];
+    if (!runners.length)
+      throw new HttpError(400, "This project has no tests Crew finds (Vitest, Playwright, bun test or pytest): set a test command and the report it writes in the project's settings");
     if (files && (!files.length || files.length > MAX_FILES)) throw new HttpError(400, 'Name between 1 and 200 files to run');
     // Named the way the reports name them ("./a" and "a" are one file), each once.
     if (files) files = [...new Set(files.map((f) => relInProject(project, resolveInProject(project, f)) ?? ''))];
-    const plan = this.plan(project, runners, files);
-    if ([...plan.keys()].some((r) => r === 'vitest' || r === 'playwright') && needsInstall(project))
-      throw new HttpError(400, `Install the dependencies first (${packageManager(project.path)} install, or start the dev server)`);
+    const plan = this.plan(project, targets, files);
+    for (const { target } of plan) {
+      const part = partOf(project, target.dir);
+      if (JS_TARGETS.includes(target.runner) && jsNeedsInstall(part))
+        throw new HttpError(400, `Install the dependencies${target.dir ? ` in ${target.dir}` : ''} first (${pmOf(part)} install${target.dir ? '' : ', or start the dev server'})`);
+    }
     const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    // Each runner's report where it belongs; the project's own command names its own (testReport).
-    const where = (runner: TestRunner) => (runner === 'custom' ? '' : runner === 'pytest' ? pytestReportDir(project) : reportDir(project));
-    const steps = [...plan].map(([runner, list]) => {
-      const dir = where(runner);
-      const report = dir ? path.join(dir, `${stamp}-${runner}.${runner === 'pytest' ? 'xml' : 'json'}`) : '';
-      return { runner, command: runnerCommand(project, runner, list, report), report };
+    // Each runner's report where it belongs, in its part; the project's own command names its own (testReport).
+    const where = (runner: TestRunner, part: Project) => (runner === 'custom' ? '' : runner === 'pytest' ? pytestReportDir(part) : reportDir(part));
+    const steps = plan.map(({ target: { runner, dir }, files: list }, i) => {
+      const part = partOf(project, dir);
+      const folder = where(runner, part);
+      const report = folder ? path.join(folder, `${stamp}-${i}-${runner}.${runner === 'pytest' || runner === 'bun' ? 'xml' : 'json'}`) : '';
+      return { runner, dir, command: inPart(project, dir, runnerCommand(part, runner, list, report), shellQuote), report };
     });
-    return { project, runners, files, steps };
+    return { project, runners, targets, files, steps };
   }
 
   /** Starts a prepared run; `by` names the bot that asked for it. */
@@ -344,6 +424,7 @@ class TestRun {
     this.set({
       status: 'running',
       runners: p.runners,
+      targets: p.targets,
       scope: p.files,
       by,
       commands: [],
@@ -366,22 +447,24 @@ class TestRun {
     const results: TestFileResult[] = [];
     const errors: string[] = [];
     try {
-      for (const { runner, command, report } of p.steps) {
+      for (const { runner, dir, command, report } of p.steps) {
         if (this.stopping) break;
         this.set({ commands: [...(this.state.commands || []), command] });
+        const key = targetKey({ runner, dir });
         // When the project's own report was last written before the run: it must be written again.
         const before = runner === 'custom' ? reportStamp(project) : undefined;
         const code = await this.exec(project, command, exec);
         if (this.stopping) break;
-        if (runner === 'pytest' || runner === 'custom') {
-          const read = this.readFormatReport(project, runner, report, before);
+        if (runner === 'pytest' || runner === 'bun' || runner === 'custom') {
+          // Read in the part's folder, where the runner names its files from; then named from the root.
+          const read = this.readFormatReport(partOf(project, dir), runner, report, before);
           if ('error' in read) errors.push(read.error);
-          const all = 'files' in read ? read.files : [];
+          const all = rebaseResults('files' in read ? read.files : [], dir, runner).map((f) => (runner === 'bun' ? withBunMessages(f) : f));
           // pytest's 5 is "no tests collected": a run with none, not one gone wrong.
           if ('files' in read && code !== 0 && !(runner === 'pytest' && code === 5) && !testCounts(all).failed)
-            errors.push(`${runner === 'custom' ? 'The test command' : 'pytest'} exited with ${code === null ? 'a signal' : `code ${code}`} but no test failed; the output says why`);
+            errors.push(`${WHO[runner]}${dir ? ` in ${dir}` : ''} exited with ${code === null ? 'a signal' : `code ${code}`} but no test failed; the output says why`);
           const got = all.filter((f) => !scope || scope.has(f.file) || notAFile(f.file));
-          for (const f of got) this.owners.set(f.file, runner);
+          for (const f of got) this.owners.set(f.file, key);
           results.push(...got);
           this.set({ results: [...results], counts: testCounts(results) });
           continue;
@@ -390,7 +473,7 @@ class TestRun {
         const { json, refused } = readReport(report, MAX_REPORT);
         const all = json === null ? [] : runner === 'vitest' ? parseVitestReport(json, project.path) : parsePlaywrightReport(json, project.path);
         const got = all.filter((f) => !scope || scope.has(f.file) || notAFile(f.file));
-        for (const f of got) this.owners.set(f.file, runner);
+        for (const f of got) this.owners.set(f.file, key);
         if (refused === 'too large') errors.push(`${runner}'s report is too large to read (over ${MAX_REPORT / 2 ** 20} MB); the output has the results`);
         else if (refused) errors.push(`${runner}'s report was not a file Crew could read; the output has the results`);
         else if (json === null) errors.push(`${runner} gave no report (exit code ${code ?? 'none'}); the output says why`);
@@ -419,10 +502,10 @@ class TestRun {
    * A JUnit XML or CTRF report: pytest's in the report folder, or the one the project's own command
    * writes in the project (read confined to it, and only if this run wrote it, not an old one).
    */
-  private readFormatReport(project: Project, runner: 'pytest' | 'custom', report: string, before: string | undefined): { files: TestFileResult[] } | { error: string } {
+  private readFormatReport(project: Project, runner: 'pytest' | 'bun' | 'custom', report: string, before: string | undefined): { files: TestFileResult[] } | { error: string } {
     const exists = fileExists(project.path, fs);
-    const who = runner === 'custom' ? 'The test command' : 'pytest';
-    if (runner === 'pytest') {
+    const who = WHO[runner];
+    if (runner !== 'custom') {
       // Crew's own report folder; read with the same care, since the project's code wrote the file.
       let text: string;
       try {

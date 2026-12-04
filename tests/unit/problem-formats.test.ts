@@ -314,3 +314,14 @@ describe('three runs of one checker together', () => {
     expect(new Set(ids).size).toBe(3);
   });
 });
+
+describe("a part's tsc output", () => {
+  it('names files from the part it ran in, including ones outside it, from the project root', () => {
+    const shared = (rel: string) => rel === 'shared/t.ts' || rel === 'frontend/src/a.ts';
+    const { files: got } = parseTscOutput('../shared/t.ts(2,3): error TS2322: x\nsrc/a.ts(1,1): error TS1: y', ROOT, shared, `${ROOT}/frontend`);
+    expect(got.map((f) => [f.file, f.problems[0].line])).toEqual([
+      ['shared/t.ts', 2],
+      ['frontend/src/a.ts', 1],
+    ]);
+  });
+});

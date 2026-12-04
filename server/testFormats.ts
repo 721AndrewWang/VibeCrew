@@ -226,10 +226,11 @@ function junitOf(doc: XmlNode, root: string, runner: TestRunner, given: (rel: st
   const byFile = new Map<string, Case[]>();
   // pytest writes the line counting from 0 (its item.location), whoever ran it; its suites say "pytest".
   const fromZero = runner === 'pytest' || doc.attrs.name === 'pytest' || doc.children.some((c) => c.name === 'testsuite' && c.attrs.name === 'pytest');
-  const walk = (node: XmlNode, suite: string, depth: number) => {
+  // A suite with a line of its own is a describe block (bun's): its name is part of each case's name.
+  const walk = (node: XmlNode, suite: string, depth: number, blocks: string[] = []) => {
     if (depth > 50) return;
     for (const child of node.children) {
-      if (child.name === 'testsuite') walk(child, child.attrs.name || suite, depth + 1);
+      if (child.name === 'testsuite') walk(child, child.attrs.name || suite, depth + 1, child.attrs.line !== undefined && child.attrs.name ? [...blocks, child.attrs.name] : blocks);
       if (child.name !== 'testcase') continue;
       const a = child.attrs;
       const classname = a.classname || a.class || '';
@@ -261,7 +262,7 @@ function junitOf(doc: XmlNode, root: string, runner: TestRunner, given: (rel: st
       const status: TestStatus = fail ? 'failed' : skip ? 'skipped' : 'passed';
       const time = Number(a.time);
       const line = lineNo(fromZero && a.line !== undefined && /^\d+$/.test(a.line) ? String(Number(a.line) + 1) : a.line);
-      const name = [...rest.map(title), title(a.name || '(unnamed)')].slice(0, TEST_LIMIT.name);
+      const name = [...blocks.map(title), ...rest.map(title), title(a.name || '(unnamed)')].slice(0, TEST_LIMIT.name);
       const list = byFile.get(group) ?? [];
       list.push({
         name,
