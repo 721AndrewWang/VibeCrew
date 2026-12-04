@@ -13,7 +13,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type FakeGh, fakeGh } from '../helpers/fakeGh';
 import { type MockProvider, type MockRequest, type Reply, startMockProvider } from '../helpers/mockProvider';
-import { type CrewServer, claudeCli, startServer, tempDir, waitFor } from '../helpers/server';
+import { type CrewServer, claudeCli, ROOT, startServer, tempDir, waitFor } from '../helpers/server';
 
 const REPO = 'acme/shop';
 const PR = 7;
@@ -101,7 +101,8 @@ describe('the wave-2 seams (demo mode, fake gh)', () => {
     }, ms);
 
   async function start() {
-    crew = await startServer({ dir, clock: true, env: env() });
+    // The check writes its dumps outside the project, and the jail it runs in keeps writes in the project: the dump folder comes back too.
+    crew = await startServer({ dir, clock: true, env: { ...env(), CREW_JAIL_KEEP: `${ROOT}:${dumps}` } });
   }
 
   beforeAll(async () => {
@@ -114,7 +115,7 @@ describe('the wave-2 seams (demo mode, fake gh)', () => {
     // The check dumps the environment it ran with, prints a file that holds a settings secret, and
     // sleeps when the commit asks for a slow check (so a restart can cut it off).
     const checkSh = [
-      `env > ${dumps}/env-$$.txt`,
+      `env > ${dumps}/env-$$-$(date +%s%N).txt`,
       'cat notes.txt',
       `if [ -e slow-check ]; then sleep 8; touch ${dumps}/late-$(cat slow-check); fi`,
       'for f in repro/*.sh; do [ -e "$f" ] || continue; sh "$f" || exit 1; done',
