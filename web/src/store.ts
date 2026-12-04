@@ -44,6 +44,31 @@ import { firstNotice } from './utils';
 
 export type View = 'chat' | 'bots' | 'skills' | 'routines' | 'projects' | 'triggers' | 'activity' | 'watchdog' | 'settings';
 export type ComputerTab = 'browser' | 'files' | 'terminal' | 'tests' | 'problems' | 'api' | 'changes';
+/** The wide pane's workbench (ComputerPane): a view in the side bar, an editor, and the bottom panel. */
+export type SideView = 'explorer' | 'scm' | 'testing';
+export type EditorTab = 'browser' | 'files' | 'api';
+export type PanelTab = 'terminal' | 'problems';
+export interface ComputerLayout {
+  open: boolean;
+  /** The one tab the narrow pane shows; the last one asked for. */
+  tab: ComputerTab;
+  width: number;
+  maximized: boolean;
+  /** The workbench's side bar view (null: closed), editor, and bottom panel, with their sizes in pixels. */
+  side?: SideView | null;
+  sideWidth?: number;
+  editor?: EditorTab;
+  panel?: PanelTab;
+  panelOpen?: boolean;
+  panelHeight?: number;
+}
+
+/** Where a tab is in the workbench: asking for a tab shows it in either layout. */
+export function withTab(c: ComputerLayout, tab: ComputerTab): ComputerLayout {
+  const slot: Partial<ComputerLayout> =
+    tab === 'browser' || tab === 'files' || tab === 'api' ? { editor: tab } : tab === 'changes' ? { side: 'scm' } : tab === 'tests' ? { side: 'testing' } : { panel: tab, panelOpen: true };
+  return { ...c, ...slot, tab };
+}
 export type Device = 'fill' | 'desktop' | 'tablet' | 'mobile';
 
 export interface PreviewUi {
@@ -135,7 +160,7 @@ export interface AppState {
 
   view: View;
   activeChatId: string | null;
-  computer: { open: boolean; tab: ComputerTab; width: number; maximized: boolean };
+  computer: ComputerLayout;
   focusTurn?: { chatId: string; turnId: string; path?: string; nonce: number };
   openFile?: { projectId: string; path: string; line?: number; nonce: number };
   /** Asks the terminal tab to open a new terminal running this command. */
@@ -694,8 +719,9 @@ export async function sendMessage(chatId: string, textOverride?: string) {
   }
 }
 
-export function setComputer(patch: Partial<AppState['computer']>) {
-  set({ computer: { ...get().computer, ...patch } });
+export function setComputer(patch: Partial<ComputerLayout>) {
+  const next = { ...get().computer, ...patch };
+  set({ computer: patch.tab ? withTab(next, patch.tab) : next });
 }
 
 export function previewOf(projectId: string): PreviewUi {
@@ -709,7 +735,7 @@ export function updatePreview(projectId: string, patch: Partial<PreviewUi> | ((p
 }
 
 export function focusTurn(chatId: string, turnId: string, path?: string) {
-  set({ focusTurn: { chatId, turnId, path, nonce: Date.now() }, computer: { ...get().computer, open: true, tab: 'changes' }, mobilePane: 'computer' });
+  set({ focusTurn: { chatId, turnId, path, nonce: Date.now() }, computer: withTab({ ...get().computer, open: true }, 'changes'), mobilePane: 'computer' });
 }
 
 /**
@@ -749,12 +775,12 @@ export function applyDevErrors(projectId: string, errors: ServerError[], version
 }
 
 export function openFileInEditor(projectId: string, path: string, line?: number) {
-  set({ openFile: { projectId, path, ...(line && { line }), nonce: Date.now() }, computer: { ...get().computer, open: true, tab: 'files' }, mobilePane: 'computer' });
+  set({ openFile: { projectId, path, ...(line && { line }), nonce: Date.now() }, computer: withTab({ ...get().computer, open: true }, 'files'), mobilePane: 'computer' });
 }
 
 /** Opens a terminal (in the active chat's project) running a command, e.g. `claude auth login`. */
 export function requestTerminal(command: string) {
-  set({ terminalRequest: { command, nonce: Date.now() }, view: 'chat', computer: { ...get().computer, open: true, tab: 'terminal' }, mobilePane: 'computer' });
+  set({ terminalRequest: { command, nonce: Date.now() }, view: 'chat', computer: withTab({ ...get().computer, open: true }, 'terminal'), mobilePane: 'computer' });
 }
 
 export function openModal(modal: AppState['modal']) {

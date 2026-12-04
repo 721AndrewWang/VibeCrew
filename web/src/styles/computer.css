@@ -1939,3 +1939,254 @@ button.term-tab {
 .chart-note {
   font-size: 11.5px;
 }
+
+/* ---------------------------------------------------------------- workbench (a wide pane, ComputerPane) */
+.computer.workbench {
+  flex-direction: column;
+}
+.wb-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.wb-activity {
+  width: 44px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 0;
+  background: var(--bg-sunken);
+  border-right: 1px solid var(--border);
+}
+.wb-act.comp-tab {
+  width: 44px;
+  height: 42px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-3);
+}
+.wb-act.comp-tab:hover {
+  color: var(--text);
+}
+.wb-act.comp-tab.on {
+  background: transparent;
+  box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--text);
+}
+.wb-act .comp-tab-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.wb-act .tab-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+}
+.wb-act .spinner.tiny {
+  position: absolute;
+  bottom: 5px;
+  right: 6px;
+}
+.wb-side {
+  flex: none;
+  min-width: 160px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+.wb-side.closed {
+  display: none;
+}
+.wb-side-title {
+  flex: none;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-2);
+}
+.wb-side-body,
+.wb-editor-body,
+.wb-panel-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+/* The Explorer holds the Files editor's tree: it takes the whole side bar. */
+.wb-explorer .tree {
+  width: auto;
+  flex: 1;
+  border-right: none;
+}
+.wb-splitter {
+  flex: none;
+  background: var(--border);
+  position: relative;
+  z-index: 2;
+  touch-action: none;
+}
+.wb-splitter-v {
+  width: 1px;
+  cursor: col-resize;
+}
+.wb-splitter-h {
+  height: 1px;
+  cursor: row-resize;
+}
+.wb-splitter::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}
+.wb-splitter:hover,
+.wb-splitter.dragging {
+  background: var(--accent);
+}
+.wb-center {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wb-editors {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wb-editor-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  background: var(--bg-sunken);
+  border-bottom: 1px solid var(--border);
+  padding-right: 4px;
+}
+.wb-editor-tabs {
+  display: flex;
+  align-self: stretch;
+  min-width: 0;
+  overflow-x: auto;
+}
+.wb-etab.comp-tab {
+  height: auto;
+  border-radius: 0;
+  padding: 0 14px;
+  border-right: 1px solid var(--border);
+  box-shadow: none;
+}
+.wb-etab.comp-tab.on {
+  background: var(--bg-elev);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.wb-panel {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-elev);
+}
+.wb-panel.closed {
+  display: none;
+}
+.wb-panel-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 6px 0 8px;
+}
+.wb-panel-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.wb-ptab.comp-tab {
+  height: 26px;
+  border-radius: 0;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: none;
+}
+.wb-ptab.comp-tab.on {
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--accent);
+}
+.wb-status {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 6px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-sunken);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.wb-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+.wb-stat:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.wb-status .dev-pill {
+  height: 20px;
+  background: transparent;
+}
+/* The workbench names every editor and panel tab, however narrow (the one-tab layout's rule hides them). */
+@container (max-width: 640px) {
+  .workbench .wb-etab:not(.on) .comp-tab-label,
+  .workbench .wb-ptab:not(.on) .comp-tab-label {
+    display: inline;
+  }
+}
+
+/* The one-tab layout is the same tree: the workbench's frames step aside (display: contents), and
+   each tab fills the pane under the tab row, as it always has. */
+.computer.one-tab .wb-main {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.computer.one-tab :is(.wb-side, .wb-side-body, .wb-center, .wb-editors, .wb-editor-body, .wb-panel, .wb-panel-body) {
+  display: contents;
+}
+.computer.one-tab .wb-explorer {
+  display: none;
+}
+/* Each area keeps its content inside it: a long empty state scrolls instead of running over the status bar. */
+.workbench :is(.wb-side-body, .wb-editor-body, .wb-panel-body) {
+  overflow: hidden;
+}
+.workbench :is(.wb-side-body, .wb-panel-body) > .comp-panel {
+  overflow: auto;
+}

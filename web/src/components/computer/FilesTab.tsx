@@ -1,5 +1,6 @@
 import { AtSign, ChartLine, ChevronRight, File, FileCode2, FileText, Folder, FolderOpen, Globe, PanelLeft, RefreshCw, Save, Table2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Chat, Project } from '../../../../shared/types';
 import { api, type FileContent, type TreeEntry } from '../../api';
 import { addAttachment, attachmentId, setComputer, toast, updatePreview, useStore } from '../../store';
@@ -26,7 +27,8 @@ function fileIcon(name: string) {
   return <File size={14} className="fi" />;
 }
 
-export function FilesTab({ chat, project, active }: { chat: Chat; project: Project; active: boolean }) {
+/** `treeSlot`: where the file tree goes instead of beside the editor (the workbench's Explorer). */
+export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; project: Project; active: boolean; treeSlot?: HTMLElement | null }) {
   const filesVersion = useStore((s) => s.filesVersion[project.id] || 0);
   const lastChanged = useStore((s) => s.lastChanged[project.id]);
   const openReq = useStore((s) => s.openFile);
@@ -150,7 +152,12 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
         <button
           className={cx('tree-row', e.type, openPath === e.path && 'on', e.heavy && 'heavy', flash.has(e.path) && 'flash')}
           style={{ paddingLeft: 8 + depth * 14 }}
-          onClick={() => (e.type === 'dir' ? toggle(e.path) : void openFile(e.path))}
+          onClick={() => {
+            if (e.type === 'dir') return toggle(e.path);
+            void openFile(e.path);
+            // From the workbench's Explorer: the Files editor comes forward, as an editor's would.
+            if (treeSlot) setComputer({ tab: 'files' });
+          }}
           title={e.path}
         >
           {e.type === 'dir' ? (
@@ -189,19 +196,23 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
     toast('Cells attached', `${path} · ${sheet}!${range}${cut ? ' (first part only)' : ''}`, 'success');
   };
 
-  return (
-    <div className={cx('files', !treeOpen && 'tree-hidden')}>
-      <div className="tree">
-        <div className="tree-head">
-          <span className="tree-title" title={project.path}>
-            {project.name}
-          </span>
-          <button className="icon-btn sm" title="Refresh" onClick={() => void loadDir('')}>
-            <RefreshCw size={13} />
-          </button>
-        </div>
-        <div className="tree-body">{renderDir('', 0)}</div>
+  const tree = (
+    <div className="tree">
+      <div className="tree-head">
+        <span className="tree-title" title={project.path}>
+          {project.name}
+        </span>
+        <button className="icon-btn sm" title="Refresh" onClick={() => void loadDir('')}>
+          <RefreshCw size={13} />
+        </button>
       </div>
+      <div className="tree-body">{renderDir('', 0)}</div>
+    </div>
+  );
+
+  return (
+    <div className={cx('files', (!treeOpen || treeSlot) && 'tree-hidden')}>
+      {treeSlot ? createPortal(tree, treeSlot) : tree}
       <div
         className="editor-pane"
         onKeyDown={(e) => {
@@ -213,9 +224,11 @@ export function FilesTab({ chat, project, active }: { chat: Chat; project: Proje
         }}
       >
         <div className="editor-head">
-          <button className="icon-btn sm" title={treeOpen ? 'Hide file tree' : 'Show file tree'} onClick={() => setTreeOpen(!treeOpen)}>
-            <PanelLeft size={14} />
-          </button>
+          {!treeSlot && (
+            <button className="icon-btn sm" title={treeOpen ? 'Hide file tree' : 'Show file tree'} onClick={() => setTreeOpen(!treeOpen)}>
+              <PanelLeft size={14} />
+            </button>
+          )}
           <span className="editor-path">
             {openPath || 'Select a file'}
             {dirty && <span className="dirty-dot" title="Unsaved" />}
