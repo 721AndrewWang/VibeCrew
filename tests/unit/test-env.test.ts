@@ -43,6 +43,19 @@ describe('a connection', () => {
       ['SPRING_DATASOURCE_URL', 'x'],
       ['JAVA_THING', 'jdbc:postgresql://prod/app'],
       ['PG_URL', 'host=db.prod user=a'],
+      // A model a run would pay for, mail it would send, a server it would reach.
+      ['ANTHROPIC_API_KEY', 'sk-ant-x'],
+      ['DEEPSEEK_API_KEY', 'sk-x'],
+      ['OPENAI_BASE_URL', 'https://gateway.internal/v1'],
+      ['DASHSCOPE_API_KEY', 'x'],
+      ['BIOBUDDY_SMTP_HOST', 'smtp.example.com'],
+      ['BIOBUDDY_DOCKER_SSH_HOST', 'zero1'],
+      ['VITE_OPENAI_API_KEY', 'sk-x'],
+      ['NEXT_PUBLIC_OPENAI_API_KEY', 'sk-x'],
+      ['GOOGLE_API_KEY', 'x'],
+      ['HF_TOKEN', 'hf_x'],
+      ['REPLICATE_API_TOKEN', 'r8_x'],
+      ['LLM_API_KEY', 'x'],
     ])
       expect(isConnection(name, value), name).toBe(true);
     for (const [name, value] of [
@@ -61,6 +74,13 @@ describe('a connection', () => {
       // A compose file's database credentials connect nowhere by themselves.
       ['POSTGRES_PASSWORD', 'postgres'],
       ['POSTGRES_DB', 'app'],
+      // A web framework's mail settings send nothing in its tests (Django's test runner keeps mail in memory).
+      ['EMAIL_HOST', 'smtp.example.com'],
+      ['MAIL_SERVER', 'smtp.example.com'],
+      // A frontend's map, analytics or captcha key is no model a test would pay for.
+      ['VITE_GOOGLE_MAPS_KEY', 'x'],
+      ['NEXT_PUBLIC_GOOGLE_ANALYTICS_KEY', 'x'],
+      ['GOOGLE_RECAPTCHA_SITE_KEY', 'x'],
       // An error reporter's DSN is no database.
       ['SENTRY_DSN', 'https://k@o1.ingest.sentry.io/1'],
       ['VITE_SENTRY_DSN', 'https://k@o1.ingest.sentry.io/1'],
@@ -189,9 +209,22 @@ describe("a speculative run's check", () => {
 });
 
 describe('test settings', () => {
-  it("can't change the bots' own connection to their model, nor what their Claude Code process loads", () => {
-    for (const line of ['ANTHROPIC_API_KEY=test', 'ANTHROPIC_BASE_URL=http://localhost:9999', 'CLAUDE_CODE_USE_BEDROCK=1', 'CREW_DATA=/tmp', 'NODE_OPTIONS=--require ./x.js'])
-      expect(checkTestEnv(line), line).toMatch(/can't be set/);
+  it("can't change what the bots' Claude Code process loads", () => {
+    for (const line of ['CLAUDE_CODE_USE_BEDROCK=1', 'CREW_DATA=/tmp', 'NODE_OPTIONS=--require ./x.js']) expect(checkTestEnv(line), line).toMatch(/can't be set/);
     expect(checkTestEnv('DATABASE_URL=postgres://localhost/t\nDB_PASSWORD=x')).toBeNull();
+  });
+
+  it("can blank a model's key for the tests (a run that would call a paid model), without touching the bots' own model connection", async () => {
+    const { testEnvFor } = await import('../../server/testEnv');
+    expect(checkTestEnv('ANTHROPIC_API_KEY=\nOPENAI_BASE_URL=http://localhost:1')).toBeNull();
+    const project = { id: 'p_m', name: 'm', path: '/x', testEnv: 'ANTHROPIC_API_KEY=\nANTHROPIC_BASE_URL=http://localhost:1\nDATABASE_URL=postgres://localhost/t' } as never;
+    expect(testEnvFor(project)).toEqual({ DATABASE_URL: 'postgres://localhost/t' });
+  });
+});
+
+describe("Crew's own model connection", () => {
+  it("isn't a connection the tests inherit: project code never gets it", () => {
+    const root = tree({});
+    expect(inheritedConnections(root, [''], new Map(), { ANTHROPIC_BASE_URL: 'http://gw', ANTHROPIC_API_KEY: 'sk', CLAUDE_CODE_OAUTH_TOKEN: 't' })).toEqual([]);
   });
 });

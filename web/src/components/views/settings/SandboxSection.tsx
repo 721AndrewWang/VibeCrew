@@ -49,6 +49,14 @@ export function SandboxSection() {
           {status.missing.length > 0 && <CodeLine code={`sudo apt install ${status.missing.join(' ')}`} />}
         </div>
       )}
+      {status.jail === false && (
+        <div className="notice warn" data-testid="jail-unavailable">
+          <div>
+            bubblewrap can't run here, so the project's code Crew starts itself (the dev server, test and check runs, bots' background jobs) can read your credentials (~/.ssh and the like). Code a bot
+            wrote runs there.
+          </div>
+        </div>
+      )}
       <div className="field span-all">
         <label>Allowed domains</label>
         <textarea

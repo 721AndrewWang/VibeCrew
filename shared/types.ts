@@ -1557,6 +1557,8 @@ export interface SandboxStatus {
   missing: string[];
   /** What to do about it. */
   hint?: string;
+  /** Whether the project's code Crew starts (dev server, test runs, jobs) runs without the user's credentials (server/jail). */
+  jail?: boolean;
 }
 
 export interface BotStatus {

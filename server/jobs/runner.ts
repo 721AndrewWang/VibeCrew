@@ -8,6 +8,7 @@ import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { BotSession } from '../agents/session';
 import { botModel } from '../claudeAuth';
 import type { CleanEnvOptions } from '../config';
+import { projectSecretFiles } from '../hardening/sandboxPolicy';
 import { logger } from '../log';
 import { ANSI, killGroup, spawnGroup } from '../procs';
 import { SANDBOX_TIMEOUT_MIN } from './gates';
@@ -35,7 +36,8 @@ export function plain(chunk: string): string {
 export function runDirect(command: string, cwd: string, env: Record<string, string | undefined>, hooks: RunHooks, envOptions: CleanEnvOptions = {}): Run {
   let child: ChildProcess;
   try {
-    child = spawnGroup(command, cwd, env, envOptions);
+    // A bot's command, unsandboxed: still none of the project's secret files (server/jail).
+    child = spawnGroup(command, cwd, env, envOptions, { hide: projectSecretFiles(cwd) });
   } catch (e) {
     queueMicrotask(() => hooks.onExit({ exitCode: null, signal: null, error: (e as Error).message }));
     return { stop: async () => {} };

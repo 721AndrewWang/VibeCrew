@@ -13,6 +13,7 @@ import type { Project, TestFileResult, TestRunner, TestRunState, TestTarget } fr
 import { bus } from './bus';
 import type { CleanEnvOptions } from './config';
 import { readFileIn, readSmallText, realInProject, stampOf } from './confinedRead';
+import { projectSecretFiles } from './hardening/sandboxPolicy';
 import { killGroup, spawnGroup } from './procs';
 import { findParts, inPart, jsNeedsInstall, nodeModulesOf, partOf, partOfFile, pmOf, rootOf } from './projectParts';
 import { configOf, getProject, HttpError, readPackageJson, relInProject, resolveInProject } from './projects';
@@ -152,7 +153,8 @@ export type TestExecutor = (command: string, cwd: string, onOutput: (text: strin
  */
 export function directExecutor(env: Record<string, string | undefined>, envOptions: CleanEnvOptions): TestExecutor {
   return (command, cwd, onOutput, extra = {}) => {
-    const child = spawnGroup(command, cwd, { ...env, ...strayRunnerVars(), ...extra, FORCE_COLOR: '1', CI: undefined }, envOptions);
+    // A test or check run needs none of the project's secret files (.env): its settings are the test settings.
+    const child = spawnGroup(command, cwd, { ...env, ...strayRunnerVars(), ...extra, FORCE_COLOR: '1', CI: undefined }, envOptions, { hide: projectSecretFiles(cwd) });
     const onData = (buf: Buffer) => onOutput(buf.toString('utf8'));
     child.stdout?.on('data', onData);
     child.stderr?.on('data', onData);

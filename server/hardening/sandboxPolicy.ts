@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { secretFileName } from './paths';
 
 /** Variables a command never needs: Claude Code keeps them for itself. */
 export const MODEL_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'];
@@ -48,7 +49,48 @@ export interface PolicyInput {
 
 export interface SandboxHardening {
   filesystem: { denyRead: string[]; denyWrite: string[] };
-  credentials: { envVars: { name: string; mode: 'deny' }[] };
+  credentials: { envVars: { name: string; mode: 'deny' }[]; files?: { path: string; mode: 'deny' }[] };
+}
+
+const SKIP = new Set(['node_modules', '.git', 'dist', 'build', '.venv', 'venv', '__pycache__', 'coverage', 'target', '.cache', '.next', '.nuxt', '.pytest_cache', '.ruff_cache', '.mypy_cache']);
+const MAX_ENTRIES = 2000;
+
+const kindOf = (p: string): 'file' | 'dir' | null => {
+  try {
+    return fs.statSync(p).isDirectory() ? 'dir' : 'file';
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The project's secret files (secretFileName: .env, keys, credentials JSON) in its folder and the
+ * four levels below it (hidden ones too, not installed packages, builds or caches), as absolute paths: what a session's sandbox makes unreadable, so code a bot
+ * runs there gets none of their keys. Not in installed packages or builds.
+ */
+export function projectSecretFiles(root: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string, depth: number) => {
+    let d: fs.Dir | undefined;
+    try {
+      d = fs.opendirSync(dir);
+      for (let i = 0; i < MAX_ENTRIES; i++) {
+        const e = d.readSync();
+        if (!e) break;
+        const abs = path.join(dir, e.name);
+        // A link to a shared .env counts too, and a folder of them (.env.d) whole.
+        const file = e.isFile() || (e.isSymbolicLink() && kindOf(abs) === 'file');
+        if ((file || e.isDirectory()) && secretFileName(e.name)) out.push(abs);
+        else if (e.isDirectory() && depth < 4 && !SKIP.has(e.name)) walk(abs, depth + 1);
+      }
+    } catch {
+      /* a folder Crew can't read */
+    } finally {
+      d?.closeSync();
+    }
+  };
+  walk(root, 0);
+  return out.slice(0, 200);
 }
 
 /** The filesystem and credential rules for a session's sandbox. Pure. */
@@ -71,7 +113,12 @@ export function sandboxHardening(p: PolicyInput): SandboxHardening {
     denyWrite.add(path.join(p.gitCommonDir, 'hooks'));
     denyWrite.add(path.join(p.gitCommonDir, 'config'));
   }
-  return { filesystem: { denyRead: [...new Set(denyRead)], denyWrite: [...denyWrite] }, credentials: { envVars: MODEL_VARS.map((name) => ({ name, mode: 'deny' as const })) } };
+  // The project's .env and key files: deny, never mask (a masked value is swapped back in on the way to an allowed host).
+  const files = p.cwd ? projectSecretFiles(p.cwd).map((f) => ({ path: f, mode: 'deny' as const })) : [];
+  return {
+    filesystem: { denyRead: [...new Set(denyRead)], denyWrite: [...denyWrite] },
+    credentials: { envVars: MODEL_VARS.map((name) => ({ name, mode: 'deny' as const })), ...(files.length && { files }) },
+  };
 }
 
 /** What sits in Crew's data folder now, plus what it will hold (so a file made later is covered too). */

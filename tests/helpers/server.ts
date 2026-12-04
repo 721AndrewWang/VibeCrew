@@ -198,7 +198,8 @@ export async function startServer(opts: StartOptions = {}): Promise<CrewServer> 
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !LEAKY.test(k)) env[k] = v;
   // Port 0: the server takes any free port as it binds, so servers, mock providers and gateways
   // started side by side by parallel test files can never be handed the same one.
-  Object.assign(env, gitEnv(dir), { CREW_PORT: '0', [MARKER]: dir });
+  // Test projects link their node_modules to this repository's: its folder comes back in the jail the project's code runs in.
+  Object.assign(env, gitEnv(dir), { CREW_PORT: '0', [MARKER]: dir, CREW_JAIL_KEEP: ROOT });
   if (opts.isolate !== false) {
     // Claude Code's own config too: a test must never reach the developer's real Claude login.
     Object.assign(env, { CREW_HOME: path.join(dir, 'home'), CREW_PROJECTS: path.join(dir, 'projects'), CLAUDE_CONFIG_DIR: path.join(dir, 'claude') });
