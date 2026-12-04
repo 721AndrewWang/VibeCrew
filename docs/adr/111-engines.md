@@ -237,6 +237,35 @@ adversarial review.
 5. **Choosing an engine in the UI**, capability notes per bot; then cross-engine review and hand-over,
    measured first.
 
+## Phase 1 as built (2026-12-04)
+
+Steps 1.1-1.4 landed with no change in behavior (commits `9a22205`, `924bd33`, `2bd8743` and
+step 1.4's). What was built, and what this ADR's sketch has that phase 1 left for phase 4:
+
+- **Built:** the SDK only under `server/engines/claude-code/` (a test enforces it for `server`,
+  `shared`, `scripts`, `web/src`); `TurnEvent` and `TurnResult`, which the chat stream, Router and
+  Worker turns and the job runner read, checked against a golden recording of the old behavior; the
+  canonical tool vocabulary with its test; `oneShot` through the engine (`claudeCode.oneShot`);
+  Trace's transcript reader in the adapter; `Engine` and `EngineCapabilities` with Claude Code's
+  declaration.
+- **Left for phase 4, when Codex needs it:** `Engine.start`/`probe`/`version`, `EngineSession`,
+  `TurnSink.approve`/`midTurnInput` (approvals still arrive through Claude Code's `canUseTool` and
+  hooks), a Crew-typed session configuration (`Options`, `CanUseTool`, `McpServerConfig` and
+  `SDKUserMessage` are still the SDK's, passed through `engines/types.ts`), and the `fork` and
+  `structuredOutput` capabilities. Sessions are still created as `BotSession`/`FakeSession` where
+  they are created today.
+- **Usage** needed no move: `usage.ts` works on `TurnResult`'s session totals, and the contract
+  (`TurnResult` says an engine reports running totals for its session) is what another engine's
+  adapter must meet.
+- **Claude Code still spawned outside the adapter:** `claudeAuth.ts` (sign-in checks) and
+  `workspaces/suggest.ts` (commit messages) find and run the `claude` CLI themselves. They move into
+  the adapter when a second engine needs its own sign-in check and suggestions.
+- **Claude Code's `selfApproves`** (calls it may allow without asking Crew's gate): a bot's allow
+  rules, the project's `.claude/settings*.json` allow rules and hooks (always loaded), the user's
+  settings when a bot loads them, read-only tools it allows by itself, edits in `acceptEdits`, and its
+  auto-mode classifier. Its deny hook holds in every mode. For Codex the list is empty (`untrusted`,
+  Phase 0 findings).
+
 ## Phase 0 findings (Codex spike, 2026-12-04)
 
 Run on this machine (Ubuntu, `kernel.apparmor_restrict_unprivileged_userns = 1`) with

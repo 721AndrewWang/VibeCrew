@@ -1,6 +1,7 @@
-// The types Crew uses to run a bot's engine (ADR 111). For now they are Claude Code's, passed through
-// its adapter so that only server/engines/claude-code/ imports the Claude Agent SDK; phase 1's later
-// steps replace them with Crew's own.
+// The types Crew uses to run a bot's engine (ADR 111). The turn's events and result, the canonical
+// tool vocabulary and the engine's capabilities are Crew's own. The session configuration's types
+// below are still Claude Code's, passed through its adapter so that only server/engines/claude-code/
+// imports the Claude Agent SDK; they become Crew's own when a second engine needs them (phase 4).
 export type { CanUseTool, McpServerConfig, Options, SDKUserMessage } from './claude-code/sdk';
 
 import type { TurnTokens } from '../../shared/types';
@@ -111,3 +112,30 @@ export type CanonicalCall =
   | { [K in keyof CanonicalInputs]: { name: K; input: CanonicalInputs[K] } }[keyof CanonicalInputs]
   | { name: Exclude<CanonicalToolName, keyof CanonicalInputs>; input: Record<string, unknown> }
   | { name: `mcp__${string}`; input: Record<string, unknown> };
+
+/** What Crew may rely on an engine for; features without one degrade (ADR 111, section 5). */
+export interface EngineCapabilities {
+  /** Input reaches the model between tool calls (mid-turn messages, Worker deliveries). */
+  midTurnInput: boolean;
+  /** Usage after each model call (wrap-up at a context size). */
+  perCallUsage: boolean;
+  /** How full the context window is, on request. */
+  contextUsage: boolean;
+  /** The approval mode can change during a turn. */
+  approvalModeSwitch: boolean;
+  /** A session can replace the system prompt and have no built-in tools (Router, Watchdog). */
+  customSystemPrompt: boolean;
+  /** Crew sees an edit's target before the file is written (before-states for undo). */
+  editPreview: boolean;
+  /** Calls the engine may allow without asking Crew; empty when every call asks. */
+  selfApproves: string[];
+  /** The turn's record can be read back (Trace). */
+  transcript: boolean;
+}
+
+/** One engine, as Crew sees it (ADR 111). Sessions are still started by each adapter's own class until a second engine needs choosing. */
+export interface Engine {
+  id: 'claude-code' | 'codex' | 'acp' | 'fake';
+  capabilities: EngineCapabilities;
+  oneShot(prompt: string, opts?: { model?: string; timeoutMs?: number; system?: string }): Promise<{ text: string; costUsd: number }>;
+}
