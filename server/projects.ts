@@ -388,13 +388,25 @@ export async function gitIn(dir: string, args: string[]): Promise<string> {
   return gitText(dir, args);
 }
 
+/**
+ * The project's branch, changes and last commits. A repository Crew won't run git in is not "no
+ * repository" (the commit button would make one inside it): `refused` says why, and how to fix it.
+ */
 export async function gitStatus(project: Project) {
+  try {
+    return await readGitStatus(project);
+  } catch (e) {
+    if (e instanceof GitRefused) return { repo: false as const, refused: e.message };
+    throw e;
+  }
+}
+
+async function readGitStatus(project: Project) {
   try {
     const inside = (await git(project, ['rev-parse', '--is-inside-work-tree'])).trim() === 'true';
     if (!inside) return { repo: false as const };
   } catch (e) {
-    // A repository that leads outside the folder is not "no repository": the commit button would make one inside it.
-    if (e instanceof GitRefused) throw new HttpError(409, e.message);
+    if (e instanceof GitRefused) throw e;
     return { repo: false as const };
   }
   const branch = (await git(project, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim();

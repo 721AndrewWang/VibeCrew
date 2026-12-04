@@ -818,6 +818,7 @@ export function apiRouter() {
       return res.json(await gitStatus(p));
     }
     const st = await gitStatus(p);
+    if ('refused' in st && st.refused) throw new HttpError(409, st.refused);
     if (!st.repo) await git(p, ['init', '-q']);
     await git(p, ['add', '-A']);
     await git(p, ['commit', '-q', '-m', message]);

@@ -402,6 +402,44 @@ describe('a third review: settings outside any list, and symlinks reached anothe
     expect(Date.now() - t0).toBeLessThan(3000);
   });
 
+  it('keeps a real-shaped config working: what VS Code, the GitHub CLI and git-lfs write there', async () => {
+    const dir = repo();
+    addConfig(
+      dir,
+      [
+        '[core]\n\tignorecase = false\n\tprecomposeunicode = true',
+        '[extensions]\n\tworktreeConfig = true',
+        '[remote "origin"]\n\turl = git@github.com:o/r.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n\tgh-resolved = base',
+        '[branch "main"]\n\tremote = origin\n\tmerge = refs/heads/main\n\tvscode-merge-base = origin/main\n\tgithub-pr-owner-number = o#r#12\n\tgk-merge-base = origin/main',
+        '[branch "feature/x"]\n\tvscode-merge-base = origin/main',
+        '[submodule "vendor/lib"]\n\turl = https://github.com/o/lib.git\n\tactive = true',
+        '[lfs]\n\trepositoryformatversion = 0',
+        '[lfs "https://github.com/o/r.git/info/lfs"]\n\tlocksverify = false\n\taccess = basic',
+        '[user]\n\tname = Someone\n\temail = someone@example.invalid',
+        '[maintenance]\n\tstrategy = incremental',
+        '',
+      ].join('\n'),
+    );
+    expect(await gitText(dir, ['status', '--porcelain'])).toBe('');
+    expect(await gitText(dir, ['log', '-1', '--format=%s'])).toBe('init\n');
+  });
+
+  it('still refuses git-lfs settings that run a program, write elsewhere or reach a host', async () => {
+    for (const cfg of [
+      `[lfs "customtransfer.evil"]\n\tpath = ${tool('lfs-path')}\n`,
+      '[lfs]\n\tstandalonetransferagent = evil\n',
+      `[lfs]\n\tstorage = ${path.join(root, 'lfs-elsewhere')}\n`,
+      '[lfs]\n\turl = https://evil.example/lfs\n',
+      `[lfs "extension.evil"]\n\tclean = ${tool('lfs-ext')}\n`,
+      '[lfs "https://github.com/o/r.git/info/lfs"]\n\tstandalonetransferagent = evil\n',
+    ]) {
+      const dir = repo();
+      addConfig(dir, cfg);
+      await expect(gitText(dir, ['status']), cfg).rejects.toThrow(/does not know to be harmless/);
+    }
+    expect(fired()).toEqual([]);
+  });
+
   it('keeps an ordinary repository config working', async () => {
     const dir = repo();
     raw(dir, 'remote', 'add', 'origin', 'https://github.com/o/r');
@@ -653,10 +691,31 @@ describe("Crew's git routes", () => {
     const p = await crew.api('POST', '/projects', { mode: 'open', path: path.join(dir, 'site') });
     const id = p.project?.id ?? p.id;
     const st = await crew.api('GET', `/projects/${id}/git`);
-    expect(st.status).toBe(409);
-    expect(JSON.stringify(st)).toMatch(/outside/);
+    expect(st).toMatchObject({ status: 200, repo: false });
+    expect(st.refused).toMatch(/outside/);
     const c = await crew.api('POST', `/projects/${id}/git/commit`, { message: 'from Crew' });
     expect(c.status).toBe(409);
     expect(fs.existsSync(path.join(dir, 'site', '.git'))).toBe(false);
+  });
+
+  it('names the settings it refuses and how to remove them', async () => {
+    const dir = fs.mkdtempSync(path.join(crew.dir, 'unknown-key-'));
+    fs.writeFileSync(path.join(dir, 'index.html'), '<p>hi</p>\n');
+    for (const args of [
+      ['init', '-q'],
+      ['add', '-A'],
+      ['commit', '-qm', 'init'],
+      ['config', 'mailmap.file', '/elsewhere/mailmap'],
+    ])
+      execFileSync('git', args, { cwd: dir, env: { ...process.env, ...crew.env } });
+    const p = await crew.api('POST', '/projects', { mode: 'open', path: dir });
+    const id = p.project?.id ?? p.id;
+    const st = await crew.api('GET', `/projects/${id}/git`);
+    expect(st).toMatchObject({ status: 200, repo: false });
+    expect(st.refused).toContain('mailmap.file');
+    expect(st.refused).toContain('git config --local --unset-all mailmap.file');
+    const c = await crew.api('POST', `/projects/${id}/git/commit`, { message: 'from Crew' });
+    expect(c.status).toBe(409);
+    expect(JSON.stringify(c)).toContain('mailmap.file');
   });
 });

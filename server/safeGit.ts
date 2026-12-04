@@ -300,12 +300,17 @@ const RISKY_LOCAL =
 const SAFE_LOCAL = new RegExp(
   `^(${[
     'core\\..+',
-    'remote\\.[^.].*\\.(url|pushurl|fetch|push|tagopt|prune|prunetags|mirror|skipdefaultupdate|skipfetchall|promisor|partialclonefilter)',
-    'branch\\..+\\.(remote|pushremote|merge|rebase|description)',
+    'remote\\.[^.].*\\.(url|pushurl|fetch|push|tagopt|prune|prunetags|mirror|skipdefaultupdate|skipfetchall|promisor|partialclonefilter|gh-resolved)',
+    // Any branch setting: git's own (remote, merge, rebase, description, mergeoptions) run nothing,
+    // and editors keep their own data there (VS Code's vscode-merge-base, GitLens' gk-merge-base…).
+    'branch\\..+\\.[a-z0-9-]+',
     'user\\.(name|email)',
     'extensions\\..+',
     'submodule\\..+\\.(url|active|branch|ignore|shallow|fetchrecursesubmodules)',
     'lfs\\.repositoryformatversion',
+    // What git-lfs records per server (lfs."<url>".locksverify, .access): flags, never a program, path or host.
+    'lfs\\.[a-z][a-z0-9+.-]*://.+\\.(locksverify|access)',
+    'maintenance\\.strategy',
     'diff\\..+\\.binary',
     'diff\\.(renames|algorithm|indentheuristic|colormoved|mnemonicprefix)',
     'merge\\.(conflictstyle|ff|renames|log)',
@@ -397,7 +402,10 @@ export function repoOverrides(listing: string, root: string, cwd: string): Overr
   if (unknown.size) {
     const keys = [...unknown];
     throw new GitRefused(
-      `Crew did not run git: this repository's own config (.git/config) sets ${keys.slice(0, 5).join(', ')}${keys.length > 5 ? ` and ${keys.length - 5} more` : ''}, which Crew does not know to be harmless (a bot could have set ${keys.length > 1 ? 'them' : 'it'} to make git run a program or read another file). Remove ${keys.length > 1 ? 'them' : 'it'} from .git/config, or set ${keys.length > 1 ? 'them' : 'it'} in your global git config instead.`,
+      `Crew did not run git here: this repository's own config (.git/config) sets ${keys.slice(0, 5).join(', ')}${keys.length > 5 ? ` and ${keys.length - 5} more` : ''}, which Crew does not know to be harmless (a bot could have set ${keys.length > 1 ? 'them' : 'it'} to make git run a program or read another file). If you set ${keys.length > 1 ? 'them' : 'it'}, move ${keys.length > 1 ? 'them' : 'it'} to your global git config; otherwise remove ${keys.length > 1 ? 'them' : 'it'}:\n${keys
+        .slice(0, 5)
+        .map((k) => `git config --local --unset-all ${k}`)
+        .join('\n')}`,
     );
   }
   const pairs: [string, string][] = [];

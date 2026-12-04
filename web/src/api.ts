@@ -108,6 +108,8 @@ export interface FileContent {
 
 export interface GitStatus {
   repo: boolean;
+  /** Crew won't run git in this repository: why, and how to fix it (server/safeGit.ts). */
+  refused?: string;
   branch?: string;
   files?: { code: string; path: string }[];
   commits?: { hash: string; subject: string; when: string }[];

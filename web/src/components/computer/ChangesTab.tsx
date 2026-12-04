@@ -236,7 +236,9 @@ function GitSection({ project, active, asEditors }: { project: Project; active: 
           <RefreshCw size={13} />
         </button>
       </div>
-      {!st.repo ? (
+      {st.refused ? (
+        <div className="git-refused pad">{st.refused}</div>
+      ) : !st.repo ? (
         <div className="muted pad">This project is not a Git repo yet. Your first commit sets it up, and you can roll back any time after that.</div>
       ) : !st.files?.length ? (
         <div className="muted pad">Working tree is clean. No uncommitted changes.</div>
@@ -257,7 +259,7 @@ function GitSection({ project, active, asEditors }: { project: Project; active: 
           ))}
         </div>
       )}
-      {(!st.repo || !!st.files?.length) && (
+      {!st.refused && (!st.repo || !!st.files?.length) && (
         <div className="commit-box">
           <input
             className="input"
