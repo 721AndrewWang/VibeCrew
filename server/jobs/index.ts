@@ -189,7 +189,7 @@ export interface TaskSpec {
   session(jobId: string): AgentSession;
   content: string;
   /** The tool gate: the bot's own, its approval cards in the sub-task's transcript; `jobId` names it in the audit log. */
-  hooks(stream: TurnStream, status: (waiting: string | null) => void, jobId: string): Omit<TurnHooks, 'onMessage'>;
+  hooks(stream: TurnStream, status: (waiting: string | null) => void, jobId: string): Omit<TurnHooks, 'onEvent'>;
 }
 
 /** Starts a sub-task: one turn of a background session of the same bot, kept in its own log. */

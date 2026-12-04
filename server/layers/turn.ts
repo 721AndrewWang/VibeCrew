@@ -33,7 +33,7 @@ export interface LoggedTurn {
   forgetResume(): boolean;
   /** The prompt; `msg` is the turn's message, for what the prompt measured (meta.injected). */
   content(session: AgentSession, msg: ChatMessage): UserContent | Promise<UserContent>;
-  hooks(stream: TurnStream): Omit<TurnHooks, 'onMessage'>;
+  hooks(stream: TurnStream): Omit<TurnHooks, 'onEvent'>;
   onActivity(state: 'thinking' | 'tool', detail?: string): void;
   /** The turn is under way: where to stop it. */
   started?(stream: TurnStream, session: AgentSession): void;
@@ -67,7 +67,7 @@ export async function runLogged(t: LoggedTurn): Promise<{ msg: ChatMessage; sess
     }, PROGRESS_SAVE_MS);
   };
   const stream = new TurnStream(msg, (state, detail) => t.onActivity(state, detail), progress);
-  const hooks = { ...t.hooks(stream), onMessage: (m: Parameters<TurnStream['handle']>[0]) => stream.handle(m) };
+  const hooks = { ...t.hooks(stream), onEvent: (e: Parameters<TurnStream['handle']>[0]) => stream.handle(e) };
 
   let session: AgentSession | null = null;
   try {

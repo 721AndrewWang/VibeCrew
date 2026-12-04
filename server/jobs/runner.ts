@@ -7,7 +7,7 @@ import type { ChildProcess } from 'node:child_process';
 import { BotSession } from '../agents/session';
 import { botModel } from '../claudeAuth';
 import type { CleanEnvOptions } from '../config';
-import type { Options, SDKMessage } from '../engines/types';
+import type { Options } from '../engines/types';
 import { projectSecretFiles } from '../hardening/sandboxPolicy';
 import { logger } from '../log';
 import { ANSI, killGroup, spawnGroup } from '../procs';
@@ -108,6 +108,7 @@ export function runSandboxed(
   let used = false;
   let isError = false;
   let got = false;
+  let taken = false;
   const session = new BotSession(
     {
       cwd: opts.cwd,
@@ -142,16 +143,13 @@ export function runSandboxed(
         used = true;
         return { behavior: 'allow', updatedInput: helperBashInput(command, opts.title, opts.timeoutMin) };
       },
-      onMessage: (m: SDKMessage) => {
-        if (m.type !== 'user' || got) return;
-        const content = m.message?.content;
-        if (!Array.isArray(content)) return;
-        for (const c of content) {
-          if (c.type !== 'tool_result') continue;
-          got = true;
-          isError = !!c.is_error;
-          hooks.onOutput(plain(resultText(c.content)));
-        }
+      // The first model step's tool results (all of that step's, as before ADR 111's events).
+      onEvent: (e) => {
+        if (e.t === 'results_end' && got) taken = true;
+        if (e.t !== 'tool_result' || taken) return;
+        got = true;
+        isError = e.isError;
+        hooks.onOutput(plain(resultText(e.content as Parameters<typeof resultText>[0])));
       },
     })
     .then(

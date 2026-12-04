@@ -1,6 +1,6 @@
-import type { ChatMessage, MessagePart, ToolPart, TurnTokens } from '../../shared/types';
+import type { ChatMessage, MessagePart, ToolPart } from '../../shared/types';
 import { bus } from '../bus';
-import type { SDKMessage, SDKResultMessage } from '../engines/types';
+import type { TurnEvent, TurnResult } from '../engines/types';
 import { saveUpload } from '../uploads';
 
 const MAX_RESULT = 6000;
@@ -35,7 +35,6 @@ function toolResultText(content: unknown): { text: string; images: { data: strin
 export class TurnStream {
   private blockToPart = new Map<number, number>();
   private jsonBuf = new Map<number, string>();
-  private streamedIds = new Set<string>();
   errorCode: string | null = null;
   stopped = false;
 
@@ -78,93 +77,80 @@ export class TurnStream {
     return this.parts.find((p): p is ToolPart => p.type === 'tool' && p.id === id);
   }
 
-  handle(m: SDKMessage) {
-    switch (m.type) {
-      case 'stream_event': {
-        if (m.parent_tool_use_id) return;
-        const ev = m.event as any;
-        if (ev.type === 'message_start') {
-          this.blockToPart.clear();
-          this.jsonBuf.clear();
-          if (ev.message?.id) this.streamedIds.add(ev.message.id);
-          this.onActivity('thinking');
-        } else if (ev.type === 'content_block_start') {
-          const b = ev.content_block;
-          if (b.type === 'text') this.blockToPart.set(ev.index, this.addPart({ type: 'text', text: b.text || '' }));
-          else if (b.type === 'thinking') this.blockToPart.set(ev.index, this.addPart({ type: 'thinking', text: b.thinking || '' }));
-          else if (b.type === 'tool_use' || b.type === 'server_tool_use' || b.type === 'mcp_tool_use') {
-            this.blockToPart.set(ev.index, this.addPart({ type: 'tool', id: b.id, name: b.name, input: {}, status: 'running', startedAt: Date.now() }));
-            this.jsonBuf.set(ev.index, '');
-            this.onActivity('tool', b.name);
-          }
-        } else if (ev.type === 'content_block_delta') {
-          const idx = this.blockToPart.get(ev.index);
-          if (idx === undefined) return;
-          const d = ev.delta;
-          if (d.type === 'text_delta') this.appendText(idx, d.text);
-          else if (d.type === 'thinking_delta') this.appendText(idx, d.thinking);
-          else if (d.type === 'input_json_delta') this.jsonBuf.set(ev.index, (this.jsonBuf.get(ev.index) || '') + d.partial_json);
-        } else if (ev.type === 'content_block_stop') {
-          const idx = this.blockToPart.get(ev.index);
-          const p = idx !== undefined ? this.parts[idx] : undefined;
-          if (p?.type === 'tool') {
-            try {
-              p.input = JSON.parse(this.jsonBuf.get(ev.index) || '{}');
-            } catch {
-              /* the complete message carries the input */
-            }
-            this.updatePart(p);
-          }
-        }
-        return;
-      }
-      case 'assistant': {
-        const nested = m.parent_tool_use_id;
-        const content = (m.message?.content || []) as any[];
-        const streamed = !!m.message?.id && this.streamedIds.has(m.message.id);
-        for (const b of content) {
-          if (b.type === 'tool_use' || b.type === 'server_tool_use' || b.type === 'mcp_tool_use') {
-            const existing = this.toolPart(b.id);
-            if (existing) {
-              existing.input = b.input;
-              this.updatePart(existing);
-            } else {
-              this.addPart({ type: 'tool', id: b.id, name: b.name, input: b.input, status: 'running', parent: nested, startedAt: Date.now() });
-              if (!nested) this.onActivity('tool', b.name);
-            }
-          } else if (!streamed && !nested && b.type === 'text' && b.text?.trim()) {
-            this.addPart({ type: 'text', text: b.text });
-          }
-        }
-        if (m.error) this.errorCode = m.error;
-        return;
-      }
-      case 'user': {
-        const content = m.message?.content;
-        if (!Array.isArray(content)) return;
-        for (const b of content as any[]) {
-          if (b?.type !== 'tool_result') continue;
-          const part = this.toolPart(b.tool_use_id);
-          if (!part) continue;
-          const { text, images } = toolResultText(b.content);
-          part.status = b.is_error ? 'error' : 'done';
-          part.result = text.length > MAX_RESULT ? text.slice(0, MAX_RESULT) + `\n…(${text.length} characters in total)` : text;
-          part.endedAt = Date.now();
-          if (images.length) part.images = images.slice(0, 4).map((img) => saveUpload(Buffer.from(img.data, 'base64'), img.mime, 'screenshot').url);
-          this.updatePart(part);
-        }
+  /** One of the turn's events (ADR 111: every engine's stream arrives as these). */
+  handle(e: TurnEvent) {
+    switch (e.t) {
+      case 'step':
+        this.blockToPart.clear();
+        this.jsonBuf.clear();
         this.onActivity('thinking');
         return;
-      }
-      case 'system': {
-        const sub = (m as any).subtype;
-        if (sub === 'status' && (m as any).status === 'compacting') this.onActivity('thinking', 'Compacting context…');
+      case 'block':
+        this.blockToPart.set(e.index, this.addPart({ type: e.kind, text: e.text }));
+        return;
+      case 'block_tool':
+        this.blockToPart.set(e.index, this.addPart({ type: 'tool', id: e.id, name: e.name, input: {}, status: 'running', startedAt: Date.now() }));
+        this.jsonBuf.set(e.index, '');
+        this.onActivity('tool', e.name);
+        return;
+      case 'delta': {
+        const idx = this.blockToPart.get(e.index);
+        if (idx !== undefined) this.appendText(idx, e.text);
         return;
       }
-      case 'tool_progress': {
-        this.onActivity('tool', `${m.tool_name} · ${Math.round(m.elapsed_time_seconds)}s`);
+      case 'input':
+        if (this.blockToPart.has(e.index)) this.jsonBuf.set(e.index, (this.jsonBuf.get(e.index) || '') + e.json);
+        return;
+      case 'block_end': {
+        const idx = this.blockToPart.get(e.index);
+        const p = idx !== undefined ? this.parts[idx] : undefined;
+        if (p?.type === 'tool') {
+          try {
+            p.input = JSON.parse(this.jsonBuf.get(e.index) || '{}');
+          } catch {
+            /* the complete call carries the input */
+          }
+          this.updatePart(p);
+        }
         return;
       }
+      case 'tool_call': {
+        const existing = this.toolPart(e.id);
+        if (existing) {
+          existing.input = e.input;
+          this.updatePart(existing);
+        } else {
+          this.addPart({ type: 'tool', id: e.id, name: e.name, input: e.input, status: 'running', parent: e.parent, startedAt: Date.now() });
+          if (!e.parent) this.onActivity('tool', e.name);
+        }
+        return;
+      }
+      case 'text':
+        this.addPart({ type: 'text', text: e.text });
+        return;
+      case 'error':
+        this.errorCode = e.code;
+        return;
+      case 'tool_result': {
+        const part = this.toolPart(e.id);
+        if (!part) return;
+        const { text, images } = toolResultText(e.content);
+        part.status = e.isError ? 'error' : 'done';
+        part.result = text.length > MAX_RESULT ? text.slice(0, MAX_RESULT) + `\n…(${text.length} characters in total)` : text;
+        part.endedAt = Date.now();
+        if (images.length) part.images = images.slice(0, 4).map((img) => saveUpload(Buffer.from(img.data, 'base64'), img.mime, 'screenshot').url);
+        this.updatePart(part);
+        return;
+      }
+      case 'results_end':
+        this.onActivity('thinking');
+        return;
+      case 'status':
+        if (e.status === 'compacting') this.onActivity('thinking', 'Compacting context…');
+        return;
+      case 'tool_progress':
+        this.onActivity('tool', `${e.name} · ${Math.round(e.seconds)}s`);
+        return;
       default:
         return;
     }
@@ -181,29 +167,24 @@ export class TurnStream {
     }
   }
 
-  finish(result: SDKResultMessage) {
-    // Claude Code reports running totals for the whole session; the orchestrator turns them into this turn's share.
+  finish(result: TurnResult) {
+    // The engine reports running totals for its whole session; the orchestrator turns them into this turn's share.
     this.msg.meta = {
       // Measured when the prompt was built (the chain of recall), before the result came in.
       ...(this.msg.meta?.injected ? { injected: this.msg.meta.injected } : {}),
-      sessionCostUsd: result.total_cost_usd,
-      sessionTokens: sumTokens(result.modelUsage),
-      durationMs: result.duration_ms,
-      numTurns: result.num_turns,
-      model: mainModel(result.modelUsage),
+      sessionCostUsd: result.sessionCostUsd,
+      sessionTokens: result.sessionTokens,
+      durationMs: result.durationMs,
+      numTurns: result.numTurns,
+      model: result.model,
     };
-    const isError = result.is_error || result.subtype !== 'success';
+    const isError = !result.ok;
     if (this.stopped) {
       this.msg.status = 'stopped';
       this.closeOpenTools('error');
     } else if (this.errorCode || isError) {
       this.msg.status = 'error';
-      const resultText = result.subtype === 'success' ? (result as any).result : '';
-      this.msg.error =
-        (this.errorCode && ERROR_TEXT[this.errorCode]) ||
-        (result.subtype === 'error_max_turns' ? 'Reached the maximum number of turns.' : '') ||
-        (typeof resultText === 'string' && resultText) ||
-        'Something went wrong.';
+      this.msg.error = (this.errorCode && ERROR_TEXT[this.errorCode]) || (result.kind === 'max_turns' ? 'Reached the maximum number of turns.' : '') || result.text || 'Something went wrong.';
       this.closeOpenTools('error');
     } else {
       this.msg.status = 'done';
@@ -229,22 +210,4 @@ export class TurnStream {
       .filter(Boolean)
       .join('\n\n');
   }
-}
-
-/** The model that produced most of a turn's output. */
-function sumTokens(usage: SDKResultMessage['modelUsage'] | undefined): TurnTokens {
-  const t: TurnTokens = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
-  for (const u of Object.values(usage || {})) {
-    t.input += u.inputTokens || 0;
-    t.cacheRead += u.cacheReadInputTokens || 0;
-    t.cacheWrite += u.cacheCreationInputTokens || 0;
-    t.output += u.outputTokens || 0;
-  }
-  return t;
-}
-
-function mainModel(usage: Record<string, { outputTokens?: number }> | undefined): string | undefined {
-  const entries = Object.entries(usage || {});
-  if (!entries.length) return undefined;
-  return entries.reduce((a, b) => ((b[1].outputTokens || 0) > (a[1].outputTokens || 0) ? b : a))[0];
 }

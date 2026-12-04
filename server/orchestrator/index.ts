@@ -698,7 +698,7 @@ async function runTurn(job: Job) {
   const cwd = project?.path || os.homedir();
   const gate = permissionGate({ chat, bot, project, cwd, stream });
   const hooks = {
-    onMessage: (m: Parameters<TurnStream['handle']>[0]) => stream.handle(m),
+    onEvent: (e: Parameters<TurnStream['handle']>[0]) => stream.handle(e),
     beforeEdit: (fp: string | undefined) => recorder?.beforeEdit(fp),
     canUseTool: gate,
   };

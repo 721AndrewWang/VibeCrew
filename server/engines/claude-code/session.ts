@@ -9,8 +9,6 @@ import {
   type PreToolUseHookInput,
   type Query,
   query,
-  type SDKMessage,
-  type SDKResultMessage,
   type SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { ContextUsage, Effort } from '../../../shared/types';
@@ -19,6 +17,8 @@ import { APP_VERSION, findClaudeExecutable } from '../../config';
 import { logger } from '../../log';
 import { sandboxEnv } from '../../sandbox';
 import { fetchedNote } from '../../untrusted';
+import type { TurnEvent, TurnResult } from '../types';
+import { ClaudeEvents } from './events';
 
 const log = logger('session');
 
@@ -53,7 +53,8 @@ class InputQueue<T> implements AsyncIterable<T> {
 }
 
 export interface TurnHooks {
-  onMessage(m: SDKMessage): void;
+  /** The turn's events, in Crew's terms (ADR 111). */
+  onEvent(e: TurnEvent): void;
   canUseTool: CanUseTool;
   beforeEdit(filePath: string | undefined): void;
 }
@@ -105,7 +106,7 @@ export interface AgentSession {
   contextUsage?(): Promise<Omit<ContextUsage, 'at'> | null>;
   sessionId?: string;
   lastUsed: number;
-  run(content: UserContent, hooks: TurnHooks): Promise<SDKResultMessage>;
+  run(content: UserContent, hooks: TurnHooks): Promise<TurnResult>;
   interrupt(): Promise<void>;
   close(): void;
 }
@@ -153,7 +154,7 @@ export class BotSession implements AgentSession {
     const used = this.contextSize();
     return { model: this.model, used, max: this.lastWindow, percentage: Math.round((used / this.lastWindow) * 100) };
   }
-  private active: { hooks: TurnHooks; resolve: (r: SDKResultMessage) => void; reject: (e: Error) => void } | null = null;
+  private active: { hooks: TurnHooks; map: ClaudeEvents; resolve: (r: TurnResult) => void; reject: (e: Error) => void } | null = null;
   private stderrTail = '';
   sessionId?: string;
   closed = false;
@@ -288,13 +289,13 @@ export class BotSession implements AgentSession {
         const a = this.active;
         if (!a) continue;
         try {
-          a.hooks.onMessage(m);
+          for (const e of a.map.events(m)) a.hooks.onEvent(e);
         } catch (e) {
-          log.error('onMessage', e);
+          log.error('onEvent', e);
         }
         if (m.type === 'result') {
           this.active = null;
-          a.resolve(m);
+          a.resolve(a.map.result(m));
         }
       }
       this.fail(new Error(this.explain('The Claude Code process exited')));
@@ -315,14 +316,14 @@ export class BotSession implements AgentSession {
     a?.reject(e);
   }
 
-  run(content: UserContent, hooks: TurnHooks): Promise<SDKResultMessage> {
+  run(content: UserContent, hooks: TurnHooks): Promise<TurnResult> {
     if (this.startError) return Promise.reject(this.startError);
     if (this.closed) return Promise.reject(new Error('The session is closed'));
     if (this.active) return Promise.reject(new Error('The session is busy'));
     this.lastUsed = Date.now();
     this.remindedAt = null;
     return new Promise((resolve, reject) => {
-      this.active = { hooks, resolve, reject };
+      this.active = { hooks, map: new ClaudeEvents(), resolve, reject };
       this.input.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
     });
   }
@@ -393,14 +394,18 @@ export class FakeSession implements AgentSession {
     return { model: this.cfg.model || 'claude-opus-5-5', used, max: 200_000, percentage: Math.round((used / 200_000) * 100) };
   }
 
-  async run(content: UserContent, hooks: TurnHooks): Promise<SDKResultMessage> {
+  async run(content: UserContent, hooks: TurnHooks): Promise<TurnResult> {
     this.busy = true;
     this.stopped = false;
     this.turns++;
     const prompt = typeof content === 'string' ? content : content.map((c) => ('text' in c ? c.text : '')).join('\n');
     // The keywords below are matched on the conversation only: the <context> block carries Crew's own wording.
     const ask = prompt.replace(/<context>[\s\S]*?<\/context>/g, '');
-    const emit = (m: unknown) => hooks.onMessage(m as SDKMessage);
+    // The demo agent speaks Claude Code's messages, mapped as Claude Code's are.
+    const map = new ClaudeEvents();
+    const emit = (m: unknown) => {
+      for (const e of map.events(m)) hooks.onEvent(e);
+    };
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const started = Date.now();
     // A demo Worker's delivered events (ADR 003): the ones in its prompt, and the ones it gets between steps.
@@ -628,9 +633,9 @@ export class FakeSession implements AgentSession {
           },
         },
         permission_denials: [],
-      } as unknown as SDKResultMessage;
+      };
       emit(result);
-      return result;
+      return map.result(result);
     } finally {
       this.busy = false;
       this.lastUsed = Date.now();
