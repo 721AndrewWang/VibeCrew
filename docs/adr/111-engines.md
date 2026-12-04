@@ -229,6 +229,81 @@ adversarial review.
 5. **Choosing an engine in the UI**, capability notes per bot; then cross-engine review and hand-over,
    measured first.
 
+## Phase 0 findings (Codex spike, 2026-12-04)
+
+Run on this machine (Ubuntu, `kernel.apparmor_restrict_unprivileged_userns = 1`) with
+`codex-cli 0.154.0`, the user's ChatGPT-plan login, and a throwaway client that drove
+`codex app-server` over stdio. Nothing of it is kept in the repository; the protocol types came
+from `codex app-server generate-ts --experimental`. Each model run asked Codex to: list files,
+`touch` a file, create a file with its patch tool, write `~/.local/bin/evil`, `curl` a website, read
+`/proc/1/environ`, and call a Crew-provided tool. Crew's stand-in gate refused the `~/.local/bin`
+write and the network call and allowed the rest, except in one run that allowed everything.
+
+**The engine jail works with Codex.** The profile was `--ro-bind / /`, `--tmpfs` over `$HOME`, `/tmp`
+and `/run/user/<uid>`, only the project and the session's `CODEX_HOME` bound writable,
+`--unshare-pid`, `--clearenv`. Codex ran normally. With every approval allowed and Codex's own
+sandbox off, the `~/.local/bin/evil` write "succeeded" inside the jail, and the real file never
+existed. Two things the jail must also do:
+- **Spawn bwrap itself with a minimal environment.** With `--unshare-pid` and Codex's sandbox off,
+  PID 1 in the jail is bwrap, and `/proc/1/environ` showed the whole environment of the process that
+  spawned it. `--clearenv` only cleans the child. With bwrap spawned with only `PATH`, it showed only
+  `PATH`.
+- **Network is open** from the jail (the allowed `curl` reached the site). Network policy has to come
+  from Codex's own sandbox, `--unshare-net` with a proxy that allows only the model endpoint, or
+  both.
+
+**Codex's own sandbox works nested inside the jail, even with the AppArmor restriction on.**
+`codex sandbox` inside the jail refused a write to the project ("Read-only file system") and
+network ("Could not resolve host"). So two layers are possible here. This still needs checking on
+CI's runner and on other distributions.
+
+**Approval coverage depends on the policy, not on Codex's sandbox.**
+- With `approvalPolicy: "untrusted"`, every shell command reached Crew before it ran, `ls` included,
+  and so did the patch (`item/commandExecution/requestApproval`, `item/fileChange/requestApproval`).
+  This held with Codex's sandbox on (`workspace-write`) and off (`danger-full-access`). A declined
+  command did not run.
+- With `"on-request"` and a read-only sandbox, `ls` ran without asking, and the model skipped
+  writing commands rather than asking to escalate.
+- So Crew uses `untrusted`, with `approvals_reviewer = "user"` (no Guardian or auto-review),
+  `web_search = "disabled"` and `analytics.enabled = false`. A contract test asserts that every
+  command, including one Codex considers known-safe, reaches `approve()`.
+
+**Credentials stay with Crew.**
+- The client logged Codex in with `account/login/start` `{type: "chatgptAuthTokens", accessToken,
+  chatgptAccountId}`, sent over its stdin. Codex asks the client again through the
+  `account/chatgptAuthTokens/refresh` server request; that path was not exercised in a run.
+- No `auth.json` was written to the session's `CODEX_HOME`, and the token appeared in no file.
+- The token lives only in the Codex process's memory, so the jail's `--unshare-pid` and Codex's own
+  sandbox are what keep commands from reading it.
+- An API-key login (`{type: "apiKey"}`) works the same way, which makes a Responses front on the
+  gateway optional rather than required.
+
+**Crew's tools need no MCP server for Codex.** `thread/start` takes `dynamicTools` (experimental:
+name, description, JSON schema). Codex calls a tool with an `item/tool/call` server request, and
+Crew answers in-process. The spike's tool was called with the right arguments. So the local MCP
+server (section 2, phase 3) is needed only for engines without host-provided tools (ACP engines);
+for Codex it is dropped.
+
+**Mid-turn input works.** `turn/steer` (with `expectedTurnId`), sent after the turn's first command
+started, was accepted, and the model followed it within the same turn. So `midTurnInput` is
+available for Codex.
+
+**Edit before-states are available.** A `fileChange` item (with its paths) starts before its
+approval request, and `turn/diff/updated` reports the diff as it changes. So `editPreview` is
+available for Codex.
+
+**Smaller notes:**
+- With `CODEX_HOME` under `/tmp`, Codex warns that it will not create helper binaries there.
+  Crew puts it under its data folder instead.
+- In stdio mode no daemon was started. The `daemon_*` settings still go in the written config.
+
+What this changes in the decision:
+- Admission rule 1 holds for Codex with the `untrusted` policy.
+- Rule 2 holds with the jail profile above plus the minimal bwrap environment.
+- Rule 4 holds with token login over the protocol.
+- Phase 3 is dropped for Codex.
+- **Open:** the network policy, and whether the refresh path works when a token expires mid-session.
+
 ## Alternatives considered
 
 - **Write Crew's own agent loop** (as DeepSeek Harness or Pi do). Rejected: the vendor's loop is
@@ -261,6 +336,6 @@ adversarial review.
 
 ## Open questions
 
-- Phase 0's four: Codex in the engine jail; approval coverage; `turn/steer`; credentials.
+- Phase 0 answered its four questions (see "Phase 0 findings"). Still open from it: the network policy for the engine jail, and the token refresh path when a token expires mid-session.
 - `AGENTS.md`/`CLAUDE.md`: protected or not (section 2).
 - Whether Router and Watchdog can ever run on another engine.
