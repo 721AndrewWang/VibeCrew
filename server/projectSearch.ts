@@ -5,7 +5,7 @@ import type { Project } from '../shared/types';
 import { readFileIn, realInProject } from './confinedRead';
 import { secretFile, secretPath } from './hardening/paths';
 import { HEAVY_DIRS, HttpError, isBinary } from './projects';
-import { gitText } from './safeGit';
+import { gitText, locateRepo } from './safeGit';
 
 // Quick open and project search for the workbench: every file a project keeps (what git tracks or
 // would add, else a walk that skips installed packages and builds), and the text in them. Confined
@@ -43,13 +43,16 @@ export async function listProjectFiles(project: Project): Promise<{ files: strin
 async function gitFiles(root: string): Promise<string[] | null> {
   try {
     // Only when the project is the repository's top: a folder inside another repository would list that one's.
-    const top = (await gitRun(['rev-parse', '--show-toplevel'], root)).stdout.trim();
-    if (fs.realpathSync(top) !== fs.realpathSync(root)) return null;
-    const ls = async (which: string) => (await gitRun(['ls-files', '-z', which, '--exclude-standard', '--deduplicate'], root, 64 * 1024 * 1024)).stdout.split('\0');
-    // Untracked: not in an installed-packages or build folder the project forgot to ignore.
-    const others = (await ls('--others')).filter((f) => !f.split('/').some((part) => HEAVY_DIRS.has(part)));
+    // (Located the way Crew's git locates it, without a git process of its own: search runs twice a second while files change.)
+    const repo = locateRepo(root);
+    if (!repo || repo.workTree !== fs.realpathSync(root)) return null;
+    // Tracked (H, S, M…) and untracked (?) in one listing: each git call costs a config listing too.
+    const entries = (await gitRun(['ls-files', '-z', '-t', '--cached', '--others', '--exclude-standard', '--deduplicate'], root, 64 * 1024 * 1024)).stdout.split('\0');
     const out: string[] = [];
-    for (const f of [...(await ls('--cached')), ...others]) {
+    for (const entry of entries) {
+      const f = entry.slice(2);
+      // Untracked: not in an installed-packages or build folder the project forgot to ignore.
+      if (entry.startsWith('? ') && f.split('/').some((part) => HEAVY_DIRS.has(part))) continue;
       // Git's answer comes from files a bot can write: only plain paths inside the project.
       if (!f || path.isAbsolute(f) || f.split('/').includes('..')) continue;
       // Tracked but deleted from the folder: not there to open.
