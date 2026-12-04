@@ -2,7 +2,7 @@ import { ChevronRight, FileCode2, GitBranch, GitCommitHorizontal, GitMerge, Refr
 import { useEffect, useRef, useState } from 'react';
 import type { Chat, Project, TurnSummary, WorkspaceStatus } from '../../../../shared/types';
 import { api, type FileDiff, type GitStatus, type TurnDiff } from '../../api';
-import { loadTurns, openFileInEditor, sendMessage, toast, useStore } from '../../store';
+import { loadTurns, openDiff, openFileInEditor, sendMessage, toast, useStore } from '../../store';
 import { cx, fmtWhen } from '../../utils';
 import { closeWorkspace } from '../../workspace';
 import { Avatar, confirmDialog, Glyph } from '../ui';
@@ -77,7 +77,12 @@ function TurnFileDiff({ chatId, turnId, path }: { chatId: string; turnId: string
   );
 }
 
-function TurnCard({ turn, chat, project, focus }: { turn: TurnSummary; chat: Chat; project: Project; focus?: { path?: string; nonce: number } }) {
+/** The last "show this turn" request that opened the diff editor. */
+let focusOpened = 0;
+
+/** `asEditors`: a file's change opens in the workbench's diff editor instead of unfolding here. */
+function TurnCard({ turn, chat, project, focus, asEditors }: { turn: TurnSummary; chat: Chat; project: Project; focus?: { path?: string; nonce: number }; asEditors?: boolean }) {
+  const shown = useStore((s) => s.diffDoc);
   const bot = useStore((s) => s.bots[turn.botId]);
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -86,7 +91,13 @@ function TurnCard({ turn, chat, project, focus }: { turn: TurnSummary; chat: Cha
   // biome-ignore lint/correctness/useExhaustiveDependencies: each request carries a new nonce
   useEffect(() => {
     if (!focus) return;
-    setOpen(focus.path || turn.files[0]?.path || null);
+    const path = focus.path || turn.files[0]?.path || null;
+    // A request opens the diff editor once, not again each time this list is shown anew.
+    if (asEditors && path) {
+      if (focus.nonce === focusOpened) return;
+      focusOpened = focus.nonce;
+      openDiff({ projectId: project.id, kind: 'turn', chatId: chat.id, turnId: turn.id, path });
+    } else setOpen(path);
     setTimeout(() => ref.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
   }, [focus?.nonce]);
 
@@ -144,8 +155,11 @@ function TurnCard({ turn, chat, project, focus }: { turn: TurnSummary; chat: Cha
       <div className="turn-files">
         {turn.files.map((f) => (
           <div key={f.path}>
-            <button className={cx('turn-file', open === f.path && 'on')} onClick={() => setOpen(open === f.path ? null : f.path)}>
-              <ChevronRight size={12} className={cx('chev', open === f.path && 'open')} />
+            <button
+              className={cx('turn-file', (asEditors ? shown?.turnId === turn.id && shown.path === f.path : open === f.path) && 'on')}
+              onClick={() => (asEditors ? openDiff({ projectId: project.id, kind: 'turn', chatId: chat.id, turnId: turn.id, path: f.path }) : setOpen(open === f.path ? null : f.path))}
+            >
+              {!asEditors && <ChevronRight size={12} className={cx('chev', open === f.path && 'open')} />}
               <span className={cx('fstat', f.status)}>{STATUS_LABEL[f.status]}</span>
               <span className="fpath">{f.path}</span>
               <span
@@ -160,7 +174,7 @@ function TurnCard({ turn, chat, project, focus }: { turn: TurnSummary; chat: Cha
                 <FileCode2 size={13} />
               </span>
             </button>
-            {open === f.path && <TurnFileDiff chatId={chat.id} turnId={turn.id} path={f.path} />}
+            {!asEditors && open === f.path && <TurnFileDiff chatId={chat.id} turnId={turn.id} path={f.path} />}
           </div>
         ))}
       </div>
@@ -168,7 +182,8 @@ function TurnCard({ turn, chat, project, focus }: { turn: TurnSummary; chat: Cha
   );
 }
 
-function GitSection({ project, active }: { project: Project; active: boolean }) {
+function GitSection({ project, active, asEditors }: { project: Project; active: boolean; asEditors?: boolean }) {
+  const shown = useStore((s) => s.diffDoc);
   const filesVersion = useStore((s) => s.filesVersion[project.id] || 0);
   const [st, setSt] = useState<GitStatus | null>(null);
   const [msg, setMsg] = useState('');
@@ -191,7 +206,7 @@ function GitSection({ project, active }: { project: Project; active: boolean }) 
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reload the diff when files change on disk
   useEffect(() => {
-    if (!open) return;
+    if (!open || asEditors) return;
     api
       .gitDiff(project.id, open)
       .then(setDiff)
@@ -229,12 +244,15 @@ function GitSection({ project, active }: { project: Project; active: boolean }) 
         <div className="turn-files">
           {st.files.map((f) => (
             <div key={f.path}>
-              <button className={cx('turn-file', open === f.path && 'on')} onClick={() => setOpen(open === f.path ? null : f.path)}>
-                <ChevronRight size={12} className={cx('chev', open === f.path && 'open')} />
+              <button
+                className={cx('turn-file', (asEditors ? shown?.kind === 'git' && shown.projectId === project.id && shown.path === f.path : open === f.path) && 'on')}
+                onClick={() => (asEditors ? openDiff({ projectId: project.id, kind: 'git', path: f.path }) : setOpen(open === f.path ? null : f.path))}
+              >
+                {!asEditors && <ChevronRight size={12} className={cx('chev', open === f.path && 'open')} />}
                 <span className={cx('fstat', f.code.includes('?') || f.code.includes('A') ? 'added' : f.code.includes('D') ? 'deleted' : 'modified')}>{f.code.trim() || 'M'}</span>
                 <span className="fpath">{f.path}</span>
               </button>
-              {open === f.path && <FileDiffView d={diff} />}
+              {!asEditors && open === f.path && <FileDiffView d={diff} />}
             </div>
           ))}
         </div>
@@ -484,7 +502,8 @@ function WorkspaceSection({ chat, project, active }: { chat: Chat; project: Proj
   );
 }
 
-export function ChangesTab({ chat, project, active }: { chat: Chat; project: Project; active: boolean }) {
+/** `asEditors`: in the workbench, a change opens as a diff editor (DiffEditor) rather than here. */
+export function ChangesTab({ chat, project, active, asEditors }: { chat: Chat; project: Project; active: boolean; asEditors?: boolean }) {
   const turns = useStore((s) => s.turns[chat.id]);
   const focus = useStore((s) => s.focusTurn);
   useEffect(() => {
@@ -501,9 +520,9 @@ export function ChangesTab({ chat, project, active }: { chat: Chat; project: Pro
       ) : !turns.length ? (
         <div className="muted pad">No changes yet. Files bots change in each turn are logged here, where you can view diffs and revert in one click.</div>
       ) : (
-        turns.map((t) => <TurnCard key={t.id} turn={t} chat={chat} project={project} focus={focus && focus.turnId === t.id && focus.chatId === chat.id ? focus : undefined} />)
+        turns.map((t) => <TurnCard key={t.id} turn={t} chat={chat} project={project} asEditors={asEditors} focus={focus && focus.turnId === t.id && focus.chatId === chat.id ? focus : undefined} />)
       )}
-      <GitSection project={project} active={active} />
+      <GitSection project={project} active={active} asEditors={asEditors} />
     </div>
   );
 }
@@ -529,6 +548,52 @@ function ChallengeLine({ st, chatId, blocked }: { st: WorkspaceStatus; chatId: s
       <button className="btn sm" disabled={blocked} onClick={() => void sendMessage(chatId, '/challenge')} title="Have the Skeptic look only at the requirements and changes, and try to disprove them">
         {c ? 'Review again' : 'Adversarial review'}
       </button>
+    </div>
+  );
+}
+
+/** A change not yet committed, for the diff editor: read again as files change. */
+function GitFileDiff({ project, path }: { project: Project; path: string }) {
+  const filesVersion = useStore((s) => s.filesVersion[project.id] || 0);
+  const [d, setD] = useState<FileDiff | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reload the diff when files change on disk
+  useEffect(() => {
+    let live = true;
+    api
+      .gitDiff(project.id, path)
+      .then((r) => live && setD(r))
+      .catch(() => live && setD({ diff: '' }));
+    return () => {
+      live = false;
+    };
+  }, [project.id, path, filesVersion]);
+  if (!d)
+    return (
+      <div className="pad">
+        <span className="spinner" />
+      </div>
+    );
+  return d.diff || d.doc ? <FileDiffView d={d} /> : <div className="muted pad">No changes in this file now.</div>;
+}
+
+/** The workbench's diff editor: the change picked in Source Control, a turn's or one not yet committed. */
+export function DiffEditor({ project }: { project: Project }) {
+  const d = useStore((s) => s.diffDoc);
+  if (!d || d.projectId !== project.id) return <div className="muted pad">Pick a change in Source Control to see it here.</div>;
+  return (
+    <div className="diff-editor">
+      <div className="editor-head">
+        <span className="editor-path">
+          {d.path} <span className="muted">· {d.kind === 'turn' ? "a bot's turn" : 'not committed'}</span>
+        </span>
+        <span className="spacer" />
+        <button className="btn sm ghost" title="Open the file" onClick={() => openFileInEditor(project.id, d.path)}>
+          <FileCode2 size={13} /> Open file
+        </button>
+      </div>
+      <div className="diff-editor-body">
+        {d.kind === 'turn' && d.chatId && d.turnId ? <TurnFileDiff key={d.nonce} chatId={d.chatId} turnId={d.turnId} path={d.path} /> : <GitFileDiff key={d.path} project={project} path={d.path} />}
+      </div>
     </div>
   );
 }

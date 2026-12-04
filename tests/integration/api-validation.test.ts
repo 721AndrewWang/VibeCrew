@@ -64,3 +64,13 @@ describe('request validation', () => {
     expect((await crew.api('PATCH', '/settings', { maxHops: 5, defaultPermission: 'ask', unknownKey: 1 })).settings.maxHops).toBe(5);
   });
 });
+
+describe('reading a project file', () => {
+  it("is a 404 when the file isn't there (deleted or renamed), not a server error", async () => {
+    const r = await crew.api('GET', `/projects/${projectId}/file?path=${encodeURIComponent('no-such-file.txt')}`);
+    expect(r.status).toBe(404);
+    expect(r.error).toMatch(/not found/i);
+    // Nor one under a file, as if it were a folder.
+    expect((await crew.api('GET', `/projects/${projectId}/file?path=${encodeURIComponent('index.html/x')}`)).status).toBe(404);
+  });
+});
