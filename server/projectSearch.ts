@@ -1,20 +1,15 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import type { Project } from '../shared/types';
-import { cleanEnv } from './config';
 import { readFileIn, realInProject } from './confinedRead';
-import { hookFreeEnv } from './hardening/draftChecks';
 import { secretFile, secretPath } from './hardening/paths';
 import { HEAVY_DIRS, HttpError, isBinary } from './projects';
+import { gitText } from './safeGit';
 
 // Quick open and project search for the workbench: every file a project keeps (what git tracks or
 // would add, else a walk that skips installed packages and builds), and the text in them. Confined
 // to the project: a link leading out is never read, nor is a secret file's content.
-
-const run = promisify(execFile);
 
 const MAX_FILES = 50_000;
 const MAX_FILE_BYTES = 1024 * 1024;
@@ -24,13 +19,11 @@ const MAX_MS = 5000;
 const TEXT_MAX = 240;
 
 /**
- * Git with the repository's own settings that run commands turned off: a project's .git/config is
- * anyone's to write (a bot's), and Crew runs this outside any jail.
+ * Crew's hardened git (server/safeGit.ts): a project's .git/config is anyone's to write (a bot's),
+ * and Crew runs this outside any jail. Not forever: a named pipe where git reads an ignore file
+ * (a bot can make one) would hang it. A repository it refuses is walked instead.
  */
-const SAFE_GIT = ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '-c', 'protocol.allow=never'];
-/** Not forever: a named pipe where git reads an ignore file (a bot can make one) would hang it. */
-const gitRun = (args: string[], cwd: string, maxBuffer?: number) =>
-  run('git', [...SAFE_GIT, ...args], { cwd, env: hookFreeEnv(cleanEnv()), timeout: 10_000, killSignal: 'SIGKILL', ...(maxBuffer && { maxBuffer }) });
+const gitRun = async (args: string[], cwd: string, maxBuffer?: number) => ({ stdout: await gitText(cwd, args, { timeout: 10_000, ...(maxBuffer && { maxBuffer }) }) });
 
 /** Credential stores the editor's secret names don't cover: search never shows their content either. */
 const MORE_SECRETS = /(^|\/)(\.aws\/(credentials|config)|\.docker\/config\.json|\.kube\/config|kubeconfig[^/]*|\.pgpass|[^/]*\.tfvars(\.json)?|\.htpasswd|\.ssh\/[^/]+)$/i;
