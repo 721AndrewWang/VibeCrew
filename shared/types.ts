@@ -398,6 +398,12 @@ export interface Project {
   devCommand?: string;
   /** Directory (relative) served when there is no dev server. */
   staticRoot?: string;
+  /**
+   * The project's own test command (any language), and the JUnit XML or CTRF file it writes,
+   * relative to the project: the Tests tab runs it instead of the runners it would detect.
+   */
+  testCommand?: string;
+  testReport?: string;
   /** Run in every new workspace of this project before the bots start there, e.g. "npm ci". */
   setupCommand?: string;
   /** How commit messages are written here, e.g. "English, imperative mood". Bots are told; merges follow it. */
@@ -506,7 +512,8 @@ export interface DevServerState {
 }
 
 /** A test runner the Tests tab knows how to drive and read. */
-export type TestRunner = 'vitest' | 'playwright';
+/** A runner the Tests tab drives: two read from their own JSON, pytest from JUnit XML, and a project's own command from the JUnit XML or CTRF file it writes. */
+export type TestRunner = 'vitest' | 'playwright' | 'pytest' | 'custom';
 export type TestStatus = 'passed' | 'failed' | 'skipped';
 
 /** A place in the project's own code that a stack trace went through. */

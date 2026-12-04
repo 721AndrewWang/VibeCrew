@@ -1,5 +1,6 @@
 import { ChevronRight, CircleCheck, CircleSlash, CircleX, FileCode2, FlaskConical, Paperclip, Play, RotateCw, Square, SquareTerminal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { notAFile } from '../../../../shared/defaults';
 import type { Chat, Project, TestCaseResult, TestFileResult, TestFrame, TestStatus } from '../../../../shared/types';
 import { api } from '../../api';
 import { addAttachment, applyTestRun, attachmentId, openFileInEditor, toast, useStore } from '../../store';
@@ -7,7 +8,10 @@ import { cx } from '../../utils';
 import { Glyph } from '../ui';
 
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
-const RUNNER_LABEL = { vitest: 'Vitest', playwright: 'Playwright' } as const;
+const RUNNER_LABEL = { vitest: 'Vitest', playwright: 'Playwright', pytest: 'pytest', custom: 'The test command' } as const;
+// A group named after a class or suite (a report that named no file Crew found) is not a file to run;
+// nor is anything the project's own command ran, which runs every test.
+const runnable = (f: TestFileResult) => f.runner !== 'custom' && !notAFile(f.file);
 const ORDER: Record<TestStatus, number> = { failed: 0, passed: 1, skipped: 2 };
 
 function StatusIcon({ status }: { status: TestStatus }) {
@@ -88,7 +92,7 @@ function TestRow({ chat, projectId, file, test }: { chat: Chat; projectId: strin
   );
 }
 
-function FileGroup({ chat, projectId, file, running, onRun }: { chat: Chat; projectId: string; file: TestFileResult; running: boolean; onRun: () => void }) {
+function FileGroup({ chat, projectId, file, running, onRun }: { chat: Chat; projectId: string; file: TestFileResult; running: boolean; onRun?: () => void }) {
   const [open, setOpen] = useState(file.status === 'failed');
   const failed = file.tests.filter((t) => t.status === 'failed').length + (file.message !== undefined ? 1 : 0);
   const tests = useMemo(() => [...file.tests].sort((a, b) => ORDER[a.status] - ORDER[b.status]), [file.tests]);
@@ -107,12 +111,16 @@ function FileGroup({ chat, projectId, file, running, onRun }: { chat: Chat; proj
           </span>
           <span className="muted t-count">{failed ? `${failed} failed` : `${file.tests.length} test${file.tests.length === 1 ? '' : 's'}`}</span>
         </button>
-        <button className="icon-btn sm" title={`Open ${file.file}`} onClick={() => openFileInEditor(projectId, file.file)}>
-          <FileCode2 size={13} />
-        </button>
-        <button className="icon-btn sm" title={`Run ${file.file} again`} disabled={running} onClick={onRun}>
-          <Play size={13} />
-        </button>
+        {!notAFile(file.file) && (
+          <button className="icon-btn sm" title={`Open ${file.file}`} onClick={() => openFileInEditor(projectId, file.file)}>
+            <FileCode2 size={13} />
+          </button>
+        )}
+        {onRun && (
+          <button className="icon-btn sm" title={`Run ${file.file} again`} disabled={running} onClick={onRun}>
+            <Play size={13} />
+          </button>
+        )}
       </div>
       {open && (
         <div className="t-tests">
@@ -169,7 +177,8 @@ export function TestsTab({ chat, project, active }: { chat: Chat; project: Proje
   const stop = () => api.stopTests(project.id).catch((e) => toast("Couldn't stop the tests", e.message, 'error'));
 
   const files = useMemo(() => [...(run?.results || [])].sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.file.localeCompare(b.file)), [run?.results]);
-  const failedFiles = files.filter((f) => f.status === 'failed').map((f) => f.file);
+  // The project's own test command runs every test: its files can't be run by themselves.
+  const failedFiles = files.filter((f) => f.status === 'failed' && runnable(f)).map((f) => f.file);
   const plainLog = useMemo(() => log.replace(ANSI, '').replace(/\r\n?/g, '\n'), [log]);
 
   if (!run) return <div className="empty">{loadError ? <p>Couldn't load the test results: {loadError}</p> : active && <span className="spinner" />}</div>;
@@ -180,7 +189,10 @@ export function TestsTab({ chat, project, active }: { chat: Chat; project: Proje
           <Glyph emoji="🧪" size={26} />
         </div>
         <h3>No tests to run yet</h3>
-        <p>Crew runs Vitest and Playwright tests. Add one of them to package.json and the results will show up here.</p>
+        <p>
+          Crew runs Vitest, Playwright and pytest tests it finds in the project. For other languages, set the project's test command and the JUnit XML or CTRF file it writes, in the project's
+          settings.
+        </p>
       </div>
     );
 
@@ -253,7 +265,7 @@ export function TestsTab({ chat, project, active }: { chat: Chat; project: Proje
             </div>
           )}
           {files.map((f) => (
-            <FileGroup key={`${f.runner}:${f.file}`} chat={chat} projectId={project.id} file={f} running={running || busy} onRun={() => start([f.file])} />
+            <FileGroup key={`${f.runner}:${f.file}`} chat={chat} projectId={project.id} file={f} running={running || busy} onRun={runnable(f) ? () => start([f.file]) : undefined} />
           ))}
         </div>
       )}
