@@ -45,7 +45,7 @@ import { firstNotice } from './utils';
 export type View = 'chat' | 'bots' | 'skills' | 'routines' | 'projects' | 'triggers' | 'activity' | 'watchdog' | 'settings';
 export type ComputerTab = 'browser' | 'files' | 'terminal' | 'tests' | 'problems' | 'api' | 'changes';
 /** The wide pane's workbench (ComputerPane): a view in the side bar, an editor, and the bottom panel. */
-export type SideView = 'explorer' | 'scm' | 'testing';
+export type SideView = 'explorer' | 'search' | 'scm' | 'testing';
 export type EditorTab = 'browser' | 'files' | 'api' | 'diff';
 export type PanelTab = 'terminal' | 'problems';
 export interface ComputerLayout {

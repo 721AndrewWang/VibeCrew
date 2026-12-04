@@ -3,7 +3,7 @@ import path from 'node:path';
 import { allowFailedRequest, expect, openChat, test } from './fixtures';
 
 // The right pane laid out as an editor's workbench once it is wide enough: an activity bar of views
-// (Explorer, Source Control, Testing) beside a side bar, editor tabs (Preview, Files, API), a bottom
+// (Explorer, Search, Source Control, Testing) beside a side bar, editor tabs (Preview, Files, API), a bottom
 // panel (Terminal, Problems) and a status bar. Narrower, it keeps its one-tab-at-a-time layout.
 
 const SHOTS = process.env.CREW_SHOTS;
@@ -18,7 +18,7 @@ test.describe('the workbench', () => {
     await expect(wb).toBeVisible();
 
     // Views on the left; the Explorer's tree is the Files editor's.
-    await expect(wb.locator('.wb-activity button')).toHaveCount(3);
+    await expect(wb.locator('.wb-activity button')).toHaveCount(4);
     await wb.getByRole('button', { name: 'Explorer' }).click();
     const side = wb.locator('.wb-side');
     await expect(side).toBeVisible();
