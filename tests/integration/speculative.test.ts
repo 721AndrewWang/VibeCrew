@@ -140,6 +140,8 @@ describe('speculative execution in demo mode', () => {
     expect(sp).toMatchObject({ status: 'discarded', why: 'It could not reproduce the problem' });
     const after = await chatMessages();
     expect(after.slice(before).some((m) => m.notice === 'speculative' || m.text.includes(sp.id))).toBe(false);
+    // discard() records the run as discarded before it has removed the worktree and branch.
+    await waitFor(() => branches() === '' || null, 10_000).catch(() => {});
     expect(branches()).toBe('');
     expect((await crew.api('GET', '/bootstrap')).projects.some((x: any) => x.workspace?.workerId === sp.workerId)).toBe(false);
   });
@@ -170,6 +172,7 @@ describe('speculative execution in demo mode', () => {
     expect(install.result).toContain('This is a silent speculative run');
     await crew.api('POST', `/speculations/${sp.id}/discard`);
     expect((await crew.api('GET', `/speculations/${sp.id}`)).speculation).toMatchObject({ status: 'discarded', why: 'Discarded by you' });
+    await waitFor(() => branches() === '' || null, 10_000).catch(() => {});
     expect(branches()).toBe('');
   });
 
