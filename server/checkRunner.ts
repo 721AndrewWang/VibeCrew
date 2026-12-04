@@ -191,12 +191,39 @@ function stepsFor(project: Project, tool: CheckTool, stamp: string): Omit<CheckS
     }
     case 'ruff': {
       const report = path.join(cacheReportDir(project, '.ruff_cache'), `${stamp}-ruff.sarif`);
-      return [{ tool, command: `${venvBin(project, 'ruff') ?? 'ruff'} check --no-fix --output-format sarif -o ${shellQuote(report)} .`, report }];
+      return [{ tool, command: `${ruffBin(project)} check --no-fix --output-format sarif -o ${shellQuote(report)} .`, report }];
     }
   }
 }
 
 const REFERENCES = 'This project uses TypeScript project references, which tsc checks only once they are built: build them';
+
+/** Whether a program is on the PATH (as the shell would find it). */
+const onPath = (bin: string, pathEnv: string) =>
+  pathEnv.split(':').some((dir) => {
+    try {
+      fs.accessSync(path.join(dir, bin), fs.constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+/**
+ * The Ruff a check runs: the project's virtualenv's, else the PATH's, else uv's (uvx: fetched once,
+ * kept in uv's cache), at the version the project pins exactly (ruff==x.y.z, or its ruff-pre-commit
+ * hook's rev), so the results are the project's. Plain `ruff` when there is none at all: the run then says it isn't installed.
+ */
+export function ruffBin(project: Project, pathEnv = process.env.PATH ?? ''): string {
+  const own = venvBin(project, 'ruff');
+  if (own) return own;
+  if (onPath('ruff', pathEnv) || !onPath('uvx', pathEnv)) return 'ruff';
+  const pin =
+    /["']ruff==([\w.+-]+)["']/.exec(readText(path.join(project.path, 'pyproject.toml')))?.[1] ??
+    // The pre-commit hook's version: what the project's commits are checked with.
+    /astral-sh\/ruff-pre-commit\s*\n\s*rev:\s*["']?v?([\d.]+)/.exec(readText(path.join(project.path, '.pre-commit-config.yaml')))?.[1];
+  return pin ? `uvx ${shellQuote(`ruff@${pin}`).replace(/^'(ruff@[\w.+-]+)'$/, '$1')}` : 'uvx ruff';
+}
 
 const WHO: Record<CheckTool, string> = { tsc: 'tsc', eslint: 'ESLint', ruff: 'Ruff', custom: 'The check command' };
 
@@ -315,7 +342,7 @@ class CheckRun {
         // The shell's "command not found".
         if (code === 127) {
           errors.push(
-            `${WHO[step.tool]}${step.dir ? ` in ${step.dir}` : ''} isn't installed${step.tool === 'ruff' ? " (in the project's .venv or on the PATH): install it, or set a check command" : step.tool === 'custom' ? '' : ': install the dependencies'}; the output says more`,
+            `${WHO[step.tool]}${step.dir ? ` in ${step.dir}` : ''} isn't installed${step.tool === 'ruff' ? " (in the project's .venv, on the PATH, or through uv): install it, or set a check command" : step.tool === 'custom' ? '' : ': install the dependencies'}; the output says more`,
           );
           continue;
         }
