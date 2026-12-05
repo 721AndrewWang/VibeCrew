@@ -156,14 +156,21 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
   // what a heredoc is fed to, under any name: then no body is text. Read once per segment, as they come.
   let defines = false;
   let definesSeen = 0;
+  // Where in `cur` the command being read starts (-1: after a group or substitution closed, where
+  // the words are arguments). `case` and `esac` are reserved only where a command may start:
+  // `echo case` and `$(echo case)` open nothing.
+  let cmdFrom = 0;
+  const commandPosition = () => cmdFrom >= 0 && /^\s*(?:(?:(?:if|then|else|elif|do|while|until|time(?:\s+-p)?(?:\s+--)?)\s+)|[!({]\s*)*$/.test(cur.slice(cmdFrom));
   const push = (next: Segment['after']) => {
     if (cur.trim()) segments.push(data ? { text: cur.trim(), after, data: true } : { text: cur.trim(), after });
     cur = '';
     after = next;
     wordStart = true;
+    cmdFrom = 0;
   };
   const close = (end: number) => {
     const f = stack.pop();
+    cmdFrom = -1;
     if (!f?.subst || stack.some((s) => s.subst)) return;
     // Inside `…` bash reads \` \$ and \\ as the plain characters before running the text: `echo \`id\``.
     const body = cmd.slice(f.start, end);
@@ -198,6 +205,7 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
     if (two === '$(') {
       stack.push({ kind: 'paren', start: i + 2, subst: true });
       wordStart = true;
+      cmdFrom = cur.length + 2;
       return 2;
     }
     if (two === '${') {
@@ -213,6 +221,7 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
     if (cmd[i] === '`') {
       stack.push({ kind: 'bt', start: i + 1, subst: true });
       wordStart = true;
+      cmdFrom = cur.length + 1;
       return 1;
     }
     return 0;
@@ -350,9 +359,10 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
     // case … esac: a pattern's ) closes nothing, so it must not close an enclosing $( either. `case`
     // in its word or a pattern is a word like any other; `esac` ends it only where a pattern or a
     // command may start (`case esac in` is a word).
-    const word = wordStart && cmd.slice(i, i + 5).match(/^(case|esac)(?=[\s;&|()<>]|$)/)?.[1];
-    const caseOpen = !caseTop || caseTop.stage === 'body';
-    if ((word === 'case' && caseOpen) || (word === 'esac' && (caseTop?.stage === 'pattern' || caseTop?.stage === 'body'))) {
+    const word = wordStart && !inside('arith') && cmd.slice(i, i + 5).match(/^(case|esac)(?=[\s;&|()<>]|$)/)?.[1];
+    const caseOpen = (!caseTop || caseTop.stage === 'body') && commandPosition();
+    const esacEnds = (caseTop?.stage === 'pattern' && patternStart) || (caseTop?.stage === 'body' && commandPosition());
+    if ((word === 'case' && caseOpen) || (word === 'esac' && esacEnds)) {
       if (word === 'case') stack.push({ kind: 'case', start: i, stage: 'word' });
       else {
         stack.pop();
@@ -409,6 +419,7 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
       cur += c + next;
       i++;
       wordStart = true;
+      cmdFrom = cur.length;
       continue;
     }
     if (c === '(' && patternStart) {
@@ -423,6 +434,7 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
       stack.push(arith ? { kind: 'arith', start: i, closer: '))', command: true } : { kind: 'paren', start: i + 1 });
       cur += arith ? '((' : c;
       if (arith) i++;
+      else cmdFrom = cur.length;
       wordStart = !arith;
       continue;
     }
@@ -433,8 +445,19 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
       caseTop.stage = 'body';
       continue;
     }
+    if (c === ')' && top?.kind === 'arith' && top.closer === '))') {
+      // A $(( or (( whose )) never comes is $( ( or ( ( after all (bash reads it again so): this )
+      // closes the inner group, and the outer one is a substitution or a subshell.
+      stack[stack.length - 1] = top.command ? { kind: 'paren', start: top.start + 1 } : { kind: 'paren', start: top.start + 2, subst: true };
+      cur += c;
+      wordStart = true;
+      groupClosed = true;
+      cmdFrom = -1;
+      continue;
+    }
     if (c === ')') {
       groupClosed = top?.kind === 'paren' && !top.subst;
+      if (top?.kind !== 'paren') cmdFrom = -1;
       cur += c;
       // A # right after $(…) or <(…) is still part of the word; after a subshell's ) it is a comment.
       wordStart = !(top?.kind === 'paren' && top.subst);

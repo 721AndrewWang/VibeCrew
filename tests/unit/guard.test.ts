@@ -269,6 +269,29 @@ describe('the command guard', () => {
     ]) {
       expect(outcome(cmd), cmd).toBe('external');
     }
+    // `case` and `esac` are reserved only where a command may start: as arguments they open and
+    // close nothing (each runs the push in bash 5.2).
+    for (const cmd of [
+      'echo "$(( case ))"; git push --force origin main',
+      'echo "$(echo case)"; git push --force origin main',
+      'grep -c "$(echo case)" /dev/null; git push --force origin main',
+      'echo $(echo case)#; git push --force origin main',
+      'echo <(echo case)#; git push --force origin main',
+      'echo "$(echo case x in)"; git push --force origin main',
+      'echo "$([[ case ]] && echo y)"; git push --force origin main',
+      'echo "$(for case in 1; do :; done)"; git push --force origin main',
+      'case b in a) echo esac;; b) git push --force origin main;; esac',
+      'case b in a) echo >esac;; b) git push --force origin main;; esac',
+      'case b in a) x= esac;; b) git push --force origin main;; esac',
+      'case b in a) [[ esac ]];; b) git push --force origin main;; esac',
+      'case b in a|esac) echo x;; b) git push --force origin main;; esac',
+      `echo "$(case b in a) echo esac;; b) echo '"';; esac)"; git push --force origin main`,
+      // A $(( or (( without its )) is a substitution or a subshell after all.
+      'case b in a) ((true) );; b) git push --force origin main;; esac',
+      'echo "$((echo hi) )"; git push --force origin main',
+    ]) {
+      expect(outcome(cmd), cmd).toBe('external');
+    }
   });
 
   it('takes readers that write a file or run a program for changes', () => {

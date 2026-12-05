@@ -558,6 +558,8 @@ describe('shell reserved words and grouping', () => {
       ['Bash(npm test:*)', 'case x in x) npm test;; *) touch pwned;; esac'],
       ['Bash(npm test:*)', 'case x in x|y) touch pwned;; esac'],
       ['Bash(npm test:*)', 'time -- npm test; time -p -- touch pwned'],
+      ['Bash(echo:*)', 'echo "$(( case ))"; touch pwned'],
+      ['Bash(echo:*)', 'echo "$(echo case)"; touch pwned'],
     ];
     for (const [rule, cmd] of hidden) expect(rulesAllow([rule, 'Bash(case:*)', 'Bash(esac:*)'], 'Bash', bash(cmd), cwd), cmd).toBe(false);
     // Quoted and escaped brackets are only text.
