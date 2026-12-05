@@ -116,5 +116,12 @@ describe('files changed outside the chat', () => {
     await new Promise((r) => setTimeout(r, 5000));
     expect(fs.existsSync(file('crew-demo.md'))).toBe(false);
     expect(await notes(chiefDm)).toHaveLength(before);
+    // The bot is told instead, or it goes on as if its edit were still there.
+    const told = (await crew.api('GET', `/chats/${chiefDm}/messages?limit=60`)).messages.filter((m: any) => m.notice === 'revert');
+    expect(told).toHaveLength(1);
+    expect(told[0].role).toBe('system');
+    expect(told[0].uiOnly).toBeFalsy();
+    expect(told[0].text).toMatch(/undid/i);
+    expect(told[0].text).toContain('crew-demo.md');
   });
 });

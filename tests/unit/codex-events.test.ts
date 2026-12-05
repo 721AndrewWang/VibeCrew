@@ -95,6 +95,35 @@ describe("Codex's notifications as Crew's turn events", () => {
   });
 });
 
+describe("Codex's shell wrapper", () => {
+  // codex-cli runs every command as argv [/bin/bash, -lc, script] and shows it joined (seen 2026-12-05).
+  const real = `/bin/bash -lc "sed -n '1,200p' src/price.ts && rg --files | rg 'budget\\\\.xlsx"'$|package.json'"'"`;
+
+  it('is looked through: the gate judges the script bash runs', () => {
+    const m = new CodexEvents();
+    const script = `sed -n '1,200p' src/price.ts && rg --files | rg 'budget\\.xlsx$|package.json'`;
+    expect(m.approval('item/commandExecution/requestApproval', { itemId: 'c1', command: real })).toEqual([{ name: 'Bash', input: { command: script } }]);
+    expect(m.approval('item/commandExecution/requestApproval', { itemId: 'c3', command: "bash -c 'git status'" })).toEqual([{ name: 'Bash', input: { command: 'git status' } }]);
+  });
+
+  it('is kept when it is not exactly a shell given one script: then the whole line is judged', () => {
+    const m = new CodexEvents();
+    for (const command of [
+      "/bin/bash -lc 'ls' && rm -rf ~",
+      "/bin/bash -lc 'ls' extra",
+      "/bin/bash -x -c 'ls'",
+      '/bin/bash -lc $(echo ls)',
+      "/opt/evil/bash -lc 'ls'",
+      "python3 -c 'print(1)'",
+      // zsh reads a script otherwise (=(…) and glob qualifiers run commands): judged whole, never as bash.
+      '/bin/zsh -lc \'ls *(e:"touch x":)\'',
+      'rm -rf build',
+    ]) {
+      expect(m.approval('item/commandExecution/requestApproval', { itemId: 'c', command }), command).toEqual([{ name: 'Bash', input: { command } }]);
+    }
+  });
+});
+
 describe("Codex's approval requests as calls for Crew's gate", () => {
   it('asks the gate about a command as Bash, and about a patch as one Edit or Write per file', () => {
     const m = new CodexEvents();

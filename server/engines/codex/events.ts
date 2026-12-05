@@ -6,7 +6,29 @@
 // per session: it remembers file changes for their approvals.
 
 import type { TurnTokens } from '../../../shared/types';
+import { shellWords } from '../../guard';
+import { scanShell } from '../../hardening/commands';
 import type { CanonicalCall, TurnEvent, TurnResult } from '../types';
+
+/**
+ * The shells codex-cli wraps a command in, where the system keeps them. Not zsh: it reads a script
+ * otherwise (=(…) and glob qualifiers run commands), so a zsh line is judged whole.
+ */
+const SHELL = /^(?:\/(?:usr\/)?bin\/)?(?:bash|sh)$/;
+
+/**
+ * What a command Codex runs actually runs. codex-cli execs every command as [/bin/bash, -lc, script]
+ * and reports it joined into one line: the gate judges the script (a rule for `bash` would allow
+ * anything, and rules for what the script runs would never match); the chat still shows the line as
+ * Codex gave it. Only exactly a shell given one script is looked through; any other line is judged whole.
+ */
+export function shellScript(command: string): string {
+  const { segments, substitutions } = scanShell(command);
+  if (segments.length !== 1 || substitutions.length) return command;
+  const words = shellWords(command);
+  if (words.length !== 3 || !SHELL.test(words[0]) || !/^-(?:l?c|cl)$/.test(words[1]) || !words[2].trim()) return command;
+  return words[2];
+}
 
 interface Note {
   method: string;
@@ -129,7 +151,7 @@ export class CodexEvents {
       // Only a command to run is one the gate can judge: typing into a running program (writeStdin) is not shell.
       if (params.kind !== undefined && params.kind !== 'command') return null;
       const command = params.command;
-      return typeof command === 'string' && command ? [{ name: 'Bash', input: { command } }] : null;
+      return typeof command === 'string' && command ? [{ name: 'Bash', input: { command: shellScript(command) } }] : null;
     }
     if (method === 'item/fileChange/requestApproval') {
       const files = this.changes.get(params.itemId);

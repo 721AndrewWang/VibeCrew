@@ -293,7 +293,7 @@ export interface ChatMessage {
    * speculative run reproduced a problem and its fix passed the project's checks (always uiOnly; see
    * speculationId).
    */
-  notice?: 'outside-edit' | 'stall' | 'trigger' | 'watchdog' | 'job' | 'speculative';
+  notice?: 'outside-edit' | 'stall' | 'trigger' | 'watchdog' | 'job' | 'speculative' | 'revert';
   /** notice job: the job whose result this is. */
   jobId?: ID;
   /** notice speculative: the speculative run whose fix is ready (ADR 008). */

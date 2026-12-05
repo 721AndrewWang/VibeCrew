@@ -46,18 +46,15 @@ export function hostAllowed(host: string | undefined): boolean {
   return h === lanAddress() || /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d+\.\d+(\.\d+)?$/.test(h) || h.endsWith('.local') || isTailscaleIp(h) || h.endsWith('.ts.net');
 }
 
-function tokenOf(req: http.IncomingMessage): string | null {
-  const header = req.headers['x-crew-token'];
-  if (typeof header === 'string' && header) return header;
-  const c = parseCookies(req.headers.cookie)[COOKIE];
-  if (c) return c;
+const matches = (t: string | undefined | null): boolean => !!t && safeEqual(t, settings.get().token);
+
+/** The token in the request's ?token= link, when it is this Crew's. */
+export function linkToken(req: http.IncomingMessage): boolean {
   try {
-    const t = new URL(req.url || '/', 'http://x').searchParams.get('token');
-    if (t) return t;
+    return matches(new URL(req.url || '/', 'http://x').searchParams.get('token'));
   } catch {
-    /* ignore */
+    return false;
   }
-  return null;
 }
 
 /**
@@ -74,14 +71,20 @@ export function withoutAccessCookie(header: string | undefined): string | undefi
   return kept.length ? kept.join('; ') : undefined;
 }
 
+/**
+ * Whether the request carries this Crew's token. A header decides alone (the desktop app's). Else
+ * the cookie or the ?token= link, each on its own: a browser may hold another Crew's cookie (another
+ * port here, cookies don't keep ports apart) or one from before the token changed, and the link must
+ * still work then.
+ */
 export function validToken(req: http.IncomingMessage): boolean {
-  const t = tokenOf(req);
-  if (!t || !safeEqual(t, settings.get().token)) return false;
+  const header = req.headers['x-crew-token'];
+  if (typeof header === 'string' && header) return matches(header);
   // A cookie goes along whatever page asks, and a page on another port of this machine (a previewed
   // dev server) is the same site: only Crew's own pages, or a link the user opened, may use it.
   const site = req.headers['sec-fetch-site'];
-  const fromCookie = typeof req.headers['x-crew-token'] !== 'string' && parseCookies(req.headers.cookie)[COOKIE] === t;
-  return !fromCookie || !site || site === 'same-origin' || site === 'none';
+  const cookieOk = matches(parseCookies(req.headers.cookie)[COOKIE]) && (!site || site === 'same-origin' || site === 'none');
+  return cookieOk || linkToken(req);
 }
 
 function sameOrigin(req: http.IncomingMessage): boolean {
@@ -122,7 +125,7 @@ export function guard(req: Request, res: Response, next: NextFunction) {
   }
   if (OPEN(req)) return next();
   if (validToken(req)) {
-    if (!isApi && req.query.token) {
+    if (!isApi && linkToken(req)) {
       setCookie(res);
       const url = new URL(req.originalUrl, 'http://x');
       url.searchParams.delete('token');

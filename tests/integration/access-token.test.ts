@@ -45,6 +45,21 @@ describe("Crew's access token", () => {
     expect((await fetch(`${crew.base}/api/bootstrap`, { headers: { cookie } })).status).toBe(200);
   });
 
+  it("still works when the browser holds another Crew's cookie (another port, an older token), and replaces it", async () => {
+    // Cookies don't keep ports apart: a Crew on another port of localhost, or this one before its token changed, left its own.
+    const stale = 'vc_token=some-other-crews-token';
+    const link = await fetch(`${crew.base}/?token=${encodeURIComponent(crew.token)}`, { redirect: 'manual', headers: { cookie: stale } });
+    expect(link.status).toBe(302);
+    expect((link.headers.get('set-cookie') ?? '').split(';')[0]).toBe(`vc_token=${encodeURIComponent(crew.token)}`);
+    // A wrong link with a right cookie is no link: the cookie still works, and nothing is set.
+    const cookie = `vc_token=${encodeURIComponent(crew.token)}`;
+    const wrong = await fetch(`${crew.base}/?token=nope`, { redirect: 'manual', headers: { cookie, 'sec-fetch-site': 'none' } });
+    expect(wrong.status).toBe(200);
+    expect(wrong.headers.get('set-cookie')).toBeNull();
+    // A header outranks a stale cookie as before.
+    expect((await fetch(`${crew.base}/api/bootstrap`, { headers: { cookie: stale, 'x-crew-token': crew.token } })).status).toBe(200);
+  });
+
   it('is needed for the WebSocket too', async () => {
     expect(await wsStatus({})).toBe(401);
     expect(await wsStatus({ 'x-crew-token': crew.token })).toBe(101);
