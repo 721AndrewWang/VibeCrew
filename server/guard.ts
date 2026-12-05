@@ -291,7 +291,7 @@ export function commandOf(words: string[]): string[] {
       }
       if (o.startsWith('-')) {
         w.shift();
-        if ((takesArg.has(o) && !o.includes('=')) || (name === 'time' && (TIME_VALUE_LONG.test(o) || /^-[a-zA-Z]*[fo]$/.test(o)))) w.shift();
+        if ((takesArg.has(o) && !o.includes('=')) || (name === 'time' && (TIME_VALUE_LONG.test(o) || /^-[^-fo]*[fo]$/.test(o)))) w.shift();
         continue;
       }
       if (name === 'env' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(o)) {

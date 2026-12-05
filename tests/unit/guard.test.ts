@@ -248,7 +248,16 @@ describe('the command guard', () => {
       expect(outcome(cmd), cmd).toBe('config');
     }
     expect(outcome('command time -o report.txt true')).toBe('change');
-    for (const cmd of ['command time --out x git push', 'command time --f %e git push', 'command time --fo %e git push']) expect(outcome(cmd), cmd).toBe('external');
+    for (const cmd of [
+      'command time --out x git push',
+      'command time --f %e git push',
+      'command time --fo %e git push',
+      // f or o takes the rest of its word: -of writes `f`, -fo is the format `o`.
+      '\\time -of git push --force origin main',
+      'command time -fo git push --force origin main',
+      'env time -ofo git push --force origin main',
+    ])
+      expect(outcome(cmd), cmd).toBe('external');
   });
 
   it('judges the commands of case branches as themselves', () => {
@@ -289,6 +298,18 @@ describe('the command guard', () => {
       // A $(( or (( without its )) is a substitution or a subshell after all.
       'case b in a) ((true) );; b) git push --force origin main;; esac',
       'echo "$((echo hi) )"; git push --force origin main',
+      // Reserved after coproc and a function's header; after fi, done and esac; and a ) that closes
+      // nothing (where the scan lost bash's reading) never starts a comment.
+      'echo $(coproc case x in x) ;; esac)#; git push --force origin main',
+      'echo $(coproc N case x in x) ;; esac)#; git push --force origin main',
+      'echo $(f() case x in x) ;; esac)#; git push --force origin main',
+      'echo $(function f case x in x) ;; esac)#; git push --force origin main',
+      'echo $(function f () case x in x) ;; esac)#; git push --force origin main',
+      'cat <(f() case x in x) ;; esac)#; git push --force origin main',
+      'echo $(case x in x) if :; then :; fi esac)#; git push --force origin main',
+      'echo $(case x in x) while false; do :; done esac)#; git push --force origin main',
+      'echo $(case x in x) :;; y) coproc : esac)#; git push --force origin main',
+      'coproc case x in x) git push --force origin main;; esac',
     ]) {
       expect(outcome(cmd), cmd).toBe('external');
     }
@@ -326,6 +347,8 @@ describe('the command guard', () => {
       'sort -T -- -o /home/u/.bashrc x',
       'POSIXLY_CORRECT=1 uniq in -/../../../home/u/.bashrc',
       '_POSIX2_VERSION=199209 uniq +1 in /home/u/.bashrc',
+      'uniq +in /home/u/.bashrc',
+      'uniq +in .git/hooks/pre-commit',
     ]) {
       expect(outcome(cmd), cmd).toBe('config');
     }

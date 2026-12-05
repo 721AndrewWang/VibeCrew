@@ -128,6 +128,8 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
     subst?: boolean;
     closer?: string;
     inDq?: boolean;
+    /** A group's ( : where the command before it started, for a function's header `f ()`. */
+    outer?: number;
     command?: boolean;
     /**
      * Where a case … esac is: its word (before it starts, inside it, after it), its patterns (after
@@ -161,7 +163,10 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
   // `echo case` and `$(echo case)` open nothing.
   let cmdFrom = 0;
   // Sticky from cmdFrom, so a long line is never copied per word.
-  const AT_COMMAND = /\s*(?:(?:(?:if|then|else|elif|do|while|until|time(?:\s+-p)?(?:\s+--)?)\s+)|[!({]\s*)*$/y;
+  // Reserved words and grouping, `fi`/`done`/`esac`/`}` (a reserved word may follow them), `coproc
+  // [NAME]`, and a function's header (`f ()`, `function f [()]`), whose body may be any compound command.
+  const AT_COMMAND =
+    /\s*(?:(?:(?:if|then|else|elif|do|while|until|fi|done|esac|\}|time(?:\s+-p)?(?:\s+--)?|coproc(?:\s+[^\s;&|()<>]+)?)\s+)|[!({]\s*|function\s+[^\s;&|()<>]+(?:\s*\(\s*\))?\s*|[^\s;&|()<>'"`$]+\s*\(\s*\)\s*)*$/y;
   const commandPosition = () => {
     if (cmdFrom < 0) return false;
     AT_COMMAND.lastIndex = cmdFrom;
@@ -176,7 +181,8 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
   };
   const close = (end: number) => {
     const f = stack.pop();
-    cmdFrom = -1;
+    // After a group or a substitution the words are arguments; after `f ()`, a function's body comes.
+    cmdFrom = f?.outer !== undefined && !cmd.slice(f.start, end).trim() ? f.outer : -1;
     if (!f?.subst || stack.some((s) => s.subst)) return;
     // Inside `…` bash reads \` \$ and \\ as the plain characters before running the text: `echo \`id\``.
     const body = cmd.slice(f.start, end);
@@ -438,7 +444,7 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
     if (c === '(') {
       // `(( … ))` as a command is arithmetic.
       const arith: boolean = next === '(' && wordStart;
-      stack.push(arith ? { kind: 'arith', start: i, closer: '))', command: true } : { kind: 'paren', start: i + 1 });
+      stack.push(arith ? { kind: 'arith', start: i, closer: '))', command: true } : { kind: 'paren', start: i + 1, outer: cmdFrom });
       cur += arith ? '((' : c;
       if (arith) i++;
       else cmdFrom = cur.length;
@@ -462,13 +468,21 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
       cmdFrom = -1;
       continue;
     }
+    if (c === ')' && top?.kind !== 'paren') {
+      // A ) that closes nothing: the scan has lost bash's reading (a case it missed, whose pattern's )
+      // closed a $( early). Err towards more parts: what follows is a command of its own, and a #
+      // right after it is part of a word, not a comment that would hide the rest of the line.
+      cur += c;
+      push(';');
+      wordStart = false;
+      continue;
+    }
     if (c === ')') {
-      groupClosed = top?.kind === 'paren' && !top.subst;
-      if (top?.kind !== 'paren') cmdFrom = -1;
+      groupClosed = !top.subst;
       cur += c;
       // A # right after $(…) or <(…) is still part of the word; after a subshell's ) it is a comment.
-      wordStart = !(top?.kind === 'paren' && top.subst);
-      if (top?.kind === 'paren') close(i);
+      wordStart = !top.subst;
+      close(i);
       continue;
     }
     if (c === '<' && next === '<') {
@@ -710,7 +724,9 @@ export function readerEffects(cmd: string, args: string[]): { writes: string[]; 
     let input = -1;
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
-      if (a === '--' || a === '-' || /^[^-+]/.test(a)) {
+      // `+in` is the input for today's uniq, and an option for an old _POSIX2_VERSION: either way,
+      // every word after it may be the output.
+      if (a === '--' || a === '-' || /^[^-]/.test(a)) {
         input = a === '--' ? i + 1 : i;
         break;
       }
