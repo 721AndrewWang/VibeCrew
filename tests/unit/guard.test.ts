@@ -66,6 +66,11 @@ describe('the command guard', () => {
     ['cat /home/u/.crew/settings.json', 'credentials'],
     ['ls ~/.ssh', 'credentials'],
     ['cat ~/.claude/.credentials.json', 'credentials'],
+    // Codex's sign-in (its ChatGPT tokens or API key), at home, under CODEX_HOME, or in a bot's Codex state folder.
+    ['cat ~/.codex/auth.json', 'credentials'],
+    ['cat "$CODEX_HOME/auth.json"', 'credentials'],
+    ['cat /home/u/.crew/codex/c_1-b_1/.codex/auth.json', 'credentials'],
+    ['python3 -c "print(open(\'.codex/auth.json\').read())"', 'credentials'],
     // Acting in the user's name.
     ['git push', 'external'],
     ['git push origin main', 'external'],

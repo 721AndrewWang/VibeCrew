@@ -4,6 +4,7 @@ import { memoryFile } from './agents/prompts';
 import { deleteTurns } from './agents/recorder';
 import { bus } from './bus';
 import { BOT_TEMPLATES, DEFAULT_ALLOW_RULES, DEFAULT_ASK_RULES, DEFAULT_TEAM } from './data/catalog';
+import { forgetCodexState } from './engines/codex/bot';
 import { logger } from './log';
 import { applyChatSettings, forgetChat, invalidateBot, invalidateChat, isChatBusy, systemMessage } from './orchestrator';
 import { createProject, HttpError, listProjects } from './projects';
@@ -89,6 +90,7 @@ export function createBot(input: BotInput & { template?: string }): Bot {
     description: input.description?.trim() || tpl?.description || '',
     model: input.model ?? tpl?.model ?? '',
     effort: input.effort ?? tpl?.effort ?? '',
+    engine: input.engine === 'codex' ? 'codex' : undefined,
     permission: input.permission || tpl?.permission || settings.get().defaultPermission,
     allowRules: input.allowRules ?? [...DEFAULT_ALLOW_RULES, ...(tpl?.allowRules || [])],
     askRules: input.askRules ?? [...DEFAULT_ASK_RULES],
@@ -125,6 +127,7 @@ export function updateBot(id: string, patch: BotInput): Bot {
     'description',
     'model',
     'effort',
+    'engine',
     'permission',
     'allowRules',
     'askRules',
@@ -149,6 +152,8 @@ export function updateBot(id: string, patch: BotInput): Bot {
   if (!bot.freshSession) delete bot.freshSession;
   if (!bot.blindReview) delete bot.blindReview;
   if (!bot.fullDuplex) delete bot.fullDuplex;
+  // Claude Code is the default: only Codex is written down.
+  if (bot.engine !== 'codex') delete bot.engine;
   bot.updatedAt = Date.now();
   bots.set(bot);
   bus.emit({ t: 'bot', bot });
@@ -190,6 +195,7 @@ export function deleteBot(id: string) {
       if (c.leadBotId === id) c.leadBotId = c.botIds[0] ?? null;
       delete c.sessions[id];
       delete c.cursors[id];
+      forgetCodexState({ chatId: c.id, botId: id });
       chats.set(c);
       bus.emit({ t: 'chat', chat: c });
       systemMessage(c, `${bot.name} left the group`);
@@ -204,6 +210,7 @@ export function deleteBot(id: string) {
   }
   invalidateBot(id);
   fs.rmSync(memoryFile(id), { force: true });
+  forgetCodexState({ botId: id });
   bots.delete(id);
   bus.emit({ t: 'bot_deleted', id });
 }
@@ -269,6 +276,7 @@ export function updateChat(id: string, patch: ChatPatch): Chat {
     for (const b of removed) {
       delete chat.sessions[b];
       delete chat.cursors[b];
+      forgetCodexState({ chatId: chat.id, botId: b });
       if (chat.context) delete chat.context[b];
     }
     if (!ids.includes(chat.leadBotId || '')) chat.leadBotId = ids[0];
@@ -308,6 +316,7 @@ export function deleteChat(id: string) {
   detachWorkspace(chat);
   messages.deleteChat(id);
   deleteTurns(id);
+  forgetCodexState({ chatId: id });
   for (const r of routines.all()) {
     if (r.chatId === id) {
       r.chatId = null;

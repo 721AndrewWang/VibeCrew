@@ -440,7 +440,7 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
             if (!d?.file || d.file.path !== p || d.file.content === undefined) return null;
             if (CSV_EXT.test(p) && (p !== openPath || csvTable)) return null;
             return (
-              <div key={p} className={cx('doc-editor', p !== openPath && 'hidden')}>
+              <div key={p} className={cx('doc-editor', p !== openPath && 'hidden')} data-path={p}>
                 <CodeEditor
                   path={p}
                   value={d.text}

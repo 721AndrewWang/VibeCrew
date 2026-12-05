@@ -12,13 +12,18 @@ let projectId: string;
 let chatId: string;
 let dir: string;
 
+/** Starts a test run and returns how that run (not an earlier one, a bot's included) ended. */
 const run = async (): Promise<TestRunState> => {
   const r = await crew.api('POST', `/projects/${projectId}/tests/run`, {});
   if (r.status !== 200) throw Object.assign(new Error(r.error), { status: r.status });
-  return waitFor(async () => {
-    const s = (await crew.api('GET', `/projects/${projectId}/tests`)).run as TestRunState;
-    return s.status === 'running' ? null : s;
+  const startedAt = (r.run as TestRunState).startedAt;
+  const s = await waitFor(async () => {
+    const now = (await crew.api('GET', `/projects/${projectId}/tests`)).run as TestRunState;
+    return now.startedAt !== startedAt || now.status === 'running' ? null : now;
   }, 60_000);
+  // Says why, if a run ever ends without results again.
+  if (!s.results.length) throw new Error(`The run gave no results: ${JSON.stringify({ status: s.status, error: s.error, commands: s.commands })}`);
+  return s;
 };
 
 // A test command whose one test fails with the DATABASE_URL it was given as its message.

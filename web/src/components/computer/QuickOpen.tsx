@@ -76,13 +76,21 @@ export function QuickOpen({ projectId, onClose }: { projectId: string; onClose: 
   const [enterPending, setEnterPending] = useState(false);
   // Where the focus was (the composer, an editor): it goes back there when the palette closes.
   const opener = useRef<Element | null>(document.activeElement);
-  /** A file picked: the focus goes to it, not back where it was. */
-  const picked = useRef(false);
+  /** The file picked: the focus goes to it, not back where it was. */
+  const picked = useRef<string | null>(null);
   useEffect(
     () => () => {
-      if (picked.current) {
-        // Its editor, once it is shown.
-        setTimeout(() => (document.querySelector('.doc-editor:not(.hidden) .cm-content') as HTMLElement | null)?.focus(), 50);
+      const path = picked.current;
+      if (path) {
+        // Its editor, once it is shown: the file loads first, so look again for up to two seconds.
+        let tries = 0;
+        const tick = () => {
+          const editor = [...document.querySelectorAll<HTMLElement>('.doc-editor:not(.hidden)')].find((d) => d.dataset.path === path);
+          const content = editor?.querySelector<HTMLElement>('.cm-content');
+          if (content) content.focus();
+          else if (++tries < 40) setTimeout(tick, 50);
+        };
+        setTimeout(tick, 0);
         return;
       }
       const back = opener.current;
@@ -146,7 +154,7 @@ export function QuickOpen({ projectId, onClose }: { projectId: string; onClose: 
 
   const pick = (path: string | undefined) => {
     if (!path) return;
-    picked.current = true;
+    picked.current = path;
     onClose();
     openFileInEditor(projectId, path, line);
   };

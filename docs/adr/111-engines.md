@@ -341,6 +341,174 @@ What this changes in the decision:
 - Phase 3 is dropped for Codex.
 - **Open:** the network policy, and whether the refresh path works when a token expires mid-session.
 
+## Phases 2 and 4 so far (2026-12-04, branch engine-jail)
+
+**Phase 2, the engine jail, built:**
+- `server/egress.ts`: a CONNECT-only proxy on a Unix socket that tunnels only to allowed `host:port`
+  pairs (exact match). It refuses plain, malformed or endless requests, holds at most 64
+  connections, and closes a tunnel after five idle minutes.
+- `jailArgs`' `egress` option: `--unshare-net`, the proxy's socket bound in, and a trusted socat
+  forwarding a loopback port to it. Socat is waited for before the command runs. The command comes
+  from `CREW_JAIL_COMMAND`, never spliced into the script. The proxy variables are set, and the
+  command's exit code is passed on.
+- `engineJailOptions()`: built on `projectJailOptions()`, the same base as the project jail. That base
+  covers the private /tmp, the runtime folder, desktop, container and system sockets, Crew's data,
+  the project's git hooks and settings, and credentials. The engine jail adds the engine's state
+  folder, the files there it must not change, and the egress proxy. It never runs without the
+  egress policy.
+- Escape tests run real bwrap and socat. They check the following:
+  - an allowed host is reached only through the proxy, and another host is refused;
+  - none of these is reachable: the session bus, the desktop or tmux sockets, the real /tmp, the
+    Docker socket;
+  - the project's git hooks and the engine's configuration and rules can't be written;
+  - the exit code is kept.
+- A first version was built without that base. A security review reached the session bus from inside
+  it (`systemd-run --user` would have run code outside).
+
+**Phase 4, the Codex adapter, begun:**
+- `.codex/` is protected. The gate refuses writes to it in any folder and the home folder. In the jail,
+  an existing one is read only and a missing one is an empty read-only folder.
+- `CodexEvents` maps notifications to `TurnEvent`s in the canonical vocabulary, and approval requests
+  to canonical calls. It refuses what it can't express: a patch it never saw, typing into a running
+  program, a command in another folder.
+- `CodexSession` handles the app-server JSON-RPC:
+  - the login goes over the protocol only;
+  - the thread is untrusted, the user is the only reviewer, and Crew's tools are dynamic tools;
+  - every approval goes to `canUseTool`, and all calls must be allowed;
+  - an error declines, and other requests get a JSON-RPC error;
+  - it survives Codex exiting mid-answer, aborts the gate on interrupt or close, ignores other
+    threads, and lets the caller close the proxy.
+- `codexLaunch` runs `codex app-server` in the engine jail. The proxy allows only `chatgpt.com:443`
+  and `api.openai.com:443`. Codex's home is `<state>/.codex`: under that name the gate refuses every
+  approved write into it. Crew creates `config.toml`, `rules/`, `skills/`, `prompts/`, `AGENTS.md` and
+  `hooks.json` there, and the jail keeps them read only.
+- Tests: a stand-in app-server for the contract (main, edge-case and Codex-dies scenarios), and a
+  whole turn through real bwrap, socat and stdio.
+
+**Acceptance against the real Codex (2026-12-04, codex-cli 0.154.0, the user's ChatGPT plan):**
+one real turn through the production path. It went through Crew's egress proxy, the engine jail and
+`CodexSession`, with the tokens sent over the protocol. It took 34 s and ended `ok`.
+- `ls -la` reached the gate as `Bash` and ran.
+- The patch for `notes.md` reached the gate as `Write` with an absolute path and was written.
+- `curl` was refused by the gate, and the model said so.
+- Crew's `crew_echo` ran in Crew with the right arguments.
+- Codex started with Crew's empty `hooks.json` and the read-only configuration, and left both
+  unchanged. No `auth.json` was written.
+
+What it changed:
+- **`approval_policy = "untrusted"` in `config.toml` makes Codex 0.154 refuse to start** ("no longer
+  supported"). The configuration no longer sets it. The thread asks for it in `thread/start`'s
+  `approvalPolicy`, which worked in the spike and here.
+- **A Unix socket's path is limited to about 108 bytes.** The egress socket under a long state
+  folder failed to listen (`EINVAL`). Sockets now go to a short folder of their own
+  (`egressSocketPath()`: `/tmp/crew-egress-*/s.sock`, 0700), bound back over the jail's private
+  /tmp. `startEgressProxy` refuses a path that is too long with a clear error.
+- **The proxy refused three hosts Codex tried:** `github.com:443`, `api.github.com:443` and
+  `files.openai.com:443`. The turn didn't need them, so they stay refused.
+- **Harmless errors in Codex's log:** it can't install its system skills (`skills/` is read only),
+  and a model-list refresh timed out. It also suggests trusting the project, which Crew
+  deliberately doesn't do.
+- **Seen in passing (since PR 49, not this change):** the jail leaves empty `.claude`, `.codex` and
+  `.vscode` folders in the project. bwrap creates them on disk as mount points for the read-only
+  protection.
+
+**Not done yet** (the first three are done since; see "Bots on Codex" below):
+- ~~Wiring.~~ ~~Credentials.~~ ~~No run against the real Codex yet.~~
+- **Data can still leave through an allowed host (residual risk).** A command can open its own tunnel to
+  `api.openai.com:443` with an attacker's API key and upload what it can read. The fix is the broker:
+  Crew terminates TLS for the model hosts, adds its own credential, and refuses requests carrying
+  another. Until then, the egress allowlist limits where data can go, not whose account receives it.
+- **DNS rebinding.** The proxy doesn't check what an allowed name resolves to. A compromised resolver
+  could point `chatgpt.com` at a loopback or LAN address on port 443.
+
+## Bots on Codex (2026-12-04, branch codex-bots)
+
+A bot's engine is now one of its settings: `Bot.engine`, `'codex'` or unset (Claude Code). The
+chat orchestrator gives a bot on Codex a `CodexSession` (`server/engines/codex/bot.ts`,
+`codexBotSession`) built from the same `SessionConfig` as Claude Code's: its instructions, its
+tools, its gate. The bot editor has an Engine field that says whether Codex can run here
+(`GET /api/engines/codex`) and what a bot on Codex lacks.
+
+- **Sign-in.** The user's own Codex sign-in: Crew reads Codex's `auth.json` (`CODEX_HOME`, else
+  `~/.codex`) and hands it to the app-server in `account/login/start`, over stdin only. The ChatGPT
+  sign-in is preferred; an API-key sign-in is used when that is what Codex has. A token refresh
+  reads the file again (the Codex on this computer keeps it fresh); an expired sign-in fails the
+  turn and says to run `codex` once. Nothing is written to Codex's state folder: the acceptance run
+  found no `auth.json` there. Crew's own settings hold no OpenAI credential yet.
+- **The sign-in is a credential to Crew's guard.** `.codex/auth.json` (at home, in a state folder) and
+  `$CODEX_HOME/auth.json` (wherever `CODEX_HOME` points) are refused to every bot's commands and reads,
+  as `.claude/.credentials.json` is, and hidden from the project jail. Codex keeps the sign-in Crew
+  hands it in memory only (`cli_auth_credentials_store = "ephemeral"`, accepted by 0.154): an API key
+  is never written to its state folder.
+- **Which Codex.** Like bwrap and socat, it is looked up only in root's folders (`/usr/bin`, `/bin`,
+  `/usr/local/bin`) or where `CREW_CODEX` says, never on PATH: it is handed the sign-in. Every link
+  on the way (npm's `/usr/local/bin/codex` → `…/codex.js`), the folders holding them and the file
+  itself must not be writable by Crew's user, and the resolved file is what's started.
+- **State.** Per chat and bot, `~/.crew/codex/<chat>-<bot>`, the only folder besides the project
+  the jail lets it write. The jail's home is empty, so other chats' state isn't visible; where
+  Crew's data folder is outside home, the other state folders are hidden explicitly (those there
+  when the session started: one made later shows, read only, to an older session). A chat's or
+  bot's state is removed with it, and a bot's state in a group when it leaves the group.
+- **Codex's own extras are off** in its read-only `config.toml` (`[features]`): sub-agents (threads
+  of their own, which would take Codex's default approvals instead of the thread's), browser and
+  computer use, apps and plugins, image generation, dependency installs, tool suggestions. Checked
+  with `codex features list` against this configuration: all 13 off. Since then Codex no longer
+  tries to reach github.com and files.openai.com.
+- **Tools.** Crew's tools are defined once. `createSdkMcpServer` (server/engines/tools.ts) keeps
+  their definitions on the server it returns; `codexToolsFrom` turns each into a dynamic tool
+  `<server>__<tool>` with its zod shape as JSON schema, validates a call's input, and runs the same
+  handler, after the user's blocked actions (`deniedReason`, by the Claude Code name), as Claude
+  Code's PreToolUse hook does. Images a tool returns (screenshots, charts) go back as images.
+  Events name them `mcp__<server>__<tool>`, as on Claude Code. The instructions get one line
+  saying so. Plugin and custom MCP servers (stdio, http) are left out.
+- **Threads.** The thread id is kept in `chat.sessions` as `codex:<id>@<tools>`: resumed only on Codex,
+  and a Claude Code session id is never resumed there. Codex keeps a thread's dynamic tools (a resume
+  can't change them; checked against the real Codex: a second process resumed a thread and called its
+  tool), so `<tools>` is a hash of the tool set, and a different set (full duplex or recall switched)
+  starts a new thread. Switching engines starts the other engine's session at the next turn, and the
+  kept id is replaced: going back starts a new conversation. Turn traces (Claude Code transcripts) are
+  skipped for Codex. A thread that can't be resumed says so (not by its message), and Crew starts a
+  new one once, as for Claude Code.
+- **Stop** works while Codex is still starting: the turn isn't sent.
+- **Approvals on every thread and every turn.** A resumed thread got only its id before, so it could
+  fall back to Codex's own approvals (`on-request`: commands in the sandbox without asking).
+  `thread/resume` now carries the same policy as `thread/start` (`untrusted`, reviewer `user`,
+  `workspace-write`, cwd, instructions), and every `turn/start` repeats `approvalPolicy` and
+  `approvalsReviewer`.
+- **Plan mode.** Claude Code keeps edits out in its own plan mode; Codex has none, so the gate refuses
+  edits and changing commands outright for a bot on Codex in plan mode (`planRefusal`): no approval
+  turns a read-only role into an editor. The AI reviewer of the review level is Claude Code's: on
+  Codex, review asks the user instead.
+- **What else maps.** Effort: Crew's `max` is Codex's `xhigh` (a model without `xhigh` may refuse it).
+  The model is the bot's own setting, not the one routed for Claude Code (the gateway or a provider's
+  default would hand Codex a model it doesn't have); a Claude model leaves Codex its own default. Images go as `image` inputs (data URLs). `beforeEdit` is called for
+  every file of a patch when it starts, before its approval, so a turn's edits can be undone.
+- **No project, no Codex.** A bot on Codex refuses to run without a project (its jail would have no
+  folder to write).
+
+Acceptance against the real Codex 0.154 through `codexBotSession`: a new thread wrote a file
+through the gate and called a Crew tool (`mcp__crew__echo`); a second session resumed the thread,
+remembered the file, and still asked the gate before `cat` (the policy held across the resume).
+`effort: "xhigh"` and the per-turn policy were accepted. 33 s for both turns.
+
+Adversarial review (three lanes: security, correctness, design) found the issues fixed above: the
+sign-in not treated as a credential, Crew's tools skipping the blocked actions, screenshots dropped,
+plan mode, stop during start, the resume check, the model routed for Claude Code, stale tools on a
+resumed thread, a replaceable Codex, the egress proxy left open by a failed launch, other state
+folders visible outside home, state left behind, and Codex's sub-agents.
+
+A second review of the fixes found: a link to Codex in a writable folder, `CODEX_HOME` outside
+home unprotected, the API key possibly on disk, a bot leaving a group keeping its state, and the
+plan-mode wiring untested; all fixed, the wiring now tested end to end (it fails without it).
+
+Residual: the other residual risks above (exfiltration through an allowed host, DNS rebinding)
+stand, and so does the state-folder snapshot noted above.
+
+Not on Codex yet: plugin and custom MCP servers, the command sandbox setting (the jail stands in
+for it), full-duplex jobs and sub-tasks (they still start Claude Code), Workers and the Router, the
+context meter, cost (Codex reports tokens only), and switching the permission mode mid-turn (the
+gate reads the chat's level at each approval, so it still applies).
+
 ## Alternatives considered
 
 - **Write Crew's own agent loop** (as DeepSeek Harness or Pi do). Rejected: the vendor's loop is

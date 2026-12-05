@@ -140,10 +140,12 @@ describe('speculative execution in demo mode', () => {
     expect(sp).toMatchObject({ status: 'discarded', why: 'It could not reproduce the problem' });
     const after = await chatMessages();
     expect(after.slice(before).some((m) => m.notice === 'speculative' || m.text.includes(sp.id))).toBe(false);
-    // discard() records the run as discarded before it has removed the worktree and branch.
-    await waitFor(() => branches() === '' || null, 10_000).catch(() => {});
+    // discard() records the run as discarded before it removes the worktree and branch, and then
+    // the workspace (the branch goes first): wait for the end of all of it.
+    const workspaceLeft = async () => (await crew.api('GET', '/bootstrap')).projects.some((x: any) => x.workspace?.workerId === sp.workerId);
+    await waitFor(async () => (branches() === '' && !(await workspaceLeft())) || null, 10_000).catch(() => {});
     expect(branches()).toBe('');
-    expect((await crew.api('GET', '/bootstrap')).projects.some((x: any) => x.workspace?.workerId === sp.workerId)).toBe(false);
+    expect(await workspaceLeft()).toBe(false);
   });
 
   it('discards a run that changed only its reproduction, and one whose fix fails the checks', async () => {

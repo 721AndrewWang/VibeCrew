@@ -204,8 +204,8 @@ export async function startServer(opts: StartOptions = {}): Promise<CrewServer> 
   // Test projects link their node_modules to this repository's: its folder comes back in the jail the project's code runs in.
   Object.assign(env, gitEnv(dir), { CREW_PORT: '0', [MARKER]: dir, CREW_JAIL_KEEP: ROOT });
   if (opts.isolate !== false) {
-    // Claude Code's own config too: a test must never reach the developer's real Claude login.
-    Object.assign(env, { CREW_HOME: path.join(dir, 'home'), CREW_PROJECTS: path.join(dir, 'projects'), CLAUDE_CONFIG_DIR: path.join(dir, 'claude') });
+    // Claude Code's and Codex's own config too: a test must never reach the developer's real Claude or Codex login.
+    Object.assign(env, { CREW_HOME: path.join(dir, 'home'), CREW_PROJECTS: path.join(dir, 'projects'), CLAUDE_CONFIG_DIR: path.join(dir, 'claude'), CODEX_HOME: path.join(dir, 'codex') });
     fs.mkdirSync(path.join(dir, 'claude'), { recursive: true });
   }
   if (opts.fakeAgent !== false) env.CREW_FAKE_AGENT = '1';

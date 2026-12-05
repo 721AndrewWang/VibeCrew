@@ -33,11 +33,22 @@ export function SearchView({ project, active, focus }: { project: Project; activ
     input.current?.select();
   }, [focus, active]);
 
-  /** Runs the search as it stands now; an answer to an older one is dropped. */
-  const run = useRef(() => {});
-  /** The search under way: a newer one stops it (on the server too). */
+  /**
+   * Runs the search as it stands now; an answer to an older one is dropped. `refresh`: files changed,
+   * the query did not: a search already under way is left to finish (cancelling it each time would
+   * starve the view while files keep changing faster than a search takes) and one more runs after it.
+   */
+  const run = useRef((_refresh?: boolean) => {});
+  /** The search under way: a newer query stops it (on the server too). */
   const inFlight = useRef<AbortController | null>(null);
-  run.current = () => {
+  /** Files changed while a search was under way: search again once it is done. */
+  const stale = useRef(false);
+  run.current = (refresh = false) => {
+    if (refresh && inFlight.current) {
+      stale.current = true;
+      return;
+    }
+    stale.current = false;
     const n = ++seq.current;
     inFlight.current?.abort();
     const ctl = new AbortController();
@@ -55,7 +66,12 @@ export function SearchView({ project, active, focus }: { project: Project; activ
         setResult(null);
         setError(e instanceof ApiError ? e.message : `Search failed: ${(e as Error).message}`);
       })
-      .finally(() => seq.current === n && setBusy(false));
+      .finally(() => {
+        if (seq.current !== n) return;
+        inFlight.current = null;
+        if (stale.current) run.current(true);
+        else setBusy(false);
+      });
   };
 
   // What is typed (or an option) changed: searched a moment after the typing stops, while shown.
@@ -63,7 +79,9 @@ export function SearchView({ project, active, focus }: { project: Project; activ
   useEffect(() => {
     if (!query) {
       seq.current++;
+      stale.current = false;
       inFlight.current?.abort();
+      inFlight.current = null;
       setResult(null);
       setError('');
       setBusy(false);
@@ -83,7 +101,7 @@ export function SearchView({ project, active, focus }: { project: Project; activ
     if (!filesVersion || !query || !active || refresh.current) return;
     refresh.current = setTimeout(() => {
       refresh.current = null;
-      run.current();
+      run.current(true);
     }, 500);
   }, [filesVersion]);
   useEffect(

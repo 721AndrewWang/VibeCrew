@@ -1,4 +1,6 @@
-import type { Bot, Effort } from '../../../../../shared/types';
+import { useEffect, useState } from 'react';
+import type { Bot, BotEngine, Effort } from '../../../../../shared/types';
+import { api } from '../../../api';
 import { cx, EFFORT_OPTIONS } from '../../../utils';
 import { Toggle } from '../../ui';
 import { ProjectSelect } from '../ProjectsView';
@@ -39,10 +41,21 @@ export function BasicTab({ draft, patch, nameOk }: { draft: Bot; patch: (p: Part
           placeholder="Describe its expertise, what it's responsible for and how it works."
         />
       </div>
+      <EngineField engine={draft.engine ?? 'claude-code'} onChange={(engine) => patch({ engine })} />
       <div className="form-grid">
         <div className="field">
           <label>Model</label>
-          <ModelPicker value={draft.model} onChange={(model) => patch({ model })} />
+          {draft.engine === 'codex' ? (
+            <input
+              className="input"
+              // A Claude model means nothing to Codex: shown empty, Codex's own default.
+              value={CLAUDE_MODEL.test(draft.model) ? '' : draft.model}
+              placeholder="Codex's default"
+              onChange={(e) => patch({ model: e.target.value })}
+            />
+          ) : (
+            <ModelPicker value={draft.model} onChange={(model) => patch({ model })} />
+          )}
         </div>
         <div className="field">
           <label>Effort</label>
@@ -90,6 +103,48 @@ export function BasicTab({ draft, patch, nameOk }: { draft: Bot; patch: (p: Part
         <ProjectSelect value={draft.projectId} onChange={(projectId) => patch({ projectId })} noneLabel="None" />
         <div className="hint">Its direct chat uses this project</div>
       </div>
+    </div>
+  );
+}
+
+const CLAUDE_MODEL = /claude|opus|sonnet|haiku|fable/i;
+
+/** The engine the bot's turns run on (ADR 111): Claude Code, or the Codex on this computer. */
+function EngineField({ engine, onChange }: { engine: BotEngine; onChange: (e: BotEngine) => void }) {
+  const [status, setStatus] = useState<{ ok: boolean; why?: string } | null>(null);
+  useEffect(() => {
+    if (engine !== 'codex') return;
+    let live = true;
+    api
+      .codexStatus()
+      .then((s) => live && setStatus(s))
+      .catch((e) => live && setStatus({ ok: false, why: (e as Error).message }));
+    return () => {
+      live = false;
+    };
+  }, [engine]);
+  return (
+    <div className="field">
+      <label htmlFor="bot-engine">Engine</label>
+      <select id="bot-engine" className="select" value={engine} onChange={(e) => onChange(e.target.value as BotEngine)}>
+        <option value="claude-code">Claude Code</option>
+        <option value="codex">Codex</option>
+      </select>
+      {engine === 'codex' && (
+        <>
+          {status && (
+            <div className={cx('hint engine-status', !status.ok && 'error-text')}>
+              {status.ok
+                ? "Ready: it runs the Codex installed on this computer with your Codex sign-in, in Crew's jail, reaching only OpenAI. Its commands and edits go through the same approvals."
+                : `Can't run here yet: ${status.why}`}
+            </div>
+          )}
+          <div className="hint engine-missing">
+            Not on Codex yet: plugins and custom MCP servers, the command sandbox setting (the jail stands in for it), background jobs, Workers and the Router, the AI reviewer (Review asks you
+            instead), cost, and the context meter. Plan mode refuses its edits outright. Switching engines starts a new conversation.
+          </div>
+        </>
+      )}
     </div>
   );
 }

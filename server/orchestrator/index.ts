@@ -16,6 +16,8 @@ import { botModel } from '../claudeAuth';
 import { FAKE_AGENT } from '../config';
 import { withPageText } from '../docPreview';
 import type { DraftFields } from '../drafts';
+import { codexBotSession, resumeFor } from '../engines/codex/bot';
+import { CodexSession, isResumeFailure } from '../engines/codex/session';
 import type { CanUseTool, McpServerConfig } from '../engines/types';
 import { recordFriction } from '../friction';
 import { autoCommit, commitSubject, gitError } from '../gitops';
@@ -139,8 +141,10 @@ function settleStatus(botId: string, error?: string) {
 function getSession(chat: Chat, bot: Bot, project: Project | null): AgentSession {
   const key = sessionKey(chat.id, bot.id);
   const existing = sessions.get(key);
-  // A fresh-session role gets a new conversation every turn: its earlier turns are not re-read.
-  if (existing && !existing.closed && !staleSessions.has(key) && !bot.freshSession) return existing;
+  // A fresh-session role gets a new conversation every turn: its earlier turns are not re-read. A bot
+  // moved to another engine gets a session on it.
+  const sameEngine = !!existing && existing instanceof CodexSession === (bot.engine === 'codex');
+  if (existing && !existing.closed && !staleSessions.has(key) && !bot.freshSession && sameEngine) return existing;
   if (existing) existing.close();
   staleSessions.delete(key);
 
@@ -157,7 +161,13 @@ function getSession(chat: Chat, bot: Bot, project: Project | null): AgentSession
     .all()
     .filter((b) => chat.botIds.includes(b.id))
     .map((b) => b.name);
-  const session = FAKE ? new FakeSession(cfg, bot.name, members, onSessionId) : new BotSession(cfg, onSessionId);
+  // On Codex (ADR 111 phase 4), in demo mode too: the engine is the bot's setting.
+  const session =
+    bot.engine === 'codex'
+      ? codexBotSession({ chatId: chat.id, botId: bot.id, project: project?.path ?? null, model: effectiveBot(chat, bot).model, cfg, onSessionId })
+      : FAKE
+        ? new FakeSession(cfg, bot.name, members, onSessionId)
+        : new BotSession(cfg, onSessionId);
   sessions.set(key, session);
   if (recall) recallSessions.set(session, recall);
   if (recall && cfg.resume) recallResumed.add(session);
@@ -199,7 +209,7 @@ function sessionConfig(chat: Chat, bot: Bot, project: Project | null, opts: { su
     model: botModel(eff.model, { role: 'bot', botId: bot.id }),
     effort: eff.effort || undefined,
     systemAppend: buildSystemAppend({ bot: eff, chat, project, team, skills: skills.forPrompt(project), subtask: !!opts.subtask, recall }),
-    resume: bot.freshSession || opts.subtask ? undefined : chat.sessions[bot.id],
+    resume: bot.freshSession || opts.subtask ? undefined : resumeFor(chat.sessions[bot.id], bot.engine),
     permissionMode: permissionModeFor(eff.permission),
     allowRules: [...bot.allowRules, 'mcp__crew'],
     askRules: [...bot.askRules, ...(conf?.askRules || [])],
@@ -718,7 +728,9 @@ async function runTurn(job: Job) {
       result = await session.run(contentFor(session), hooks);
     } catch (e) {
       // A stale resume id fails before anything streams: start a fresh session once.
-      const resumeFailed = !!chat.sessions[bot.id] && !stream.parts.length && !stream.stopped && /conversation|session|resume/i.test(String((e as Error)?.message));
+      // Codex says so itself; Claude Code's error is recognised by its text.
+      const failedToResume = session instanceof CodexSession ? isResumeFailure(e) : /conversation|session|resume/i.test(String((e as Error)?.message));
+      const resumeFailed = !!chat.sessions[bot.id] && !stream.parts.length && !stream.stopped && failedToResume;
       if (!resumeFailed) throw e;
       delete chat.sessions[bot.id];
       chats.save();
@@ -730,7 +742,8 @@ async function runTurn(job: Job) {
     progress.cancel();
     stream.finish(result);
     // Where to find this turn in Claude Code's transcript (none for the demo agent).
-    if (session.sessionId && !session.sessionId.startsWith('fake-')) msg.meta = { ...msg.meta, trace: { sessionId: session.sessionId, cwd, from: msg.ts, to: Date.now() } };
+    if (session.sessionId && !session.sessionId.startsWith('fake-') && !session.sessionId.startsWith('codex:'))
+      msg.meta = { ...msg.meta, trace: { sessionId: session.sessionId, cwd, from: msg.ts, to: Date.now() } };
     if (session.sessionId) msg.meta = { ...msg.meta, sessionId: session.sessionId };
     shareOfTurn(msg);
     void recordContext(chat.id, bot.id, session);

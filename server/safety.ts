@@ -9,6 +9,7 @@ import type { GuardVerdict, Project } from '../shared/types';
 import { describeAction } from './agents/permissions';
 import { audit } from './audit';
 import { type CleanEnvOptions, DATA, HOME_DIR } from './config';
+import { codexAuthFile } from './engines/codex/home';
 import { type GuardContext, guardTool } from './guard';
 import { configOf } from './projects';
 import { ALWAYS_ALLOWED, cleanDomains } from './sandbox';
@@ -33,7 +34,8 @@ export function guardContext(cwd: string, project: Project | null): GuardContext
     home: os.homedir(),
     allowedHosts: [...ALWAYS_ALLOWED, ...cleanDomains(s.sandbox?.allowedDomains || []), ...cleanDomains(conf?.allowedDomains || [])],
     // Settings hold keys; previewed documents' pages may come from any project.
-    secretFiles: [DATA.settings, DATA.docPreviews],
+    // So does Codex's sign-in, wherever CODEX_HOME puts it (bots on Codex use it, ADR 111).
+    secretFiles: [DATA.settings, DATA.docPreviews, codexAuthFile()],
     // ADR 104: Crew's own data, its server's port, and where symbolic links lead.
     crewHome: HOME_DIR,
     worktrees: DATA.worktrees,

@@ -289,6 +289,7 @@ export const api = {
   askWatchdog: (text: string) => post<{ message: ChatMessage }>('/api/watchdog/messages', { text }),
   watchdogTick: () => post<{ tick: WatchdogTick }>('/api/watchdog/tick'),
   githubStatus: () => get<{ projects: GithubStatus[] }>('/api/github'),
+  codexStatus: () => get<{ ok: boolean; why?: string }>('/api/engines/codex'),
   pollGithub: (projectId: string) => post<{ poll: GithubStatus }>('/api/github/poll', { projectId }),
   acceptWatchdogProposal: (id: string) => post<{ proposal: WatchdogProposal }>(`/api/watchdog/proposals/${q(id)}/accept`),
   rejectWatchdogProposal: (id: string) => post<{ proposal: WatchdogProposal }>(`/api/watchdog/proposals/${q(id)}/reject`),

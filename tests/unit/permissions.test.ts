@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askRuleFor, decide, harmless, matchingRule, permissionModeFor, rulesAllow, rulesTouch, ruleText, splitCommand, suggestRules } from '../../server/agents/permissions';
+import { askRuleFor, decide, harmless, matchingRule, permissionModeFor, planRefusal, rulesAllow, rulesTouch, ruleText, splitCommand, suggestRules } from '../../server/agents/permissions';
 import { DEFAULT_ASK_RULES } from '../../server/data/catalog';
 
 const cwd = '/home/u/site';
@@ -532,5 +532,18 @@ describe('shell reserved words and grouping', () => {
     // (`(npm test) > x` is `npm test > x`, which a prefix rule covers like any other arguments.)
     expect(rulesAllow(['Bash(echo:*)', 'Bash(for:*)'], 'Bash', bash('for i in 1; do echo; done > ~/.bashrc'), cwd)).toBe(false);
     expect(rulesAllow(['Bash(echo:*)', 'Bash(for:*)'], 'Bash', bash('for i in 1; do echo; done 2>&1'), cwd)).toBe(true);
+  });
+});
+
+describe('plan mode on an engine without one of its own (Codex)', () => {
+  it('refuses edits and commands that change something, outright: no approval can turn a read-only role into an editor', () => {
+    expect(planRefusal('codex', 'plan', 'Edit', false)).toMatch(/plan mode/i);
+    expect(planRefusal('codex', 'plan', 'Write', false)).toMatch(/plan mode/i);
+    expect(planRefusal('codex', 'plan', 'Bash', false)).toMatch(/plan mode/i);
+    expect(planRefusal('codex', 'plan', 'Bash', true)).toBeNull();
+    expect(planRefusal('codex', 'plan', 'mcp__crew__chat_history', false)).toBeNull();
+    expect(planRefusal('codex', 'edits', 'Edit', false)).toBeNull();
+    // Claude Code keeps edits out in its own plan mode, before Crew's gate.
+    expect(planRefusal(undefined, 'plan', 'Edit', false)).toBeNull();
   });
 });
