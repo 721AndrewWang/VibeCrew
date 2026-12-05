@@ -8,6 +8,7 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import path from 'node:path';
 import readline from 'node:readline';
+import type { Effort } from '../../../shared/types';
 import type { TurnHooks } from '../../agents/session';
 import { logger } from '../../log';
 import type { TurnResult } from '../types';
@@ -23,24 +24,53 @@ export interface CodexTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
-  /** Runs in Crew; its text goes back to Codex. */
-  run(args: unknown): Promise<{ text: string; isError?: boolean }>;
+  /** Runs in Crew; its text and images (data URLs) go back to Codex. */
+  run(args: unknown): Promise<{ text: string; images?: string[]; isError?: boolean }>;
 }
 
 export interface CodexSessionConfig {
   cwd: string;
   model?: string;
+  effort?: Effort;
   /** Crew's instructions for the bot (Codex's developer instructions). */
   systemAppend: string;
   credentials: CodexCredentials;
   tools: CodexTool[];
   /** The thread to resume. */
   resume?: string;
-  /** Starts the app-server: the jailed `codex app-server` (codexLaunch), or a stand-in in tests. */
-  launch: () => ChildProcessWithoutNullStreams;
+  /** Starts the app-server: the jailed `codex app-server` (codexLaunch), or a stand-in in tests. A launch that fails fails the turn and ends the session. */
+  launch: () => ChildProcessWithoutNullStreams | Promise<ChildProcessWithoutNullStreams>;
   onThreadId?(id: string): void;
   /** When the session ends, however it ends (its egress proxy closes). */
   onClose?(): void;
+}
+
+/** Codex's reasoning efforts: it has no "max". */
+const EFFORT: Record<Exclude<Effort, ''>, string> = { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'xhigh' };
+
+/** Asks before every command and patch, with nobody but Crew to review: sent with every thread and every turn, so none falls back to Codex's own. */
+const ASK = { approvalPolicy: 'untrusted', approvalsReviewer: 'user' } as const;
+
+type Block = { type: string };
+type Source = { type?: unknown; media_type?: unknown; data?: unknown; url?: unknown };
+
+/** A Crew message as Codex's input: text and images (others, as a note of what was left out). */
+function inputOf(content: string | readonly Block[]): unknown[] {
+  if (typeof content === 'string') return [{ type: 'text', text: content, text_elements: [] }];
+  return content.map((block) => {
+    const c = block as Block & { text?: unknown; source?: unknown };
+    const src = (c.type === 'image' && c.source && typeof c.source === 'object' ? c.source : {}) as Source;
+    if (src.type === 'base64' && typeof src.data === 'string') return { type: 'image', url: `data:${typeof src.media_type === 'string' ? src.media_type : 'image/png'};base64,${src.data}` };
+    if (src.type === 'url' && typeof src.url === 'string') return { type: 'image', url: src.url };
+    return { type: 'text', text: c.type === 'text' ? String(c.text ?? '') : `[${c.type} left out]`, text_elements: [] };
+  });
+}
+
+const RESUME_FAILED = Symbol.for('crew.codex.resumeFailed');
+
+/** Whether a turn failed because its thread couldn't be resumed (gone, or unreadable): Crew starts a new one. */
+export function isResumeFailure(e: unknown): boolean {
+  return !!e && typeof e === 'object' && (e as Record<symbol, unknown>)[RESUME_FAILED] === true;
 }
 
 type Pending = { resolve: (r: any) => void; reject: (e: Error) => void };
@@ -57,8 +87,15 @@ export class CodexSession {
   private map = new CodexEvents();
   private turn: { id?: string; hooks: TurnHooks; abort: AbortController; interrupt?: boolean; resolve: (r: TurnResult) => void; reject: (e: Error) => void } | null = null;
   private stderrTail = '';
+  /** Stop was asked for before the turn was sent (Codex still starting). */
+  private stopEarly = false;
 
   constructor(private cfg: CodexSessionConfig) {}
+
+  /** The thread, as Crew keeps it for the chat (marked, so a Claude Code session id is never resumed here, nor this one there). */
+  get sessionId(): string | undefined {
+    return this.resumeId ? `codex:${this.resumeId}` : undefined;
+  }
 
   private send(msg: unknown) {
     const stdin = this.proc?.stdin;
@@ -79,7 +116,11 @@ export class CodexSession {
   private start(): Promise<void> {
     if (this.ready) return this.ready;
     this.ready = (async () => {
-      const proc = this.cfg.launch();
+      const proc = await this.cfg.launch();
+      if (this.closed) {
+        proc.kill('SIGTERM');
+        throw new Error('The Codex session is closed');
+      }
       this.proc = proc;
       proc.stdin.on('error', (e) => log.warn('Codex stdin:', e.message));
       proc.stderr.on('data', (d) => {
@@ -95,20 +136,29 @@ export class CodexSession {
         'account/login/start',
         c.type === 'apiKey' ? { type: 'apiKey', apiKey: c.apiKey } : { type: 'chatgptAuthTokens', accessToken: c.accessToken, chatgptAccountId: c.chatgptAccountId, chatgptPlanType: null },
       );
+      const policy = {
+        cwd: this.cfg.cwd,
+        ...(this.cfg.model ? { model: this.cfg.model } : {}),
+        ...ASK,
+        sandbox: 'workspace-write',
+        developerInstructions: this.cfg.systemAppend,
+      };
       const thread = this.cfg.resume
-        ? await this.request('thread/resume', { threadId: this.cfg.resume })
+        ? await this.request('thread/resume', { threadId: this.cfg.resume, ...policy }).catch((e: Error) => {
+            const err = new Error(`Codex couldn't resume this conversation: ${e.message}`);
+            Object.defineProperty(err, RESUME_FAILED, { value: true });
+            throw err;
+          })
         : await this.request('thread/start', {
-            cwd: this.cfg.cwd,
-            ...(this.cfg.model ? { model: this.cfg.model } : {}),
-            approvalPolicy: 'untrusted',
-            approvalsReviewer: 'user',
-            sandbox: 'workspace-write',
-            developerInstructions: this.cfg.systemAppend,
+            ...policy,
             dynamicTools: this.cfg.tools.map((t) => ({ type: 'function', name: t.name, description: t.description, inputSchema: t.inputSchema })),
           });
       this.resumeId = thread?.thread?.id;
       if (this.resumeId) this.cfg.onThreadId?.(this.resumeId);
-    })();
+    })().catch((e) => {
+      this.fail(e);
+      throw e;
+    });
     return this.ready;
   }
 
@@ -144,7 +194,7 @@ export class CodexSession {
         const tool = this.cfg.tools.find((t) => t.name === params.tool);
         if (!tool) return reply({ success: false, contentItems: [{ type: 'inputText', text: `No such tool: ${params.tool}` }] });
         const r = await tool.run(params.arguments ?? {});
-        return reply({ success: !r.isError, contentItems: [{ type: 'inputText', text: r.text }] });
+        return reply({ success: !r.isError, contentItems: [{ type: 'inputText', text: r.text }, ...(r.images ?? []).map((imageUrl) => ({ type: 'inputImage', imageUrl }))] });
       }
       if (method === 'account/chatgptAuthTokens/refresh') {
         const c = this.cfg.credentials;
@@ -198,6 +248,16 @@ export class CodexSession {
     const t = this.turn;
     if (method === 'turn/started' && t) this.turnKnown(params.turn?.id);
     if (method === 'turn/completed' && t?.id && params.turn?.id && params.turn.id !== t.id) return;
+    // Before a patch is applied (its approval comes after this): Crew keeps what the files were.
+    if (method === 'item/started' && t && params.item?.type === 'fileChange') {
+      for (const c of Array.isArray(params.item.changes) ? params.item.changes : []) {
+        try {
+          if (typeof c?.path === 'string') t.hooks.beforeEdit(path.resolve(this.cfg.cwd, c.path));
+        } catch (e) {
+          log.error('beforeEdit', e);
+        }
+      }
+    }
     try {
       for (const e of this.map.events({ method, params })) t?.hooks.onEvent(e);
     } catch (e) {
@@ -210,20 +270,26 @@ export class CodexSession {
     }
   }
 
-  async run(content: string | { type: string; text?: string }[], hooks: TurnHooks): Promise<TurnResult> {
+  async run(content: string | readonly Block[], hooks: TurnHooks): Promise<TurnResult> {
     if (this.closed) throw new Error('The Codex session is closed');
     if (this.busy) throw new Error('The session is busy');
     this.busy = true;
+    this.stopEarly = false;
     try {
       await this.start();
     } catch (e) {
       this.busy = false;
       throw e;
     }
-    const text = typeof content === 'string' ? content : content.map((c) => c.text ?? '').join('\n');
+    if (this.stopEarly) {
+      this.stopEarly = false;
+      this.busy = false;
+      return { ok: false, kind: 'error', text: 'Stopped before the turn started', sessionTokens: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } };
+    }
     return new Promise<TurnResult>((resolve, reject) => {
       this.turn = { hooks, abort: new AbortController(), resolve, reject };
-      this.request('turn/start', { threadId: this.resumeId, input: [{ type: 'text', text, text_elements: [] }] }).then(
+      const effort = this.cfg.effort ? EFFORT[this.cfg.effort] : undefined;
+      this.request('turn/start', { threadId: this.resumeId, input: inputOf(content), ...ASK, ...(effort ? { effort } : {}) }).then(
         (r) => this.turnKnown(r?.turn?.id),
         (e) => {
           this.turn = null;
@@ -244,7 +310,11 @@ export class CodexSession {
 
   async interrupt() {
     const t = this.turn;
-    if (!t) return;
+    if (!t) {
+      // Still starting: the turn isn't sent.
+      if (this.busy) this.stopEarly = true;
+      return;
+    }
     // A question the gate is asking the user about this turn goes away.
     t.abort.abort();
     if (!t.id || !this.resumeId) {

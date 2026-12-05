@@ -14,6 +14,7 @@ export type ID = string;
  */
 export type PermissionLevel = 'auto' | 'edits' | 'ask' | 'review' | 'plan';
 
+export type BotEngine = 'claude-code' | 'codex';
 export type Effort = '' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export interface McpServerEntry {
@@ -37,6 +38,8 @@ export interface Bot {
   description: string;
   model: string;
   effort: Effort;
+  /** The engine its turns run on (ADR 111): Claude Code when unset, or Codex. */
+  engine?: BotEngine;
   permission: PermissionLevel;
   /** Actions the bot may take without asking, e.g. "Bash(npm run *)". */
   allowRules: string[];

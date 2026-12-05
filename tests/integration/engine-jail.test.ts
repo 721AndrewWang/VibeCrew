@@ -127,7 +127,7 @@ describe.skipIf(!works)('a Codex session in the engine jail (the stand-in app-se
       cwd: project,
       systemAppend: 'Crew bot.',
       credentials: { type: 'apiKey', apiKey: 'sk-test-SECRET' },
-      tools: [{ name: 'echo', description: 'echo', inputSchema: { type: 'object' }, run: async () => ({ text: 'echoed' }) }],
+      tools: [{ name: 'crew__echo', description: 'echo', inputSchema: { type: 'object' }, run: async () => ({ text: 'echoed' }) }],
       launch: () => spawn('/usr/bin/bwrap', args, { cwd: project, env: { ...env, FAKE_CODEX_LOG: logFile }, stdio: ['pipe', 'pipe', 'pipe'] }) as never,
     });
     try {

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { Bot, PermissionLevel } from '../../shared/types';
+import type { Bot, BotEngine, PermissionLevel } from '../../shared/types';
 import { scanShell, splitSegments } from '../hardening/commands';
 
 export const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
@@ -417,6 +417,18 @@ export function decide(bot: Bot, level: PermissionLevel, toolName: string, input
     default:
       return { behavior: 'ask', because: allowRule ? `${mode}; "always allow" rule ${allowRule} only covers part of the command` : mode };
   }
+}
+
+/**
+ * Plan mode on an engine that has none of its own (Codex, ADR 111): Claude Code keeps edits and
+ * changing commands out before Crew's gate is asked; on Codex the gate refuses them itself, outright,
+ * so no approval (or "always allow" rule) turns a read-only role into an editor. Null: not refused.
+ */
+export function planRefusal(engine: BotEngine | undefined, level: PermissionLevel, toolName: string, readOnlyCommand: boolean): string | null {
+  if (engine !== 'codex' || level !== 'plan') return null;
+  if (EDIT_TOOLS.has(toolName) || (toolName === 'Bash' && !readOnlyCommand))
+    return 'This bot is in plan mode: it reads and plans but changes nothing. Describe the change instead of making it; the user switches the mode to carry it out.';
+  return null;
 }
 
 export function permissionModeFor(level: PermissionLevel): 'default' | 'acceptEdits' | 'plan' | 'auto' {

@@ -33,6 +33,7 @@ const botFields = {
   description: text(20_000),
   model: text(200),
   effort: EFFORT,
+  engine: z.enum(['claude-code', 'codex']),
   permission: PERMISSION,
   allowRules: rules,
   askRules: rules,

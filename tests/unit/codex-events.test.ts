@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CodexEvents } from '../../server/engines/codex/events';
 
 // ADR 111 phase 4: Codex's app-server notifications as Crew's turn events, in the canonical tool
-// vocabulary (a command → Bash, a file change → Edit/Write per file, Crew's tools → mcp__crew__…), its
+// vocabulary (a command → Bash, a file change → Edit/Write per file, Crew's tools (crew__x) → mcp__crew__x), its
 // approval requests as canonical calls for Crew's gate, and its turn's end as a TurnResult. The
 // shapes are the ones codex-cli 0.154.0's app-server sent in the phase 0 spike.
 
@@ -50,8 +50,8 @@ describe("Codex's notifications as Crew's turn events", () => {
         },
       }),
       note('item/completed', { item: { type: 'fileChange', id: 'f1', status: 'completed', changes: [] } }),
-      note('item/started', { item: { type: 'dynamicToolCall', id: 'd1', namespace: null, tool: 'chart', arguments: { file: 'a.csv' } } }),
-      note('item/completed', { item: { type: 'dynamicToolCall', id: 'd1', tool: 'chart', success: true, contentItems: [{ type: 'inputText', text: 'a chart' }] } }),
+      note('item/started', { item: { type: 'dynamicToolCall', id: 'd1', namespace: null, tool: 'crew__chart', arguments: { file: 'a.csv' } } }),
+      note('item/completed', { item: { type: 'dynamicToolCall', id: 'd1', tool: 'crew__chart', success: true, contentItems: [{ type: 'inputText', text: 'a chart' }] } }),
       note('item/started', { item: { type: 'commandExecution', id: 'c2', command: 'false', status: 'inProgress' } }),
       note('item/completed', { item: { type: 'commandExecution', id: 'c2', command: 'false', status: 'failed', exitCode: 1, aggregatedOutput: '' } }),
     ].flatMap((n) => m.events(n));

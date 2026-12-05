@@ -1,8 +1,9 @@
 // Codex's app-server notifications as Crew's turn events (ADR 111 phase 4), in the canonical tool
 // vocabulary: a command is Bash, a file change one Edit (or Write, for a new file or a move's target)
-// per file, Crew's own tools mcp__crew__<name>, an MCP server's mcp__<server>__<tool>. Its approval
-// requests become the canonical calls Crew's gate decides on, and anything it can't express as one is
-// refused (fail closed). One mapper per session: it remembers file changes for their approvals.
+// per file, and a tool (Crew's own, Codex's dynamic tool <server>__<tool>, or an MCP server's) is
+// mcp__<server>__<tool>, as on Claude Code. Its approval requests become the canonical calls Crew's
+// gate decides on, and anything it can't express as one is refused (fail closed). One mapper
+// per session: it remembers file changes for their approvals.
 
 import type { TurnTokens } from '../../../shared/types';
 import type { CanonicalCall, TurnEvent, TurnResult } from '../types';
@@ -85,7 +86,7 @@ export class CodexEvents {
         });
       }
       case 'dynamicToolCall':
-        return [{ t: 'tool_call', id: item.id, name: `mcp__crew__${item.tool}`, input: item.arguments ?? {} }];
+        return [{ t: 'tool_call', id: item.id, name: `mcp__${item.tool}`, input: item.arguments ?? {} }];
       case 'mcpToolCall':
         return [{ t: 'tool_call', id: item.id, name: `mcp__${item.server}__${item.tool}`, input: item.arguments ?? {} }];
       default:
