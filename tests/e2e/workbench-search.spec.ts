@@ -47,6 +47,24 @@ test.describe('quick open and project search', () => {
     await expect(qo).toHaveCount(0);
   });
 
+  test('puts the focus in the picked file even when it takes a while to open', async ({ page, crew }) => {
+    const b = await crew.api('GET', '/bootstrap');
+    seed(b.projects[0].path);
+    // The file's content answers after 600 ms, as on a busy machine.
+    await page.route(/\/api\/projects\/[^/]+\/file\?path=src%2Fnotes\.md/, async (route) => {
+      await new Promise((r) => setTimeout(r, 600));
+      await route.continue().catch(() => {});
+    });
+    await openChat(page, crew, b.chats[0].id);
+    const wb = page.locator('.computer.workbench');
+    await expect(wb).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+p');
+    await page.keyboard.type('notes');
+    await page.keyboard.press('Enter');
+    await expect(wb.locator('.wb-editor-tabs [role="tab"].on')).toHaveText('notes.md');
+    await expect(wb.locator('.doc-editor:not(.hidden) .cm-content')).toBeFocused();
+  });
+
   test('Ctrl+Shift+F searches the project from a narrow pane, skips secrets, and opens a match at its line', async ({ page, crew }) => {
     await page.setViewportSize({ width: 1100, height: 800 });
     const b = await crew.api('GET', '/bootstrap');
@@ -99,6 +117,30 @@ test.describe('quick open and project search', () => {
     await page.keyboard.press('Escape');
     await expect(qo).toHaveCount(0);
     await expect(composer).toBeFocused();
+  });
+
+  test('keeps searching while files keep changing, even when each search takes longer than they do', async ({ page, crew }) => {
+    const b = await crew.api('GET', '/bootstrap');
+    const dir = b.projects[0].path;
+    seed(dir);
+    // Every search answers after 800 ms: slower than files change, and slower than the refresh rate.
+    await page.route(/\/api\/projects\/[^/]+\/search\?/, async (route) => {
+      await new Promise((r) => setTimeout(r, 800));
+      await route.continue().catch(() => {});
+    });
+    await openChat(page, crew, b.chats[0].id);
+    const wb = page.locator('.computer.workbench');
+    await page.keyboard.press('ControlOrMeta+Shift+f');
+    await page.keyboard.type('needle');
+    await expect(wb.locator('.search-note')).toContainText('4 results in 2 files');
+    let i = 0;
+    const writing = setInterval(() => fs.writeFileSync(path.join(dir, 'src', `gen${i++ % 3}.txt`), `needle ${i}\n`), 100);
+    try {
+      // While it goes on, newer results still arrive: a refresh doesn't cancel the search under way.
+      await expect(wb.locator('.search-note')).toContainText(/[567] results in [345] files/, { timeout: 6000 });
+    } finally {
+      clearInterval(writing);
+    }
   });
 
   test('keeps searching while a bot keeps changing files', async ({ page, crew }) => {
