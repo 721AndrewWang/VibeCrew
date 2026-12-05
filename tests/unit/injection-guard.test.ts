@@ -281,7 +281,8 @@ describe('the pieces', () => {
 
   it("refuses writes to Codex's configuration, in a project or the home folder (ADR 111: a second engine's hooks and MCP servers run outside Crew's gates)", () => {
     const p = { cwd: '/w', home: '/home/u', secretRoots: [], crewHome: '/home/u/.crew', worktrees: '/home/u/.crew/worktrees' };
-    for (const f of ['/w/.codex/config.toml', '/w/.codex/hooks.json', '/w/sub/.codex/config.toml', '/home/u/.codex/config.toml', '/home/u/.codex/hooks.json', '/w/.codex']) expect(protectedWrite(f, p), f).toMatch(/Codex/);
+    for (const f of ['/w/.codex/config.toml', '/w/.codex/hooks.json', '/w/sub/.codex/config.toml', '/home/u/.codex/config.toml', '/home/u/.codex/hooks.json', '/w/.codex'])
+      expect(protectedWrite(f, p), f).toMatch(/Codex/);
     expect(protectedWrite('/w/src/codex.ts', p)).toBeNull();
     expect(protectedWrite('/w/docs/.codexrc.md', p)).toBeNull();
   });
