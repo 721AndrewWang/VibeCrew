@@ -86,7 +86,8 @@ export async function sendRequest(projectId: string, input: Parameters<typeof ch
   const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
   // Not a port of Crew's own (its API, the gateway, the broker): only the dev server's processes may be listening there, on any address.
   const pid = ds.pid();
-  const listens = pid ? listensInTree(port, pid) : false;
+  const helper = ds.listener();
+  const listens = pid ? listensInTree(port, pid, undefined, helper ? [helper] : []) : false;
   if (listens === false || (listens === null && port === settings.get().port))
     throw new HttpError(409, `Port ${port} is not the dev server's own: Crew sends requests only to a port the dev server listens on`);
 

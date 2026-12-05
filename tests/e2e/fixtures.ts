@@ -37,7 +37,9 @@ export const test = base.extend<{ crew: CrewServer }>({
   },
   // Depends on crew so the page closes before the server stops: a request in flight at teardown
   // would otherwise count as a page error.
-  page: async ({ page, crew: _crew }, use) => {
+  page: async ({ page, crew }, use) => {
+    // Crew's API takes no request without the access token, from this machine either: the cookie its ?token= link would set.
+    await page.context().addCookies([{ name: 'vc_token', value: crew.token, url: crew.base, httpOnly: true, sameSite: 'Strict' }]);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     // With the URL, so a failed resource ("Failed to load resource: ... 404") says which one.

@@ -235,6 +235,7 @@ type ProjectPatch = Partial<
     | 'autoChallenge'
     | 'skillFamilies'
     | 'passEnv'
+    | 'localPorts'
     | 'github'
   >
 > & { speculative?: Partial<Omit<ProjectSpeculative, 'signals'>> & { signals?: Partial<ProjectSpeculative['signals']> } };
@@ -295,6 +296,12 @@ export function updateProject(id: string, patch: ProjectPatch): Project {
     p.speculative = next.enabled || next.checkCommand ? next : undefined;
   }
   if (patch.skillFamilies !== undefined) p.skillFamilies = patch.skillFamilies.length ? [...new Set(patch.skillFamilies)] : undefined;
+  if (patch.localPorts !== undefined) {
+    // Never Crew's own: its API wants the token anyway, but the jail has no business there.
+    if (patch.localPorts.includes(settings.get().port)) throw new HttpError(400, `Port ${settings.get().port} is Crew's own: the project's code can't be let in there`);
+    const ports = [...new Set(patch.localPorts)].sort((a, b) => a - b);
+    p.localPorts = ports.length ? ports : undefined;
+  }
   if (patch.passEnv !== undefined) {
     const names = [...new Set(patch.passEnv.map((n) => n.trim()).filter(Boolean))];
     p.passEnv = names.length ? names : undefined;

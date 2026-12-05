@@ -13,7 +13,7 @@ import { bus } from './bus';
 import { stopAllCheckRuns } from './checkRunner';
 import { checkAuth } from './claudeAuth';
 import { APP_NAME, APP_VERSION, findChrome, findClaudeExecutable, HOME_DIR, lanAddress, WEB_DIST } from './config';
-import { stopAllDevServers } from './devserver';
+import { devServerForwardedPort, stopAllDevServers } from './devserver';
 import { recoverDrafts } from './drafts';
 import { initIfNeeded } from './entities';
 import { stopGateway, syncGateway } from './gateway';
@@ -22,13 +22,14 @@ import { stopBroker, syncBroker } from './hardening/broker';
 import { agentPeer, DEV_REQUEST_HEADER, fence, refuse, refuseDevRequests } from './hardening/fence';
 import { redactForUi } from './hardening/redactor';
 import { installRedaction, redactResponses } from './hardening/secrets';
-import { setJailRoots } from './jail';
+import { setJailPorts, setJailReservedPorts, setJailRoots } from './jail';
 import { recoverJobs, stopAllJobs } from './jobs';
 import { recoverLayers, resumeRouters } from './layers';
 import { logger } from './log';
 import { closeAllSessions } from './orchestrator';
 import { startOutsideEditNotes } from './outsideEdits';
 import { closeAllPreviews } from './preview';
+import { configOf } from './projects';
 import { startRoutines } from './routines';
 import { guard, wsAllowed } from './security';
 import { recoverSpeculations } from './speculative';
@@ -46,14 +47,27 @@ installRedaction();
 
 // The jail the project's code runs in keeps every project's folder (server/jail).
 setJailRoots(() => projectsStore.all().map((p) => p.path));
+// Where it has a network of its own: the local services its project names, and its own dev server (a test run may use it).
+// Crew's own port and the preview's (server/preview): never where a jail's listener comes out.
+setJailReservedPorts(() => [settings.get().port, ...Array.from({ length: 200 }, (_, i) => 4400 + i)]);
+setJailPorts((top) => {
+  const project = projectsStore
+    .all()
+    .filter((p) => top === p.path || top.startsWith(p.path + path.sep) || p.path.startsWith(top + path.sep))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+  if (!project) return [];
+  const devPort = devServerForwardedPort(project.id);
+  return [...new Set([...(configOf(project).localPorts ?? []), ...(devPort ? [devPort] : [])])].filter((p) => p !== settings.get().port);
+});
 
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', false);
 app.use(refuseDevRequests);
-app.use(guard);
-// Processes Crew started (agents, their commands) may not drive Crew itself (ADR 104).
+// Processes Crew started (agents, their commands) may not drive Crew itself (ADR 104): refused, and
+// audited, ahead of the token check, whatever they send.
 app.use('/api', fence);
+app.use(guard);
 app.use('/api', redactResponses);
 app.use('/api', apiRouter());
 
@@ -90,15 +104,15 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 })
 
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url || '/', 'http://x');
-  if (url.pathname !== '/ws' || !wsAllowed(req)) {
-    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-    socket.destroy();
-    return;
-  }
   const agent = req.headers[DEV_REQUEST_HEADER] !== undefined ? -1 : agentPeer(req.socket);
   if (agent !== null) {
     if (agent > 0) refuse(agent, 'WebSocket /ws');
     socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+  if (url.pathname !== '/ws' || !wsAllowed(req)) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
     socket.destroy();
     return;
   }
@@ -197,9 +211,11 @@ async function main() {
   server.listen(port, host, () => {
     const bound = (server.address() as AddressInfo | null)?.port ?? port;
     if (bound !== s.port) settings.update({ port: bound });
-    const local = `http://localhost:${bound}`;
+    // The access token rides along: Crew's API takes no request without it, from this machine either (security.ts).
+    const local = `http://localhost:${bound}/?token=${encodeURIComponent(settings.get().token)}`;
     console.log(`\n  🤖 ${APP_NAME} ${APP_VERSION} is running\n`);
-    console.log(`  Local:       ${local}`);
+    // The desktop app sends the token itself; its log needn't hold it.
+    console.log(`  Local:       ${process.env.CREW_DESKTOP ? `http://localhost:${bound}` : local}`);
     const lan = lanUrl();
     if (lan) console.log(`  Phone:       ${lan}`);
     const ts = tailscaleUrl();

@@ -56,6 +56,9 @@ export const BWRAP_DIRS = ['/usr/bin', '/bin', '/usr/local/bin'];
 
 type TrustedBin = 'bwrap' | 'socat';
 const OVERRIDE: Record<TrustedBin, string> = { bwrap: 'CREW_BWRAP', socat: 'CREW_SOCAT' };
+/** What the jail's own network takes (server/jailNet): not on the sandbox's PATH. */
+type JailBin = 'pasta' | 'python3';
+const JAIL_OVERRIDE: Record<JailBin, string> = { pasta: 'CREW_PASTA', python3: 'CREW_PYTHON' };
 
 function executableFile(p: string): boolean {
   try {
@@ -70,8 +73,8 @@ function executableFile(p: string): boolean {
  * The bwrap or socat the sandbox may run: the override's (an absolute path to an executable file)
  * when it is set, else the first in `dirs`; null when there is none. PATH is never consulted.
  */
-export function findTrustedBin(bin: TrustedBin, env: NodeJS.ProcessEnv = process.env, dirs: string[] = BWRAP_DIRS): string | null {
-  const named = env[OVERRIDE[bin]]?.trim();
+export function findTrustedBin(bin: TrustedBin | JailBin, env: NodeJS.ProcessEnv = process.env, dirs: string[] = BWRAP_DIRS): string | null {
+  const named = env[bin === 'pasta' || bin === 'python3' ? JAIL_OVERRIDE[bin] : OVERRIDE[bin]]?.trim();
   if (named) return path.isAbsolute(named) && executableFile(named) ? named : null;
   return dirs.map((d) => path.join(d, bin)).find(executableFile) ?? null;
 }

@@ -1,5 +1,5 @@
 // The agent fence (ADR 104): Crew's own API and WebSocket are not open to the processes Crew
-// starts. Loopback requests are otherwise trusted as the user's (security.ts), and every agent
+// starts, token or not (security.ts wants the access token from everyone else), and every agent
 // command runs on this machine: without the fence, a command could change settings, approve its own
 // draft, answer its own approval card, or type into the user's terminal. A request is refused when
 // the process on the other end of its TCP connection descends from the Crew server: Claude Code
@@ -107,11 +107,11 @@ function owner(inode: string, pids: number[]): number | null {
 
 /**
  * Whether this local TCP port is the tree's alone: at least one process in `root`'s tree (it, or a
- * process below it) listens on it, and nothing else does, on any address. Linux lets 127.0.0.2:P sit
+ * process below it, or in the tree of one of `also`) listens on it, and nothing else does, on any address. Linux lets 127.0.0.2:P sit
  * beside 127.0.0.1:P, so one listener of the tree's says nothing about where a connection to P lands.
  * null where /proc can't tell (not Linux).
  */
-export function listensInTree(port: number, root: number, procNet = '/proc/net'): boolean | null {
+export function listensInTree(port: number, root: number, procNet = '/proc/net', also: number[] = []): boolean | null {
   if (process.platform !== 'linux') return null;
   const inodes: string[] = [];
   for (const f of ['tcp', 'tcp6']) {
@@ -127,7 +127,7 @@ export function listensInTree(port: number, root: number, procNet = '/proc/net')
       if (cols.length >= 10 && cols[3] === '0A' && Number.parseInt(cols[1].split(':').at(-1) || '', 16) === port && cols[9] !== '0') inodes.push(cols[9]);
     }
   }
-  const pids = [root, ...descendants(root)];
+  const pids = [root, ...descendants(root), ...also.flatMap((p) => [p, ...descendants(p)])];
   return inodes.length > 0 && inodes.every((inode) => owner(inode, pids) !== null);
 }
 

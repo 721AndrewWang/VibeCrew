@@ -110,6 +110,7 @@ export const ProjectPatch = z
         maxFixLines: z.number().int().min(1).max(2000),
       })
       .partial(),
+    localPorts: z.array(z.number().int().min(1).max(65535)).max(50),
     passEnv: z
       .array(
         z

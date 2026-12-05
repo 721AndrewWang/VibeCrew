@@ -181,6 +181,18 @@ function configuredPort() {
 }
 
 const appOrigin = () => `http://127.0.0.1:${serverPort}`;
+
+/** The access token Crew's API takes from every client, this machine's too (server/security.ts): in the server's settings. */
+let token = '';
+function accessToken() {
+  if (!token) {
+    const t = readJson(SETTINGS_FILE, {}).token;
+    token = typeof t === 'string' ? t : '';
+  }
+  return token;
+}
+/** Crew in the user's browser: the link sets the token's cookie there. */
+const browserUrl = () => `${appOrigin()}/${accessToken() ? `?token=${encodeURIComponent(accessToken())}` : ''}`;
 const childAlive = () => !!child && child.exitCode === null && child.signalCode === null;
 
 /**
@@ -639,6 +651,9 @@ function createWindow() {
 
   const wc = win.webContents;
   wc.setWindowOpenHandler(({ url }) => {
+    // An upload or screenshot opened full size (an image Crew serves as one, never as a page): in a window of Crew's own, which sends the access
+    // token (the user's browser has none).
+    if (isAppUrl(url) && new URL(url).pathname.startsWith('/api/uploads/')) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true } };
     openExternal(url);
     return { action: 'deny' };
   });
@@ -737,7 +752,7 @@ function updateTray() {
   if (!tray) return;
   const menu = Menu.buildFromTemplate([
     { label: 'Open Crew', click: showWindow },
-    { label: 'Open in Browser', enabled: !!serverPort, click: () => void shell.openExternal(`${appOrigin()}/`) },
+    { label: 'Open in Browser', enabled: !!serverPort, click: () => void shell.openExternal(browserUrl()) },
     { type: 'separator' },
     { label: 'Start at Login (in Background)', type: 'checkbox', checked: autostartEnabled(), click: (item) => setAutostart(item.checked) },
     { label: 'View Server Log', click: () => void shell.openPath(LOG_FILE) },
@@ -803,7 +818,7 @@ function createMenu() {
         label: 'Crew',
         submenu: [
           { label: 'Hide Window', accelerator: 'CmdOrCtrl+W', click: () => win?.hide() },
-          { label: 'Open in Browser', click: () => serverPort && void shell.openExternal(`${appOrigin()}/`) },
+          { label: 'Open in Browser', click: () => serverPort && void shell.openExternal(browserUrl()) },
           { type: 'separator' },
           { label: 'Quit', accelerator: 'CmdOrCtrl+Q', click: () => void quitApp() },
         ],
@@ -892,6 +907,21 @@ function isOwnFrame(url, isMainFrame) {
 
 function registerPermissions() {
   const ses = session.defaultSession;
+  // Crew's own pages' requests to Crew's server carry the access token; nothing else does: not a
+  // previewed page (an iframe, or a worker it starts) asking for Crew's URLs, and no cookie, which
+  // would go to every port of 127.0.0.1, the dev servers too.
+  ses.webRequest.onBeforeSendHeaders((details, cb) => {
+    const headers = details.requestHeaders;
+    try {
+      const u = new URL(details.url);
+      const own = serverPort && (u.protocol === 'http:' || u.protocol === 'ws:') && (u.host === `127.0.0.1:${serverPort}` || u.host === `localhost:${serverPort}`);
+      const topFrame = details.resourceType === 'mainFrame' || (details.frame && !details.frame.parent);
+      if (own && topFrame && accessToken()) headers['X-Crew-Token'] = accessToken();
+    } catch {
+      /* not a URL, or the frame is gone */
+    }
+    cb({ requestHeaders: headers });
+  });
   // Previewed sites run in iframes: like in Chrome they may write to the clipboard and go
   // fullscreen, but they never read the clipboard; only Crew itself shows notifications.
   ses.setPermissionRequestHandler((_wc, permission, cb, details) => {
@@ -942,6 +972,9 @@ if (wantsQuit) {
     void boot();
     syncDockIcons();
     // The server writes settings.json (atomically) when the logo is changed on any device.
-    fs.watchFile(SETTINGS_FILE, { interval: 1500 }, applyLogo);
+    fs.watchFile(SETTINGS_FILE, { interval: 1500 }, () => {
+      token = '';
+      applyLogo();
+    });
   });
 }

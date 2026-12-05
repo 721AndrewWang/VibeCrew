@@ -4,7 +4,8 @@ import type { NextFunction, Request, Response } from 'express';
 import { isTailscaleIp, lanAddress } from './config';
 import { settings } from './store';
 
-const COOKIE = 'vc_token';
+/** The cookie holding the access token in a browser. */
+export const COOKIE = 'vc_token';
 
 function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -59,9 +60,28 @@ function tokenOf(req: http.IncomingMessage): string | null {
   return null;
 }
 
+/**
+ * A Cookie header without Crew's access cookie. Cookies aren't kept apart by port, so a browser
+ * that holds it for this machine sends it to every server here, a previewed dev server too: the
+ * preview proxy passes on what remains.
+ */
+export function withoutAccessCookie(header: string | undefined): string | undefined {
+  if (!header) return header;
+  const kept = header
+    .split(';')
+    .map((p) => p.trim())
+    .filter((p) => p && p.slice(0, p.indexOf('=') < 0 ? p.length : p.indexOf('=')).trim() !== COOKIE);
+  return kept.length ? kept.join('; ') : undefined;
+}
+
 export function validToken(req: http.IncomingMessage): boolean {
   const t = tokenOf(req);
-  return !!t && safeEqual(t, settings.get().token);
+  if (!t || !safeEqual(t, settings.get().token)) return false;
+  // A cookie goes along whatever page asks, and a page on another port of this machine (a previewed
+  // dev server) is the same site: only Crew's own pages, or a link the user opened, may use it.
+  const site = req.headers['sec-fetch-site'];
+  const fromCookie = typeof req.headers['x-crew-token'] !== 'string' && parseCookies(req.headers.cookie)[COOKIE] === t;
+  return !fromCookie || !site || site === 'same-origin' || site === 'none';
 }
 
 function sameOrigin(req: http.IncomingMessage): boolean {
@@ -78,15 +98,17 @@ function setCookie(res: Response) {
   res.setHeader('Set-Cookie', `${COOKIE}=${encodeURIComponent(settings.get().token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`);
 }
 
-/** A browser tab (or tool) on this machine talking to its own origin. */
-function trustedLocal(req: http.IncomingMessage): boolean {
-  const site = req.headers['sec-fetch-site'];
-  return isLoopback(req) && isLocalHostname(hostname(req.headers.host)) && (!site || site === 'same-origin' || site === 'none');
-}
+/** Answered without the token: the desktop app's "is a Crew server on this port" probe, and the icons (a browser asks for them on the sign-in page too). */
+const OPEN_PATHS = new Set(['/api/health', '/icon.svg', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest']);
+const OPEN = (req: Request) => (req.method === 'GET' || req.method === 'HEAD') && OPEN_PATHS.has(req.path);
 
 /**
- * Requests from this machine to Crew's own origin are trusted; everything else
- * (other devices on the LAN) needs the access token, handed out once via a ?token= link.
+ * Every request needs the access token, from this machine too: a loopback connection says nothing
+ * about who asks. The project's code Crew runs (server/jail) may reach this port through any relay
+ * on this machine (the user's own proxy, an SSH forward, a browser it drives), which the agent fence
+ * can't see past; it can't read the token (Crew's data is hidden from it). The desktop app sends the
+ * token in a header to this origin only; a browser gets a cookie from the ?token= link Crew prints
+ * at start, or that the desktop's tray opens (Open in Browser).
  */
 export function guard(req: Request, res: Response, next: NextFunction) {
   if (!hostAllowed(req.headers.host)) {
@@ -98,8 +120,8 @@ export function guard(req: Request, res: Response, next: NextFunction) {
     res.status(403).json({ error: 'Cross-site request rejected' });
     return;
   }
-  const local = isLoopback(req) && isLocalHostname(hostname(req.headers.host));
-  if (validToken(req) || (isApi ? trustedLocal(req) : local)) {
+  if (OPEN(req)) return next();
+  if (validToken(req)) {
     if (!isApi && req.query.token) {
       setCookie(res);
       const url = new URL(req.originalUrl, 'http://x');
@@ -107,21 +129,24 @@ export function guard(req: Request, res: Response, next: NextFunction) {
       res.redirect(url.pathname + url.search);
       return;
     }
-    if (!isApi && local) setCookie(res);
     return next();
   }
   if (isApi) {
     res.status(401).json({ error: 'Access token required' });
     return;
   }
+  const local = isLoopback(req) && isLocalHostname(hostname(req.headers.host));
+  const how = local
+    ? 'Open Crew from its desktop app (or its tray menu: Open in Browser), or with the <b>Local</b> link Crew printed when it started: it carries the access token and sets a cookie, so you need it once per browser.'
+    : "On your computer, open Crew's Settings → Phone access and scan the QR code or use the link there.";
   res
     .status(401)
     .type('html')
     .send(
-      '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Crew</title><body style="font-family:system-ui;padding:40px;text-align:center"><h2>Access link required</h2><p>On your computer, open Crew\'s Settings → Phone access and scan the QR code or use the link there.</p></body>',
+      `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Crew</title><body style="font-family:system-ui;padding:40px;text-align:center"><h2>Access link required</h2><p>${how}</p></body>`,
     );
 }
 
 export function wsAllowed(req: http.IncomingMessage): boolean {
-  return hostAllowed(req.headers.host) && sameOrigin(req) && (validToken(req) || trustedLocal(req));
+  return hostAllowed(req.headers.host) && sameOrigin(req) && validToken(req);
 }

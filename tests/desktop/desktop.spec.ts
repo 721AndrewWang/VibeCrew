@@ -6,6 +6,9 @@ import path from 'node:path';
 import { _electron as electron, expect, test } from '@playwright/test';
 import { freePort, ROOT, tempDir } from '../helpers/server';
 
+/** The access token Crew's API wants from every client (server/security.ts), from the server's settings in `crewHome`. */
+const tokenIn = (crewHome: string) => ({ 'x-crew-token': String(JSON.parse(fs.readFileSync(path.join(crewHome, 'settings.json'), 'utf8')).token) });
+
 // The local build by default; CREW_DESKTOP_EXE points at another one, e.g. a downloaded release.
 const EXE = process.env.CREW_DESKTOP_EXE || path.join(ROOT, 'release/linux-unpacked/crew');
 const SIZES = [16, 24, 32, 48, 64, 128, 256, 512];
@@ -49,7 +52,7 @@ test('window, tray and installed Dock icons follow the logo setting', async () =
     expect(themeIs('c')).toBe(true);
 
     // Changed through the API (another device): the Dock icons follow.
-    await fetch(`http://127.0.0.1:${port}/api/settings`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ logo: 'orbit' }) });
+    await fetch(`http://127.0.0.1:${port}/api/settings`, { method: 'PATCH', headers: { 'content-type': 'application/json', ...tokenIn(vchome) }, body: JSON.stringify({ logo: 'orbit' }) });
     await expect.poll(() => themeIs('orbit'), { timeout: 15_000 }).toBe(true);
     await expect.poll(() => log(), { timeout: 15_000 }).toContain('logo: orbit');
 
@@ -100,7 +103,7 @@ test('first start after the rename moves the browser profile and the data', asyn
     expect(fs.existsSync(path.join(home, '.config', 'VibeCrew'))).toBe(false);
     expect(fs.existsSync(path.join(home, '.crew', 'settings.json'))).toBe(true);
     expect(fs.existsSync(path.join(home, '.vibecrew'))).toBe(false);
-    const b = await (await fetch(`http://127.0.0.1:${port}/api/bootstrap`)).json();
+    const b = await (await fetch(`http://127.0.0.1:${port}/api/bootstrap`, { headers: tokenIn(path.join(home, '.crew')) })).json();
     expect(b.settings.defaultPermission).toBe('ask');
     // The window state was read after the move (frame decorations add a few pixels).
     expect(Math.abs((await win.evaluate(() => window.outerWidth)) - 1111)).toBeLessThan(30);

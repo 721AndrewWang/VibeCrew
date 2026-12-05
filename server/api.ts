@@ -32,7 +32,7 @@ import { githubStatuses, pollGithub, syncGithub } from './github';
 import { guardTool } from './guard';
 import { brokerConnection, syncBroker } from './hardening/broker';
 import { acceptImprovement, editSettingProposal, listImprovements, proposeImprovements, rejectImprovement, revertImprovement } from './improve';
-import { jailAvailable } from './jail';
+import { jailAvailable, jailNetworkAvailable } from './jail';
 import { getJob, jobLog, listJobs, stopJob } from './jobs';
 import { activeWorkers, dismissWorker, invalidateRouters, listWorkers, refreshWorkerSessions, routerInfos, stopWorker, unsubscribeWorker } from './layers';
 import { subscriptionsOn } from './layers/subscriptions';
@@ -158,7 +158,7 @@ function bootstrap(): Bootstrap {
     models: MODEL_OPTIONS,
     usage: usageOf(),
     providers: PROVIDER_PRESETS,
-    features: { pty: hasPty, browser: hasBrowser(), sandbox: { ...sandboxStatus(), jail: jailAvailable() } },
+    features: { pty: hasPty, browser: hasBrowser(), sandbox: { ...sandboxStatus(), jail: jailAvailable(), jailNet: jailNetworkAvailable() } },
     auth: authStatus(),
     lanUrl: lanUrl(),
   };
@@ -502,7 +502,7 @@ export function apiRouter() {
     }
     res.json(turnTrace(m.meta?.trace));
   });
-  r.get('/sandbox', (req, res) => res.json({ ...sandboxStatus(req.query.refresh === '1'), jail: jailAvailable() }));
+  r.get('/sandbox', (req, res) => res.json({ ...sandboxStatus(req.query.refresh === '1'), jail: jailAvailable(), jailNet: jailNetworkAvailable() }));
 
   r.get('/lan', async (_req, res) => {
     const url = lanUrl();
@@ -715,6 +715,9 @@ export function apiRouter() {
   });
   r.get('/projects/:id/raw', (req, res) => {
     const abs = resolveInProject(getProject(req.params.id), str(req.query.path));
+    // A project's file (a bot wrote it): shown, never run as a page of Crew's own, which holds the access token.
+    res.setHeader('Content-Security-Policy', 'sandbox');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.sendFile(abs, { dotfiles: 'allow' });
   });
   // Excel preview: one sheet at a time, as a grid of what its cells show (server/docText).
@@ -911,6 +914,8 @@ export function apiRouter() {
     const abs = uploadFile(req.params.file);
     if (!abs) throw new HttpError(404, 'not found');
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    res.setHeader('Content-Security-Policy', 'sandbox');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.sendFile(path.basename(abs), { root: path.dirname(abs) });
   });
 

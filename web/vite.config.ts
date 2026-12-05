@@ -10,7 +10,11 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // No page of another port (a previewed dev server) reads Crew's API through this proxy.
+    cors: false,
     proxy: {
+      // Crew's API wants its access token (server/security.ts): the cookie the server's Local link sets for localhost comes along (cookies don't
+      // tell ports apart). The proxy adds none itself: every process here could then use the API through it.
       '/api': api,
       '/ws': { target: api.replace('http', 'ws'), ws: true },
     },

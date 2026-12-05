@@ -25,7 +25,7 @@ beforeAll(async () => {
  * a note) until the watcher's files_changed event names it.
  */
 async function watcherReady() {
-  const ws = new WebSocket(`${crew.base.replace('http', 'ws')}/ws`);
+  const ws = new WebSocket(`${crew.base.replace('http', 'ws')}/ws`, { headers: { 'x-crew-token': crew.token } });
   let seen = false;
   ws.on('message', (d) => {
     const e = JSON.parse(String(d));

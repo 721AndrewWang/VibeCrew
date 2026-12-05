@@ -62,6 +62,8 @@ export interface CrewServer {
   port: number;
   /** The temporary root: home/ (CREW_HOME), projects/, gitconfig. */
   dir: string;
+  /** The access token every request to Crew needs (server/security.ts); `api` sends it. */
+  token: string;
   home: string;
   /** The server's environment (git identity included), for helpers that run git or the CLI. */
   env: Record<string, string>;
@@ -195,7 +197,8 @@ export async function startServer(opts: StartOptions = {}): Promise<CrewServer> 
   const owned = !opts.dir;
   const dir = opts.dir ?? tempDir();
   const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !LEAKY.test(k)) env[k] = v;
+  // Where this machine's pasta is, when not in /usr/bin (the jail's own network, server/jailNet): a tool's location, not data.
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && (!LEAKY.test(k) || k === 'CREW_PASTA')) env[k] = v;
   // Port 0: the server takes any free port as it binds, so servers, mock providers and gateways
   // started side by side by parallel test files can never be handed the same one.
   // Test projects link their node_modules to this repository's: its folder comes back in the jail the project's code runs in.
@@ -237,9 +240,11 @@ export async function startServer(opts: StartOptions = {}): Promise<CrewServer> 
   // Known once the server says where it listens (below), before anything uses it.
   let port = 0;
   let base = '';
+  let token = '';
 
   const api: Api = async (method, url, body) => {
-    const r = await fetch(`${base}/api${url}`, { method, headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const headers: Record<string, string> = { 'x-crew-token': token, ...(body === undefined ? {} : { 'content-type': 'application/json' }) };
+    const r = await fetch(`${base}/api${url}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     const json = await r.json().catch(() => ({}));
     return { ...(Array.isArray(json) ? { items: json } : json), status: r.status };
   };
@@ -333,7 +338,10 @@ export async function startServer(opts: StartOptions = {}): Promise<CrewServer> 
       10,
     );
   };
-  return { base, port, dir, home: env.CREW_HOME ?? path.join(env.HOME ?? os.homedir(), '.crew'), env, api, log: () => out, stop, kill, shiftClock };
+  const home = env.CREW_HOME ?? path.join(env.HOME ?? os.homedir(), '.crew');
+  // Written before the server listens (the settings store makes it when it first loads).
+  token = String(JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8')).token);
+  return { base, port, dir, token, home, env, api, log: () => out, stop, kill, shiftClock };
 }
 
 /** Polls `fn` until it returns something truthy (or throws after `ms`). */

@@ -441,6 +441,11 @@ export interface Project {
   speculative?: ProjectSpeculative;
   /** Environment variables passed through to agent sessions although they look like credentials. */
   passEnv?: string[];
+  /**
+   * Ports of services on this machine's loopback (a database, a cache) that the project's code Crew
+   * runs may reach where its jail has a network of its own (server/jailNet); nothing else there.
+   */
+  localPorts?: number[];
   /** GitHub as an asynchronous channel (ADR 102): poll these repositories for Triggers; needs superAgent.enabled. */
   github?: GithubChannel;
   framework?: string;
@@ -1562,6 +1567,8 @@ export interface SandboxStatus {
   hint?: string;
   /** Whether the project's code Crew starts (dev server, test runs, jobs) runs without the user's credentials (server/jail). */
   jail?: boolean;
+  /** Whether that jail has a network of its own (pasta installed): no service on this machine's localhost, nor the desktop's sockets (server/jailNet). */
+  jailNet?: boolean;
 }
 
 export interface BotStatus {
