@@ -133,7 +133,7 @@ export class CodexEvents {
   }
 
   /** How the turn ended (`turn/completed`), with the thread's running token totals. */
-  result(done: { turn?: { status?: string; error?: { message?: string } | null } }, model?: string): TurnResult {
+  result(done: { turn?: { id?: string; status?: string; error?: { message?: string } | null } }, model?: string): TurnResult {
     const status = done.turn?.status;
     const t = this.usage.total ?? {};
     const input = Number(t.inputTokens) || 0;

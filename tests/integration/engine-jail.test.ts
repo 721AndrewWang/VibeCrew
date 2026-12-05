@@ -10,6 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type EgressProxy, startEgressProxy } from '../../server/egress';
+import { codexLaunchArgs } from '../../server/engines/codex/launch';
+import { CodexSession } from '../../server/engines/codex/session';
 import { engineJailOptions, jailArgs } from '../../server/jail';
 
 const SOCAT = '/usr/bin/socat';
@@ -111,5 +113,34 @@ describe.skipIf(!works)("an engine's jail, around its own state", () => {
 
   it("is refused without a network policy: an engine's jail always has one", () => {
     expect(() => engineJailOptions({ home, project: dir, stateDir: dir, readOnlyFiles: [] } as never)).toThrow(/network/);
+  });
+});
+
+describe.skipIf(!works)('a Codex session in the engine jail (the stand-in app-server, jailed as Codex would be)', () => {
+  it('runs a whole turn through bwrap, the network script and stdio, and the app-server sees no secret in its environment', async () => {
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-cxj-proj-'));
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-cxj-state-'));
+    const fake = path.resolve(import.meta.dirname, '../fixtures/fake-codex-app-server.mjs');
+    const logFile = path.join(project, 'fake.log');
+    const { args, env } = codexLaunchArgs({ home, project, stateDir, proxySocket: proxy.socketPath, port: 18082, socat: SOCAT, codex: fake });
+    const session = new CodexSession({
+      cwd: project,
+      systemAppend: 'Crew bot.',
+      credentials: { type: 'apiKey', apiKey: 'sk-test-SECRET' },
+      tools: [{ name: 'echo', description: 'echo', inputSchema: { type: 'object' }, run: async () => ({ text: 'echoed' }) }],
+      launch: () => spawn('/usr/bin/bwrap', args, { cwd: project, env: { ...env, FAKE_CODEX_LOG: logFile }, stdio: ['pipe', 'pipe', 'pipe'] }) as never,
+    });
+    try {
+      const result = await session.run('Go.', { onEvent: () => {}, beforeEdit: () => {}, canUseTool: async (_n, input) => ({ behavior: 'allow', updatedInput: input as Record<string, unknown> }) });
+      expect(result).toMatchObject({ ok: true, kind: 'success' });
+    } finally {
+      session.close();
+    }
+    const started = JSON.parse(fs.readFileSync(logFile, 'utf8').split('\n')[0]);
+    expect(started.argv.slice(0, 3)).toEqual(['app-server', '-c', 'web_search="disabled"']);
+    // Only what Crew gave it, the proxy settings and the jail's own command: no key, no Crew settings.
+    expect(started.env).toContain('HTTPS_PROXY');
+    expect(started.env).toContain('CODEX_HOME');
+    expect(started.env.filter((k: string) => /KEY|TOKEN|SECRET|ANTHROPIC|OPENAI|CLAUDE/i.test(k))).toEqual([]);
   });
 });

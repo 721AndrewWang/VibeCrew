@@ -1,0 +1,48 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { CODEX_HOSTS, codexConfig, codexLaunchArgs } from '../../server/engines/codex/launch';
+
+// ADR 111 phase 4: how Crew starts `codex app-server`. In the engine jail (no network but Crew's
+// egress proxy, which allows only Codex's model hosts), with the configuration Crew wrote for it read
+// only, every call asking first, hosted web search, analytics and the self-updating daemon off, and
+// no credential anywhere in its command line or configuration (the login goes over the protocol).
+
+const setup = () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-cx-home-'));
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-cx-proj-'));
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-cx-state-'));
+  const sock = path.join(stateDir, 'egress.sock');
+  fs.writeFileSync(sock, '');
+  return { home, project, stateDir, sock };
+};
+
+describe("Crew's way of starting Codex", () => {
+  it('writes a configuration that asks before every call and sends nothing off the machine', () => {
+    const c = codexConfig();
+    expect(c).toContain('approval_policy = "untrusted"');
+    expect(c).toContain('approvals_reviewer = "user"');
+    expect(c).toContain('web_search = "disabled"');
+    expect(c).toMatch(/\[analytics\]\s*\nenabled = false/);
+    expect(c).toContain('daemon_auto_start = false');
+    expect(c).toContain('daemon_updates = false');
+  });
+
+  it('runs it in the engine jail: no network but the egress proxy, its configuration read only, Codex home its own', () => {
+    const { home, project, stateDir, sock } = setup();
+    const { args, env } = codexLaunchArgs({ home, project, stateDir, proxySocket: sock, port: 18090, socat: '/usr/bin/socat', codex: '/usr/local/bin/codex' });
+    expect(args).toContain('--unshare-net');
+    const protectedConfig = args.findIndex((a, i) => a === '--ro-bind' && args[i + 1] === fs.realpathSync(path.join(stateDir, 'config.toml')));
+    expect(protectedConfig).toBeGreaterThan(-1);
+    expect(fs.readFileSync(path.join(stateDir, 'config.toml'), 'utf8')).toBe(codexConfig());
+    const command = args[args.findIndex((a, i) => a === '--setenv' && args[i + 1] === 'CREW_JAIL_COMMAND') + 2];
+    expect(command).toMatch(/^'\/usr\/local\/bin\/codex' app-server/);
+    expect(env.CODEX_HOME).toBe(stateDir);
+    expect(JSON.stringify({ args, env })).not.toMatch(/OPENAI_API_KEY|sk-|access_token/i);
+  });
+
+  it("lets the proxy reach only Codex's own hosts", () => {
+    expect(CODEX_HOSTS).toEqual(['chatgpt.com:443', 'api.openai.com:443']);
+  });
+});
