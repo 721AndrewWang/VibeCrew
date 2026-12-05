@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DATA, HOME_DIR } from './config';
+import { codexAuthFile } from './engines/codex/home';
 import { CREDENTIAL_PATHS } from './guard';
 import { gitCommonDir } from './hardening/sandboxPolicy';
 import { logger } from './log';
@@ -571,7 +572,8 @@ export function projectJailOptions(cwd: string, env: Record<string, string | und
     devices: devices(),
     // Through a link (/var/run is /run): bwrap mounts on the real path.
     dockerSockets: [...new Set([...DOCKER_SOCKETS(), ...SYSTEM_SOCKETS].map(real).filter(Boolean))],
-    hide,
+    // Codex's sign-in, wherever CODEX_HOME puts it (at home it is a credential path already).
+    hide: [...hide, codexAuthFile()],
   };
 }
 
@@ -589,6 +591,8 @@ export function engineJailOptions(o: {
   home?: string;
   project: string;
   stateDir: string;
+  /** The folder holding every session's state folder: the others in it are hidden. */
+  statesDir?: string;
   readOnlyFiles: string[];
   egress: NonNullable<JailOptions['egress']>;
   env?: Record<string, string | undefined>;
@@ -602,11 +606,27 @@ export function engineJailOptions(o: {
       return path.resolve(p);
     }
   };
-  const base = projectJailOptions(o.project, o.env ?? {}, [], true);
+  // The other state folders in `statesDir` (other chats' and bots'): hidden, even where Crew's data folder shows (outside home).
+  const own = real(o.stateDir);
+  let beside: string[] = [];
+  const home = real(o.home ?? os.homedir());
+  // Inside home they are hidden already (the jail's home starts empty); only elsewhere do they show.
+  if (o.statesDir && !within(real(o.statesDir), home)) {
+    const dir = real(o.statesDir);
+    try {
+      beside = fs
+        .readdirSync(dir)
+        .map((n) => real(path.join(dir, n)))
+        .filter((p) => p !== own);
+    } catch {
+      /* not there yet: nothing beside it */
+    }
+  }
+  const base = projectJailOptions(o.project, o.env ?? {}, beside, true);
   return {
     ...base,
     ...(o.home ? { home: o.home } : {}),
-    keep: [...base.keep, real(o.stateDir)],
+    keep: [...base.keep, own],
     protect: [...(base.protect ?? []), ...o.readOnlyFiles.map(real)],
     pidNamespace: true,
     egress: o.egress,

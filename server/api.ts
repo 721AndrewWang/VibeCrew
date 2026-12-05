@@ -23,6 +23,7 @@ import { devServer, devServerStates } from './devserver';
 import { docPreview, docPreviewPage } from './docPreview';
 import { documentText, headDocDiff, isTextDoc, sheetPreview } from './docText';
 import { approveDraft, createDraft, discardDraft, listDrafts } from './drafts';
+import { codexReady } from './engines/codex/bot';
 import { assertWorkspaceIdle, createBot, createGroup, deleteBot, deleteChat, updateBot, updateChat } from './entities';
 import { frictionReport } from './friction';
 import { addImportedProvider, gatewayOn, gatewayReport, syncGateway, testGateway } from './gateway';
@@ -328,6 +329,11 @@ export function apiRouter() {
   });
 
   r.get('/usage', (_req, res) => res.json(usageOf()));
+  // Whether a bot can run on Codex here (ADR 111), and if not what to do: never the sign-in itself.
+  r.get('/engines/codex', (_req, res) => {
+    const r = codexReady();
+    res.json(r.ok ? { ok: true } : { ok: false, why: r.why });
+  });
 
   // ------------------------------------------------------------ model gateway (ADR 009)
   r.get('/gateway', (req, res) => res.json(gatewayReport(Math.max(1, Math.min(1000, Number(req.query.limit) || 100)))));

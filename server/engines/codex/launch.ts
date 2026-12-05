@@ -24,9 +24,30 @@ export function codexConfig(): string {
     'web_search = "disabled"',
     'daemon_auto_start = false',
     'daemon_updates = false',
+    '# The sign-in Crew hands it over stdin stays in its memory: never a file in its state folder.',
+    'cli_auth_credentials_store = "ephemeral"',
     '',
     '[analytics]',
     'enabled = false',
+    '',
+    "# What Crew's gate doesn't see: sub-agents (threads of their own, which would take Codex's own",
+    '# approvals), driving a browser or the desktop, apps and plugins, installing dependencies.',
+    '[features]',
+    ...[
+      'multi_agent',
+      'browser_use',
+      'browser_use_external',
+      'browser_use_full_cdp_access',
+      'computer_use',
+      'in_app_browser',
+      'apps',
+      'plugins',
+      'remote_plugin',
+      'plugin_sharing',
+      'image_generation',
+      'skill_mcp_dependency_install',
+      'tool_suggest',
+    ].map((f) => `${f} = false`),
     '',
   ].join('\n');
 }
@@ -53,7 +74,7 @@ const CODEX_READ_ONLY: [name: string, content: string | null][] = [
  * `<stateDir>/.codex`: under that name Crew's gate refuses every approved patch or command that would
  * write in it, and the jail keeps CODEX_READ_ONLY read only. Writes those into it; pure apart from that.
  */
-export function codexLaunchArgs(o: { home: string; project: string; stateDir: string; proxySocket: string; port: number; socat: string; codex: string }): {
+export function codexLaunchArgs(o: { home: string; project: string; stateDir: string; statesDir?: string; proxySocket: string; port: number; socat: string; codex: string }): {
   args: string[];
   env: Record<string, string>;
 } {
@@ -66,7 +87,14 @@ export function codexLaunchArgs(o: { home: string; project: string; stateDir: st
     return p;
   });
   const command = [q(o.codex), 'app-server', '-c', q('web_search="disabled"'), '-c', q('analytics.enabled=false'), '-c', q('approvals_reviewer="user"')].join(' ');
-  const opts = engineJailOptions({ home: o.home, project: o.project, stateDir: o.stateDir, readOnlyFiles: readOnly, egress: { proxySocket: o.proxySocket, port: o.port, socat: o.socat } });
+  const opts = engineJailOptions({
+    home: o.home,
+    project: o.project,
+    stateDir: o.stateDir,
+    statesDir: o.statesDir,
+    readOnlyFiles: readOnly,
+    egress: { proxySocket: o.proxySocket, port: o.port, socat: o.socat },
+  });
   return { args: jailArgs(command, opts), env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: o.home, CODEX_HOME: codexHome, LANG: 'C.UTF-8' } };
 }
 
@@ -77,6 +105,8 @@ export function codexLaunchArgs(o: { home: string; project: string; stateDir: st
 export async function codexLaunch(o: {
   project: string;
   stateDir: string;
+  /** The folder of every session's state: the others are hidden from this one. */
+  statesDir?: string;
   bwrap: string;
   socat: string;
   codex: string;
@@ -84,7 +114,15 @@ export async function codexLaunch(o: {
   fs.mkdirSync(o.stateDir, { recursive: true, mode: 0o700 });
   const proxy = await startEgressProxy({ socketPath: egressSocketPath(), allow: CODEX_HOSTS });
   const port = 18000 + Math.floor(Math.random() * 2000);
-  const { args, env } = codexLaunchArgs({ home: os.homedir(), project: o.project, stateDir: o.stateDir, proxySocket: proxy.socketPath, port, socat: o.socat, codex: o.codex });
+  let launch: ReturnType<typeof codexLaunchArgs>;
+  try {
+    launch = codexLaunchArgs({ home: os.homedir(), project: o.project, stateDir: o.stateDir, statesDir: o.statesDir, proxySocket: proxy.socketPath, port, socat: o.socat, codex: o.codex });
+  } catch (e) {
+    // Not left listening until Crew restarts.
+    await proxy.close();
+    throw e;
+  }
+  const { args, env } = launch;
   return {
     launch: () => spawn(o.bwrap, args, { cwd: o.project, env, stdio: ['pipe', 'pipe', 'pipe'] }) as ChildProcessWithoutNullStreams,
     close: () => proxy.close(),

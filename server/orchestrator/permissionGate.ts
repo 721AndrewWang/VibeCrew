@@ -2,7 +2,7 @@
 // answers to approval requests shown in the chat.
 
 import type { ApprovalPart, Bot, BotStatus, Chat, Project } from '../../shared/types';
-import { decide, describeAction, EDIT_TOOLS, harmless, matchingRule, splitCommand, suggestRules } from '../agents/permissions';
+import { decide, describeAction, EDIT_TOOLS, harmless, matchingRule, planRefusal, splitCommand, suggestRules } from '../agents/permissions';
 import type { TurnStream } from '../agents/stream';
 import { bus, notify } from '../bus';
 import { recordFriction, SLOW_APPROVAL_MS } from '../friction';
@@ -96,6 +96,11 @@ export function permissionGate(turn: {
     const level = effectiveBot(chats.get(chat.id) || chat, current).permission;
     // The guard's verdict (ADR 007): a read never prompts; a change prompts once, with what it changes.
     const verdict = toolName === 'Bash' ? guardVerdict(toolName, input, cwd, project) : null;
+    const planned = planRefusal(current.engine, level, toolName, verdict?.kind === 'read');
+    if (planned) {
+      log.info(`${bot.name} in ${chat.id}: deny ${desc.title} — plan mode`);
+      return { behavior: 'deny' as const, message: planned };
+    }
     const onceKey = verdict ? `${toolName}\n${String(input.command || '')}` : '';
     let d = decide(current, level, toolName, input, cwd, { ...opts, projectRules, readOnlyCommand: verdict?.kind === 'read' });
     // A read-only family: a command that changes something asks, whatever the level.

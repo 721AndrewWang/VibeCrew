@@ -54,6 +54,8 @@ export const CREDENTIAL_PATHS = [
   '.gem/credentials',
   '.terraform.d/credentials.tfrc.json',
   '.claude/.credentials.json',
+  // Codex's sign-in, which Crew hands to bots on Codex (ADR 111).
+  '.codex/auth.json',
   '.password-store',
 ];
 
@@ -63,7 +65,7 @@ const SECRET_IN_TEXT =
 
 /** Credential files recognisable anywhere in a command, even relative to an unknown folder. */
 const CREDENTIAL_ANYWHERE =
-  /(^|[\s'"=:/(])(\.ssh\/|\.aws\/(credentials|config)\b|\.git-credentials\b|\.netrc\b|\.config\/(gh|hub|gcloud|glab-cli)\/|\.docker\/config\.json\b|\.kube\/config\b|\.gnupg\/|\.claude\/\.credentials\.json\b|\.pypirc\b|\.cargo\/credentials|\.password-store\b|id_(rsa|ed25519|ecdsa|dsa)\b(?!\.pub))/;
+  /(^|[\s'"=:/(])(\.ssh\/|\.aws\/(credentials|config)\b|\.git-credentials\b|\.netrc\b|\.config\/(gh|hub|gcloud|glab-cli)\/|\.docker\/config\.json\b|\.kube\/config\b|\.gnupg\/|\.claude\/\.credentials\.json\b|\.codex\/auth\.json\b|\$\{?CODEX_HOME\}?\/auth\.json\b|\.pypirc\b|\.cargo\/credentials|\.password-store\b|id_(rsa|ed25519|ecdsa|dsa)\b(?!\.pub))/;
 
 const LOCAL_HOSTS = /^(localhost|.*\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|::1|\[::1\])$/i;
 

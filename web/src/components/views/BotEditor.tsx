@@ -111,6 +111,7 @@ export function BotEditorDialog({ botId, onClose }: { botId: string; onClose: ()
         description: draft.description,
         model: draft.model.trim(),
         effort: draft.effort,
+        engine: draft.engine ?? 'claude-code',
         permission: draft.permission,
         allowRules: draft.allowRules,
         askRules: draft.askRules,

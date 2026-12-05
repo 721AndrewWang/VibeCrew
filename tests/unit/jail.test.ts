@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { globNamesSecret } from '../../server/hardening/paths';
-import { jailArgs, jailed, protectedIn } from '../../server/jail';
+import { engineJailOptions, jailArgs, jailed, projectJailOptions, protectedIn } from '../../server/jail';
 
 // The jail the project's own code runs in when Crew starts it (the dev server, test and check
 // runs, a bot's unsandboxed jobs): the user's home is hidden but for the projects and the tools
@@ -362,5 +362,35 @@ describe("an engine's jail, without a network of its own (ADR 111 phase 2)", () 
   it('keeps the network as it was when no egress is given', () => {
     const h = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-home-'));
     expect(jailArgs('x', { home: h, keep: [], env: {} })).not.toContain('--unshare-net');
+  });
+});
+
+describe("an engine's jail and the other engines' state", () => {
+  it("hides the state folders beside its own (other chats' and bots' threads), wherever Crew keeps its data", () => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-states-'));
+    const own = path.join(parent, 'c_1-b_1');
+    const other = path.join(parent, 'c_2-b_1');
+    fs.mkdirSync(own);
+    fs.mkdirSync(other);
+    const sock = path.join(parent, 's.sock');
+    fs.writeFileSync(sock, '');
+    const o = engineJailOptions({ project: own, stateDir: own, statesDir: parent, readOnlyFiles: [], egress: { proxySocket: sock, port: 18100, socat: '/usr/bin/socat' } });
+    expect(o.hide).toContain(fs.realpathSync(other));
+    expect(o.hide).toContain(fs.realpathSync(sock));
+    expect(o.hide).not.toContain(fs.realpathSync(own));
+  });
+});
+
+describe("the project jail and Codex's sign-in", () => {
+  it('hides it wherever CODEX_HOME puts it, not only at home', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-codex-home-'));
+    const was = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = dir;
+    try {
+      expect(projectJailOptions(dir, {}).hide).toContain(path.join(dir, 'auth.json'));
+    } finally {
+      if (was === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = was;
+    }
   });
 });

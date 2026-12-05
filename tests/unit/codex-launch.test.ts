@@ -29,6 +29,26 @@ describe("Crew's way of starting Codex", () => {
     expect(c).toMatch(/\[analytics\]\s*\nenabled = false/);
     expect(c).toContain('daemon_auto_start = false');
     expect(c).toContain('daemon_updates = false');
+    // The sign-in Crew hands it lives in its memory only: never a file in its state folder (an API key would be).
+    expect(c).toContain('cli_auth_credentials_store = "ephemeral"');
+  });
+
+  it("turns off what Crew doesn't gate: sub-agents (their threads would take Codex's own approvals), browser and computer use, apps and plugins", () => {
+    const features = codexConfig().split('[features]')[1] ?? '';
+    for (const f of [
+      'multi_agent',
+      'browser_use',
+      'browser_use_external',
+      'computer_use',
+      'in_app_browser',
+      'apps',
+      'plugins',
+      'remote_plugin',
+      'image_generation',
+      'skill_mcp_dependency_install',
+      'tool_suggest',
+    ])
+      expect(features, f).toMatch(new RegExp(`^${f} = false$`, 'm'));
   });
 
   it('runs it in the engine jail: no network but the egress proxy, its configuration read only, Codex home its own', () => {
