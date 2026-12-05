@@ -1,0 +1,96 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { type EgressProxy, startEgressProxy } from '../../server/egress';
+
+// ADR 111 phase 2: an engine's jail has no network of its own; it reaches the hosts it may (the
+// model's API) through Crew's egress proxy on a Unix socket, which opens CONNECT tunnels only to
+// allowed host:port pairs and refuses everything else.
+
+let target: http.Server;
+let targetPort = 0;
+let proxy: EgressProxy;
+let sock = '';
+const refused: string[] = [];
+
+beforeAll(async () => {
+  target = http.createServer((_req, res) => res.end('hello from target'));
+  await new Promise<void>((r) => target.listen(0, '127.0.0.1', r));
+  targetPort = (target.address() as net.AddressInfo).port;
+  sock = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'crew-egress-')), 'egress.sock');
+  proxy = await startEgressProxy({ socketPath: sock, allow: [`127.0.0.1:${targetPort}`], onRefuse: (to) => refused.push(to) });
+});
+afterAll(async () => {
+  await proxy?.close();
+  target?.close();
+});
+
+/** Sends raw bytes to the proxy and returns what it answers until it closes, or until `until` is seen. */
+function ask(raw: string | Buffer, until?: RegExp): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const c = net.connect(sock);
+    let got = '';
+    c.on('data', (d) => {
+      got += d;
+      if (until?.test(got)) {
+        c.destroy();
+        resolve(got);
+      }
+    });
+    c.on('end', () => resolve(got));
+    c.on('close', () => resolve(got));
+    c.on('error', reject);
+    c.write(raw);
+  });
+}
+
+describe('the egress proxy', () => {
+  it('opens a tunnel to an allowed host:port', async () => {
+    const got = await ask(`CONNECT 127.0.0.1:${targetPort} HTTP/1.1\r\nHost: 127.0.0.1:${targetPort}\r\n\r\nGET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`, /hello from target/);
+    expect(got).toMatch(/^HTTP\/1\.1 200/);
+    expect(got).toContain('hello from target');
+  });
+
+  it('refuses a host or port that is not allowed, and says where it was going', async () => {
+    const got = await ask(`CONNECT 127.0.0.1:${targetPort + 1} HTTP/1.1\r\n\r\n`);
+    expect(got).toMatch(/^HTTP\/1\.1 403/);
+    expect(refused).toContain(`127.0.0.1:${targetPort + 1}`);
+    expect(await ask('CONNECT example.com:443 HTTP/1.1\r\n\r\n')).toMatch(/^HTTP\/1\.1 403/);
+  });
+
+  it('only tunnels: a plain request is refused, a malformed one too', async () => {
+    expect(await ask(`GET http://127.0.0.1:${targetPort}/ HTTP/1.1\r\nHost: x\r\n\r\n`)).toMatch(/^HTTP\/1\.1 405/);
+    expect(await ask('CONNECT nonsense HTTP/1.1\r\n\r\n')).toMatch(/^HTTP\/1\.1 400/);
+  });
+
+  it('closes a connection whose request never ends (no unbounded buffering)', async () => {
+    const got = await ask(Buffer.alloc(20_000, 'a'));
+    expect(got === '' || /^HTTP\/1\.1 431/.test(got)).toBe(true);
+  });
+
+  it('matches allowed hosts exactly, case aside: no suffix tricks', async () => {
+    const p2 = await startEgressProxy({ socketPath: `${sock}2`, allow: ['api.openai.com:443'] });
+    try {
+      const at = (raw: string) =>
+        new Promise<string>((resolve) => {
+          const c = net.connect(`${sock}2`);
+          let got = '';
+          c.on('data', (d) => {
+            got += d;
+            c.destroy();
+            resolve(got);
+          });
+          c.on('close', () => resolve(got));
+          c.write(raw);
+        });
+      expect(await at('CONNECT api.openai.com.evil.example:443 HTTP/1.1\r\n\r\n')).toMatch(/403/);
+      expect(await at('CONNECT evil.example#api.openai.com:443 HTTP/1.1\r\n\r\n')).toMatch(/40[03]/);
+      expect(await at('CONNECT api.openai.com:80 HTTP/1.1\r\n\r\n')).toMatch(/403/);
+    } finally {
+      await p2.close();
+    }
+  });
+});

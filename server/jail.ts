@@ -198,6 +198,29 @@ export interface JailOptions {
   cacheHome?: string;
   /** A process namespace of its own (default): no other process to see (command lines carry tokens) or signal. Off only where bubblewrap can't mount /proc. */
   pidNamespace?: boolean;
+  /**
+   * No network of its own (an engine's jail, ADR 111 phase 2): only loopback, and the egress proxy's
+   * Unix socket, which a trusted socat forwards to loopback `port`; the proxy settings point there,
+   * so the engine and every command it runs reach only what the proxy allows.
+   */
+  network?: { proxySocket: string; port: number; socat: string };
+}
+
+/**
+ * The script an engine's jail runs (`network`): the forwarder to the egress proxy, waited for, then
+ * the command (from CREW_JAIL_COMMAND, never spliced into the script), its exit code passed on.
+ */
+function networkScript(n: NonNullable<JailOptions['network']>): string {
+  const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+  return [
+    `${q(n.socat)} TCP-LISTEN:${n.port},bind=127.0.0.1,fork,reuseaddr ${q(`UNIX-CONNECT:${n.proxySocket}`)} >/dev/null 2>&1 &`,
+    'fwd=$!',
+    `for _ in $(seq 100); do (exec 3<>/dev/tcp/127.0.0.1/${n.port}) 2>/dev/null && break; sleep 0.02; done`,
+    'bash -c "$CREW_JAIL_COMMAND"',
+    'code=$?',
+    'kill "$fwd" 2>/dev/null',
+    'exit $code',
+  ].join('\n');
 }
 
 /**
@@ -364,6 +387,15 @@ export function jailArgs(command: string, opts: JailOptions): string[] {
     const shared = [os.tmpdir(), '/tmp', opts.home, path.dirname(opts.home), '/'].includes(dir) || (opts.runtimeDir !== undefined && within(dir, opts.runtimeDir));
     if (!shared && kind(dir) === 'dir') args.push('--tmpfs', dir);
     else if (kind(sock) && !(opts.runtimeDir && within(sock, opts.runtimeDir))) args.push('--ro-bind', '/dev/null', sock);
+  }
+  if (opts.network) {
+    const n = opts.network;
+    const proxy = `http://127.0.0.1:${n.port}`;
+    args.push('--unshare-net', '--bind', n.proxySocket, n.proxySocket);
+    for (const v of ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'https_proxy', 'http_proxy', 'all_proxy']) args.push('--setenv', v, proxy);
+    args.push('--unsetenv', 'NO_PROXY', '--unsetenv', 'no_proxy', '--setenv', 'CREW_JAIL_COMMAND', command);
+    args.push('--', 'bash', '-c', networkScript(n));
+    return args;
   }
   // Not --die-with-parent: a job outlives a crash of Crew, which stops it on restart (ADR 105); its process group reaches the jail too.
   args.push('--', 'bash', '-c', command);
@@ -538,3 +570,36 @@ export function jailed(command: string, cwd: string, env: Record<string, string 
 
 /** Whether the project's code Crew starts runs in the jail here (for the sandbox status). */
 export const jailAvailable = () => jailRuntime() !== null;
+
+/**
+ * The jail for an engine's whole process (ADR 111 phase 2): it may write the project it works on
+ * and its own state folder (its sessions, its caches) but not the configuration Crew wrote for it
+ * there (`readOnlyFiles`: Codex's config.toml and hooks, so a command it runs can't turn its
+ * approvals off); no other process to see; no network of its own, only the egress proxy. An engine
+ * never runs without that network policy: this refuses to build a jail that lacks one.
+ */
+export function engineJailOptions(o: {
+  home: string;
+  project: string;
+  stateDir: string;
+  readOnlyFiles: string[];
+  network: NonNullable<JailOptions['network']>;
+  env?: Record<string, string | undefined>;
+}): JailOptions {
+  if (!o.network?.proxySocket || !o.network.socat) throw new Error("An engine's jail needs its network policy (the egress proxy and a trusted socat)");
+  const real = (p: string) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  return {
+    home: o.home,
+    keep: [real(o.project), real(o.stateDir)],
+    protect: o.readOnlyFiles.map(real),
+    env: o.env ?? {},
+    pidNamespace: true,
+    network: o.network,
+  };
+}

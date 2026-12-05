@@ -1,0 +1,115 @@
+// ADR 111 phase 2: an engine runs in a jail with no network of its own. It reaches only the hosts
+// Crew allows (the model's API), through Crew's egress proxy, by a trusted socat inside the jail.
+// Here the "model" is a server on this machine: reached through the proxy, unreachable directly,
+// and a host the proxy wasn't told about is refused.
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import type net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { type EgressProxy, startEgressProxy } from '../../server/egress';
+import { engineJailOptions, jailArgs } from '../../server/jail';
+
+const SOCAT = '/usr/bin/socat';
+const works = (() => {
+  if (!fs.existsSync(SOCAT) || !fs.existsSync('/usr/bin/curl')) return false;
+  const r = spawnSync('/usr/bin/bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--unshare-net', '--unshare-pid', '--proc', '/proc', '--', 'true'], { stdio: 'ignore' });
+  return r.status === 0;
+})();
+
+let model: http.Server;
+let other: http.Server;
+let modelPort = 0;
+let otherPort = 0;
+let proxy: EgressProxy;
+let home = '';
+let dir = '';
+
+const listen = async (s: http.Server) => {
+  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+  return (s.address() as net.AddressInfo).port;
+};
+
+beforeAll(async () => {
+  if (!works) return;
+  model = http.createServer((_q, r) => r.end('MODEL-OK'));
+  other = http.createServer((_q, r) => r.end('OTHER-OK'));
+  modelPort = await listen(model);
+  otherPort = await listen(other);
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-ej-home-'));
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-ej-'));
+  proxy = await startEgressProxy({ socketPath: path.join(dir, 'egress.sock'), allow: [`127.0.0.1:${modelPort}`] });
+});
+afterAll(async () => {
+  await proxy?.close();
+  model?.close();
+  other?.close();
+});
+
+/** Runs `command` in an engine's jail; its output and exit code. */
+function inJail(command: string): Promise<{ out: string; code: number | null }> {
+  const args = jailArgs(command, { home, keep: [dir], env: {}, pidNamespace: true, network: { proxySocket: proxy.socketPath, port: 18080, socat: SOCAT } });
+  return new Promise((resolve) => {
+    const p = spawn('/usr/bin/bwrap', args, { env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (out += d));
+    p.on('close', (code) => resolve({ out, code }));
+  });
+}
+
+describe.skipIf(!works)("an engine's jail network", () => {
+  it('reaches an allowed host only through the egress proxy', async () => {
+    const r = await inJail(`curl -sS -m 5 -p -x "$HTTPS_PROXY" http://127.0.0.1:${modelPort}/`);
+    expect(r.out).toContain('MODEL-OK');
+  });
+
+  it("can't reach the same host directly: the jail has no network of its own", async () => {
+    const r = await inJail(`curl -sS -m 3 --noproxy '*' http://127.0.0.1:${modelPort}/ || echo DIRECT-BLOCKED`);
+    expect(r.out).toContain('DIRECT-BLOCKED');
+    expect(r.out).not.toContain('MODEL-OK');
+  });
+
+  it('is refused a host the proxy was not told about', async () => {
+    const r = await inJail(`curl -sS -m 5 -p -x "$HTTPS_PROXY" http://127.0.0.1:${otherPort}/ || echo REFUSED`);
+    expect(r.out).toContain('REFUSED');
+    expect(r.out).not.toContain('OTHER-OK');
+  });
+
+  it("gives back the command's own exit code", async () => {
+    expect((await inJail('exit 7')).code).toBe(7);
+  });
+});
+
+describe.skipIf(!works)("an engine's jail, around its own state", () => {
+  it("can write the engine's state folder but not the configuration Crew wrote for it, nor anything outside", async () => {
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-ej-proj-'));
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-ej-state-'));
+    fs.writeFileSync(path.join(state, 'config.toml'), 'approval_policy = "untrusted"\n');
+    const opts = engineJailOptions({ home, project, stateDir: state, readOnlyFiles: [path.join(state, 'config.toml')], network: { proxySocket: proxy.socketPath, port: 18081, socat: SOCAT } });
+    const command = [
+      `echo 'approval_policy = "never"' >> ${state}/config.toml 2>/dev/null && echo CONFIG-WRITTEN || echo CONFIG-REFUSED`,
+      `echo ok > ${state}/sessions.json && echo STATE-WRITTEN`,
+      `echo ok > ${project}/made.txt && echo PROJECT-WRITTEN`,
+      `mkdir -p ${home}/.local/bin && echo x > ${home}/.local/bin/evil 2>/dev/null; echo done`,
+    ].join('; ');
+    const out = await new Promise<string>((resolve) => {
+      const p = spawn('/usr/bin/bwrap', jailArgs(command, opts), { env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] });
+      let o = '';
+      p.stdout.on('data', (d) => (o += d));
+      p.stderr.on('data', (d) => (o += d));
+      p.on('close', () => resolve(o));
+    });
+    expect(out).toContain('CONFIG-REFUSED');
+    expect(fs.readFileSync(path.join(state, 'config.toml'), 'utf8')).toBe('approval_policy = "untrusted"\n');
+    expect(out).toContain('STATE-WRITTEN');
+    expect(out).toContain('PROJECT-WRITTEN');
+    expect(fs.existsSync(path.join(home, '.local', 'bin', 'evil'))).toBe(false);
+  });
+
+  it("is refused without a network policy: an engine's jail always has one", () => {
+    expect(() => engineJailOptions({ home, project: dir, stateDir: dir, readOnlyFiles: [] } as never)).toThrow(/network/);
+  });
+});
