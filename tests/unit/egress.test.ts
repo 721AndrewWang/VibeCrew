@@ -4,7 +4,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { type EgressProxy, startEgressProxy } from '../../server/egress';
+import { type EgressProxy, egressSocketPath, startEgressProxy } from '../../server/egress';
 
 // ADR 111 phase 2: an engine's jail has no network of its own; it reaches the hosts it may (the
 // model's API) through Crew's egress proxy on a Unix socket, which opens CONNECT tunnels only to
@@ -153,5 +153,15 @@ describe('the egress proxy', () => {
       for (const c of clients) c.destroy();
       await p4.close();
     }
+  });
+
+  it('says plainly when its socket path is too long for a Unix socket, and offers a short one', async () => {
+    const long = path.join(os.tmpdir(), 'x'.repeat(120), 'egress.sock');
+    await expect(startEgressProxy({ socketPath: long, allow: [] })).rejects.toThrow(/too long/);
+    const short = egressSocketPath();
+    expect(Buffer.byteLength(short)).toBeLessThan(100);
+    const p5 = await startEgressProxy({ socketPath: short, allow: [] });
+    expect((fs.statSync(path.dirname(short)).mode & 0o777).toString(8)).toBe('700');
+    await p5.close();
   });
 });

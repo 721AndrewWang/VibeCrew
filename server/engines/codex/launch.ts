@@ -8,7 +8,7 @@ import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startEgressProxy } from '../../egress';
+import { egressSocketPath, startEgressProxy } from '../../egress';
 import { engineJailOptions, jailArgs } from '../../jail';
 
 /** The hosts Codex reaches: its ChatGPT-plan backend and the API. Nothing else gets through the proxy. */
@@ -18,7 +18,7 @@ export const CODEX_HOSTS = ['chatgpt.com:443', 'api.openai.com:443'];
 export function codexConfig(): string {
   return [
     '# Written by Crew for this session; the jail keeps it read only (ADR 111).',
-    'approval_policy = "untrusted"',
+    '# No approval setting here: Codex 0.154 refuses "untrusted" in this file; the thread asks for it (thread/start).',
     'approvals_reviewer = "user"',
     'sandbox_mode = "workspace-write"',
     'web_search = "disabled"',
@@ -82,7 +82,7 @@ export async function codexLaunch(o: {
   codex: string;
 }): Promise<{ launch: () => ChildProcessWithoutNullStreams; close: () => Promise<void> }> {
   fs.mkdirSync(o.stateDir, { recursive: true, mode: 0o700 });
-  const proxy = await startEgressProxy({ socketPath: path.join(o.stateDir, 'egress.sock'), allow: CODEX_HOSTS });
+  const proxy = await startEgressProxy({ socketPath: egressSocketPath(), allow: CODEX_HOSTS });
   const port = 18000 + Math.floor(Math.random() * 2000);
   const { args, env } = codexLaunchArgs({ home: os.homedir(), project: o.project, stateDir: o.stateDir, proxySocket: proxy.socketPath, port, socat: o.socat, codex: o.codex });
   return {
