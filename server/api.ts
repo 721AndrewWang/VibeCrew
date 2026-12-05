@@ -7,7 +7,7 @@ import { isLogoId } from '../shared/logos';
 import { WORKER_ACTIVE } from '../shared/status';
 import type { Attachment, AuditEntry, Bootstrap, FilteredSource, GatewayProvider, GatewaySettings, RecordedStep, SourceRule } from '../shared/types';
 import { memoryFile, readMemory } from './agents/prompts';
-import { forgetDocBackups, listTurns, loadTurn, revertTurn, turnFileDiff } from './agents/recorder';
+import { forgetDocBackups, listTurns, loadTurn, revertNotice, revertTurn, turnFileDiff } from './agents/recorder';
 import { sendRequest } from './apiRequest';
 import { auditEntries } from './audit';
 import { hasBrowser, screenshot } from './browser';
@@ -38,7 +38,7 @@ import { activeWorkers, dismissWorker, invalidateRouters, listWorkers, refreshWo
 import { subscriptionsOn } from './layers/subscriptions';
 import { DraftEdit, draftSkill, editSkillDraft, skillCandidates } from './learnSkills';
 import { logger } from './log';
-import { botStatuses, invalidateAllSessions, invalidateProject, resetChat, resolveApproval, sendUserMessage, setPreviewPage, stopChat } from './orchestrator';
+import { botStatuses, invalidateAllSessions, invalidateProject, resetChat, resolveApproval, sendUserMessage, setPreviewPage, stopChat, systemMessage } from './orchestrator';
 import { noteEditorWrite } from './outsideEdits';
 import { ensurePreview, previewInfos, restartPreviews } from './preview';
 import { listProjectFiles, searchProject } from './projectSearch';
@@ -591,6 +591,10 @@ export function apiRouter() {
         bus.emit({ t: 'msg', msg });
       }
     }
+    // The files changed back quietly (no outside-edit note): the bots are told here instead, or the
+    // one whose turn it was goes on as if its edit were still there.
+    const note = revertNotice(result.turn, bots.get(result.turn.botId)?.name ?? 'a bot', result.reverted);
+    if (note) systemMessage(chat, note, { notice: 'revert' });
     res.json({ reverted: result.reverted, conflicts: result.conflicts, skipped: result.skipped });
   });
 

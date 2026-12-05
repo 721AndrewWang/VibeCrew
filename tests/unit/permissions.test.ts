@@ -407,8 +407,9 @@ describe('commands inside substitutions', () => {
       rulesAllow(['Bash(echo:*)'], 'Bash', { command }, cwd);
       askRuleFor(['Bash(rm:*)'], 'Bash', { command }, cwd);
     }
-    // 2.6 s before the depth limit; well under a second with it, even with the suite running alongside.
-    expect(Date.now() - t).toBeLessThan(1000);
+    // 2.6 s before the depth limit; about 0.1 s with it. A CI runner shares its CPUs with the whole
+    // suite (1.0–1.2 s seen there), so it gets twice the local budget, still under the 2.6 s this catches.
+    expect(Date.now() - t).toBeLessThan(process.env.CI ? 2000 : 1000);
     // Past the depth read in full, an allow rule covers nothing and ask rules still see the command.
     const deep = (n: number, inner: string) => `${'echo $('.repeat(n)}${inner}${')'.repeat(n)}`;
     expect(rulesAllow(['Bash(echo:*)'], 'Bash', bash(deep(3, 'pwd')), cwd)).toBe(true);
@@ -432,6 +433,70 @@ describe('commands inside substitutions', () => {
     expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash(`cat <<'EOF'\nRun $(git push)`), cwd)).toBe('Bash(git push:*)');
     // Unquoted, the body's $(…) runs.
     expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash('cat <<EOF > notes.md\nRun $(git push) to ship\nEOF'), cwd)).toBe('Bash(git push:*)');
+  });
+
+  it("leave a heredoc body bash leaves as text to the program it is fed to: allow rules and suggestions don't read it as commands", () => {
+    const script = `cd /p && python3 - <<'EOF'\nimport zipfile,re\nz=zipfile.ZipFile('note.docx')\nprint(z.namelist()); print(1) | 2\nEOF`;
+    expect(suggestRules('Bash', bash(script), cwd)).toEqual(['Bash(python3*)']);
+    expect(rulesAllow(['Bash(python3*)'], 'Bash', bash(script), cwd)).toBe(true);
+    expect(splitCommand(script).map((s) => s.trim())).toEqual(['cd /p', "python3 - <<'EOF'"]);
+    // A printed body needs no rule at all: cat only prints it.
+    expect(decide(bot(), 'edits', 'Bash', bash(`cat <<'EOF'\nrm -rf ~\nEOF`), cwd, {}).behavior).toBe('allow');
+    // What follows the body runs, as before.
+    expect(rulesAllow(['Bash(python3*)'], 'Bash', bash(`python3 - <<'EOF'\nprint(1)\nEOF\nrm -rf ~`), cwd)).toBe(false);
+    // A body a shell reads is commands: they still need rules of their own.
+    for (const sh of ['bash', 'sh -s', 'sudo bash', 'xargs -I{} sh -c {}', 'source /dev/stdin', 'env X=1 bash']) {
+      const cmd = `${sh} <<'EOF'\nrm -rf ~\nEOF`;
+      expect(rulesAllow([`Bash(${sh.split(' ')[0]}*)`], 'Bash', bash(cmd), cwd), cmd).toBe(false);
+    }
+    // Where the body may yet reach a shell (a pipe or group around it, an fd of its own, a wrapper), it is commands.
+    for (const cmd of [
+      `cat <<'EOF' |\nrm -rf ~\nEOF\nbash`,
+      `( cat <<'EOF'\nrm -rf ~\nEOF\n) | bash`,
+      `{ bash <&3; } 3<<'EOF'\nrm -rf ~\nEOF`,
+      `unbuffer bash <<'EOF'\nrm -rf ~\nEOF`,
+      `coproc bash <<'EOF'\nrm -rf ~\nEOF`,
+      `at now <<'EOF'\nrm -rf ~\nEOF`,
+      `>/dev/null <<'EOF' bash\nrm -rf ~\nEOF`,
+      `2>&1 bash <<'EOF'\nrm -rf ~\nEOF`,
+      `<< 'EOF' bash\nrm -rf ~\nEOF`,
+      `A+=1 bash <<'EOF'\nrm -rf ~\nEOF`,
+      `a[0]=1 bash <<'EOF'\nrm -rf ~\nEOF`,
+      `cat <<'EOF' | 2>&1 bash\nrm -rf ~\nEOF`,
+      // A function defined in the command may be what the body is fed to.
+      `cat () ( bash )\ncat <<'EOF'\nrm -rf ~\nEOF`,
+      `function cat { bash; }\ncat <<'EOF'\nrm -rf ~\nEOF`,
+    ]) {
+      expect(splitCommand(cmd), cmd).toContain('rm -rf ~');
+    }
+    // A commit message written with $(cat <<'EOF' …) is still text: the $( is no group around it.
+    expect(splitCommand(`git commit -m "$(cat <<'EOF'\nStop running rm -rf ~ in tests\nEOF\n)"`)).not.toContain('Stop running rm -rf ~ in tests');
+    // Unquoted, or not ended where bash ends it, a body may not be text: read as before.
+    expect(rulesAllow(['Bash(python3*)'], 'Bash', bash('python3 - <<EOF\nimport os\nEOF'), cwd)).toBe(false);
+    expect(rulesAllow(['Bash(python3*)'], 'Bash', bash(`python3 - <<'EOF'\nimport os`), cwd)).toBe(false);
+    // Must-ask rules still see it: a rule the user set to ask stays the safe side.
+    expect(askRuleFor(['Bash(git push:*)'], 'Bash', bash(`python3 - <<'EOF'\ngit push\nEOF`), cwd)).toBe('Bash(git push:*)');
+  });
+
+  it('take a function defined on the line for what its body runs, never a helper', () => {
+    for (const cmd of ['echo () (rm -rf src) && echo', 'ls () (touch x); ls', 'true && ls () (touch x); ls', '{ cat () { touch x; }; cat; }']) {
+      expect(decide(bot(), 'edits', 'Bash', bash(cmd), cwd, {}).behavior, cmd).toBe('ask');
+      expect(rulesAllow(['Bash(ls*)', 'Bash(echo*)', 'Bash(cat*)', 'Bash(true*)'], 'Bash', bash(cmd), cwd), cmd).toBe(false);
+    }
+  });
+
+  it('read many heredocs on one line in time', () => {
+    const cmd = `cat ${"<<'E' ".repeat(8000)}\n${'E\n'.repeat(8000)}`;
+    const t = Date.now();
+    splitCommand(cmd);
+    expect(Date.now() - t).toBeLessThan(500);
+  });
+
+  it('never offers "always allow" for a program that runs whatever it is given', () => {
+    for (const cmd of ["/bin/bash -lc 'sed -n 1p x'", "sh -c 'ls'", 'sudo npm test', 'xargs rm', 'env FOO=1 make', 'eval "$X"', 'ssh host ls']) {
+      expect(suggestRules('Bash', bash(cmd), cwd), cmd).toEqual([]);
+    }
+    expect(suggestRules('Bash', bash('npm test'), cwd)).toEqual(['Bash(npm test*)']);
   });
 
   it('make a part not harmless, process substitution included', () => {

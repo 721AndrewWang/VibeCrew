@@ -5,6 +5,7 @@ import type { TurnFile, TurnRecord, TurnSummary } from '../../shared/types';
 import { DATA } from '../config';
 import { type DocSnapshot, type DocText, isTextDoc, isUncovered, readDocInfo, snapshotDocs } from '../docText';
 import { isBinary } from '../projects';
+import { untrusted } from '../untrusted';
 
 const MAX_SNAPSHOT = 1024 * 1024;
 /** The document text one turn record may hold, before and after together. */
@@ -404,4 +405,23 @@ export function revertTurn(chatId: string, turnId: string, root: string, force =
     fs.writeFileSync(path.join(turnDir(chatId), `${turnId}.json`), JSON.stringify(t));
   }
   return { turn: t, reverted, conflicts, skipped };
+}
+
+/** Files each undone turn has named to its chat already: forcing the rest after a conflict rewrites them again. */
+const announced = new Map<string, Set<string>>();
+
+/**
+ * What the chat is told after the user undoes a turn: whose changes, and which files are back. The
+ * files change back quietly (no outside-edit note), so without it the bot goes on as if its edits
+ * were still there. A bot chose the file names: they go in as untrusted text. Null when nothing new is back.
+ */
+export function revertNotice(turn: Pick<TurnRecord, 'id' | 'startedAt'>, bot: string, reverted: string[]): string | null {
+  const seen = announced.get(turn.id) ?? new Set<string>();
+  const fresh = reverted.filter((f) => !seen.has(f));
+  if (!fresh.length) return null;
+  for (const f of fresh) seen.add(f);
+  announced.set(turn.id, seen);
+  const files = fresh.slice(0, 10).join(', ') + (fresh.length > 10 ? `, and ${fresh.length - 10} more` : '');
+  const one = fresh.length === 1;
+  return `The user undid ${bot}'s changes from ${new Date(turn.startedAt).toISOString()}: ${untrusted('revert', files)} ${one ? 'is' : 'are'} back to how ${one ? 'it was' : 'they were'} before that turn. Work from the files as they are now.`;
 }

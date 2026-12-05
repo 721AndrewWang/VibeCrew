@@ -89,6 +89,45 @@ describe('reading errors out of the output', () => {
     expect(list[0].frames).toEqual([{ file: 'src/main.ts', line: 3, column: 7 }]);
   });
 
+  it("takes an error a server logs behind its own words (console.error('Failed:', err)), stack and all", () => {
+    const list = collect(
+      [
+        'listening on 3000',
+        "TypeError handling /api/items/99: TypeError: Cannot read properties of undefined (reading 'id')",
+        `    at Server.<anonymous> (file://${ROOT}/server.mjs:21:50)`,
+        '    at Server.emit (node:events:514:28)',
+        'GET / 200 1ms',
+        'Request failed Error [ERR_HTTP_HEADERS_SENT]: Cannot set headers after they are sent',
+        `    at ServerResponse.setHeader (node:_http_outgoing:699:11)`,
+        `    at ${ROOT}/src/app.mjs:9:7`,
+        '',
+      ].join('\n'),
+    );
+    expect(list.map((e) => e.title)).toEqual([
+      "TypeError handling /api/items/99: TypeError: Cannot read properties of undefined (reading 'id')",
+      'Request failed Error [ERR_HTTP_HEADERS_SENT]: Cannot set headers after they are sent',
+    ]);
+    expect(list[0].text.split('\n')).toHaveLength(3);
+    expect(list[0].frames).toEqual([{ file: 'server.mjs', line: 21, column: 50 }]);
+    expect(list[1].frames).toEqual([{ file: 'src/app.mjs', line: 9, column: 7 }]);
+    // While its stack may still be coming (the line arrived in a piece of its own), the output isn't settled.
+    const c = new ErrorCollector(ROOT, () => 1000);
+    c.feed('Request failed: TypeError: boom\n');
+    expect(c.busy()).toBe(true);
+    c.feed(`    at ${ROOT}/src/app.mjs:9:7\nGET / 200\n`);
+    c.flush();
+    expect(c.list().map((e) => e.title)).toEqual(['Request failed: TypeError: boom']);
+    expect(c.busy()).toBe(false);
+    // Once flushed it is settled: a frame printed later opens nothing.
+    c.feed('Again: TypeError: boom\n');
+    c.flush();
+    c.feed(`    at ${ROOT}/src/app.mjs:9:7\n`);
+    c.flush();
+    expect(c.list()).toHaveLength(1);
+    // Words about an error with no stack after them are not one; nor is a stack frame alone.
+    expect(collect(['retrying after TypeError: socket hang up', 'GET / 200 1ms', '    at the moment nothing', ''].join('\n'))).toEqual([]);
+  });
+
   it('leaves alone lines that only talk about errors', () => {
     expect(collect(['Found 0 errors. Watching for file changes.', 'error.js compiled', 'Errors: 0, Warnings: 2', 'no errors', 'handling error pages at /error', ''].join('\n'))).toEqual([]);
   });

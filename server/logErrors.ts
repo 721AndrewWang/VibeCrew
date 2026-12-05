@@ -15,6 +15,13 @@ import { untrusted } from './untrusted';
 const TIME = String.raw`(?:\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AP]M)?\s+)?`;
 /** A line that starts a JavaScript-style error: `TypeError: …`, `Error [ERR_X]: …`, Next.js's `⨯ Error: …`. */
 const JS_ERROR = /^\s*(?:[⨯✖×]\s*)?(?:Uncaught\s+)?(?:[A-Z]\w*(?:Error|Exception)|Error)(?:\s*\[[^\]]*\])?:\s/;
+/**
+ * A JavaScript error named inside a line, behind the server's own words: `console.error('Failed:', err)`
+ * prints `Failed: TypeError: …`. Bounded: the project writes this text. Only an error when a stack follows.
+ */
+const JS_ERROR_INSIDE = /(?:^|[\s:(])(?:[A-Z]\w{0,60}(?:Error|Exception)|Error)(?:\s*\[[^\]]{0,60}\])?:\s/;
+/** A JavaScript stack frame: `    at fn (file:1:2)`. */
+const JS_FRAME = /^\s+at\s/;
 const TRACEBACK = /^Traceback \(most recent call last\):\s*$/;
 /** Vite's error lines: `[vite] Internal server error: …`, `[vite] error: …`, not `[vite] hmr update /src/error.ts`. */
 const VITE = new RegExp(String.raw`^\s*${TIME}\[vite\]\s+(?:\S+\s+)?(?:internal server error|(?:\w+\s)?error):`, 'i');
@@ -76,6 +83,8 @@ export class ErrorCollector {
   private errors: ServerError[] = [];
   private partial = '';
   private open: Open | null = null;
+  /** The last line, when it names an error behind other words: the error's first line if a stack frame follows. */
+  private named: string | null = null;
   private next = 0;
   /** Called when an error is added or counted again. */
   onChange?: () => void;
@@ -99,12 +108,13 @@ export class ErrorCollector {
       this.partial = '';
       this.line(last.replace(ANSI, ''));
     }
+    this.named = null;
     this.close();
   }
 
   /** True while an error may still be printing (a line or an error not closed yet). */
   busy(): boolean {
-    return !!this.open || !!this.partial;
+    return !!this.open || !!this.partial || !!this.named;
   }
 
   list(): ServerError[] {
@@ -119,12 +129,19 @@ export class ErrorCollector {
   clear() {
     this.errors = [];
     this.open = null;
+    this.named = null;
     this.partial = '';
     this.onChange?.();
   }
 
   private line(raw: string) {
     const line = raw.replace(PREFIX, '');
+    const named = this.named;
+    this.named = null;
+    if (!this.open && named && JS_FRAME.test(line)) {
+      this.open = { python: false, phase: 'body', lines: [named, line], left: 0, blanks: 0 };
+      return;
+    }
     const o = this.open;
     if (o?.python) {
       if (o.phase === 'body') {
@@ -172,6 +189,7 @@ export class ErrorCollector {
     }
     if (TRACEBACK.test(line)) this.open = { python: true, phase: 'body', lines: [line], left: 0, blanks: 0 };
     else if (this.starts(line)) this.open = { python: false, phase: 'body', lines: [line], left: 0, blanks: 0 };
+    else if (JS_ERROR_INSIDE.test(line)) this.named = line;
   }
 
   private starts(line: string) {

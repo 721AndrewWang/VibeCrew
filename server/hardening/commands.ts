@@ -12,6 +12,99 @@ export interface Segment {
   text: string;
   /** What joined it to the command before it: '|' for a pipe; '' for the first. */
   after: '' | '|' | '&&' | '||' | ';' | '&' | '\n';
+  /**
+   * A line of a heredoc body that surely stays text (a quoted delimiter, found where bash finds
+   * it, fed to a program that isn't a shell): what that program reads, not a command. Checks that
+   * refuse still read it; rules that allow, and what a person is shown it runs, leave it out.
+   */
+  data?: true;
+}
+
+/**
+ * Programs that may run what they read as shell commands, or start one that does: a heredoc fed
+ * to them is commands, not text. Wrappers count, since what they start reads the same input.
+ */
+export const RUNS_INPUT = new Set([
+  'bash',
+  'sh',
+  'zsh',
+  'dash',
+  'ksh',
+  'mksh',
+  'ash',
+  'fish',
+  'busybox',
+  'source',
+  '.',
+  'eval',
+  'exec',
+  'xargs',
+  'env',
+  'sudo',
+  'doas',
+  'su',
+  'nohup',
+  'nice',
+  'ionice',
+  'timeout',
+  'time',
+  'command',
+  'builtin',
+  'ssh',
+  'parallel',
+  'watch',
+  'script',
+  'stdbuf',
+  'setsid',
+  'chroot',
+  'unshare',
+  'nsenter',
+  'flock',
+  'unbuffer',
+  'chronic',
+  'coproc',
+  'at',
+  'batch',
+]);
+/** Keywords and grouping a simple command may start with: `then ls () (…)`, `! f()`, `{ f () {`. */
+const LEADING = /^(?:(?:then|else|elif|do|if|while|until|time)\s+|[!({]\s*)+/;
+const DEFINITION = /^[^\s;&|()<>'"`$]+\s*\(\s*\)/;
+
+/**
+ * The body of a function a command defines (`ls () (touch x)`, `echo() { …; }`, `function ls { …; }`),
+ * or null when it defines none. Under a familiar name it runs whatever its body says, later in the
+ * same command: a part that defines one is judged by its body, never as the command it is named after.
+ */
+export function definedFunction(seg: string): string | null {
+  const s = seg.replace(/\\\n/g, '').trim().replace(LEADING, '');
+  const m = DEFINITION.exec(s) ?? /^function\s+[^\s;&|()<>]+(?:\s*\(\s*\))?/.exec(s) ?? (/^function(?:\s|$)/.test(s) ? [s] : null);
+  return m ? s.slice(m[0].length).trim() : null;
+}
+
+/** Words before a command that aren't it: shell keywords and grouping. */
+const NOT_COMMAND = new Set(['then', 'do', 'else', 'elif', '!', '{', '(', 'if', 'while', 'until']);
+
+/** Whether a command on a heredoc's line (the one it is fed to, or one it is piped into) may run it as commands. */
+function feedsShell(owner: string): boolean {
+  const words = owner
+    .trim()
+    .split(/[ \t]+/)
+    .filter(Boolean);
+  let i = 0;
+  // Before the name: keywords, assignments (A=1, A+=1, a[0]=1) and redirections (2>&1, >x, << 'E', < x).
+  const REDIRECT = /^(?:\d+|&)?(?:<<<|<<-?|<>|>>|>\||>&|<&|&>>?|>|<)/;
+  for (; i < words.length; i++) {
+    const w = words[i];
+    if (NOT_COMMAND.has(w) || /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/.test(w)) continue;
+    const r = REDIRECT.exec(w);
+    if (!r) break;
+    // An operator alone takes the next word as its target.
+    if (r[0].length === w.length) i++;
+  }
+  const name = (words[i] ?? '').replace(/^[({]+/, '');
+  // Unknown (nothing before <<, a quoted or computed name): it may be anything.
+  if (!name || /['"\\$`]/.test(name)) return true;
+  return RUNS_INPUT.has(name.split('/').pop() ?? name);
 }
 
 /**
@@ -35,12 +128,19 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
   const segments: Segment[] = [];
   const substitutions: string[] = [];
   const stack: Frame[] = [];
-  const heredocs: { delim: string | null; strip: boolean; quoted: boolean }[] = [];
+  const heredocs: { delim: string | null; strip: boolean; quoted: boolean; at: number }[] = [];
   let cur = '';
   let after: Segment['after'] = '';
   let wordStart = true;
+  let data = false;
+  // Where the line being read starts: a heredoc's line says whether its body may yet reach a shell.
+  let lineStart = 0;
+  // A function defined earlier in the command's code (`cat () ( bash )`, `function cat {`) may be
+  // what a heredoc is fed to, under any name: then no body is text. Read once per segment, as they come.
+  let defines = false;
+  let definesSeen = 0;
   const push = (next: Segment['after']) => {
-    if (cur.trim()) segments.push({ text: cur.trim(), after });
+    if (cur.trim()) segments.push(data ? { text: cur.trim(), after, data: true } : { text: cur.trim(), after });
     cur = '';
     after = next;
     wordStart = true;
@@ -54,9 +154,10 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
   };
   const inside = (kind: Frame['kind']) => stack.some((f) => f.kind === kind);
   const separator = (op: string): Segment['after'] => (op === '|&' ? '|' : (op as Segment['after']));
-  const bodyLine = (line: string, quoted: boolean) => {
+  const bodyLine = (line: string, quoted: boolean, text: boolean) => {
     const re = /&&|\|\||\|&|[;&|]/g;
     let last = 0;
+    data = text;
     for (let m = re.exec(line); m; m = re.exec(line)) {
       cur = line.slice(last, m.index);
       push(separator(m[0]));
@@ -64,6 +165,7 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
     }
     cur = line.slice(last);
     push('\n');
+    data = false;
     // $(…) in an unquoted body runs. A body whose delimiter is quoted ('E' or "E") is text: commit
     // messages written with <<'EOF' would otherwise be read as running what they mention.
     if (!quoted) substitutions.push(...scanShell(line).substitutions);
@@ -147,6 +249,11 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
         i++;
         continue;
       }
+      if (top.kind === 'brace' && c === '$' && next === '$') {
+        cur += c + next;
+        i++;
+        continue;
+      }
       if (top.kind === 'brace' && c === '$' && next === "'") {
         stack.push({ kind: 'ansi', start: i });
         cur += c + next;
@@ -215,6 +322,13 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
       wordStart = !!top.command;
       continue;
     }
+    if (c === '$' && next === '$') {
+      // $$, the shell's process id: a quote after it opens a plain '…', not $'…'.
+      cur += c + next;
+      i++;
+      wordStart = false;
+      continue;
+    }
     if (c === '$' && next === "'") {
       stack.push({ kind: 'ansi', start: i });
       cur += c + next;
@@ -270,7 +384,7 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
       // other differently, and a body without one never ends here (it is split as data to the end).
       const op = cmd[i + 2] === '-' ? '<<-' : '<<';
       const word = cmd.slice(i + op.length).match(/^[ \t]*(?:'([\w.+\-@%:,=/]+)'|"([\w.+\-@%:,=/]+)"|([\w.+\-@%:,=/]+))(?=[\s;&|<>()]|$)/);
-      heredocs.push({ delim: word ? (word[1] ?? word[2] ?? word[3]) : null, strip: op === '<<-', quoted: !!word && word[3] === undefined });
+      heredocs.push({ delim: word ? (word[1] ?? word[2] ?? word[3]) : null, strip: op === '<<-', quoted: !!word && word[3] === undefined, at: segments.length });
       cur += op;
       i += op.length - 1;
       wordStart = true;
@@ -293,6 +407,17 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
     if (c === '\n') {
       push('\n');
       let k = i + 1;
+      // Grouping on the line ( ( ) { }, but not the $( of a command substitution ), a pipe or && left
+      // open at its end, or an fd of its own (3<<E): the body may go to a shell after all.
+      const lineText = cmd.slice(lineStart, i);
+      const open = /[(){}]/.test(lineText.replace(/\$\(/g, '')) || /(?:\|\|?|&&|\|&)\s*$/.test(lineText) || /\d<</.test(lineText);
+      // Once per line: the commands on it from the first heredoc's command on (the one it is fed to,
+      // and any it is piped into, `cat <<'E' | sh`), before any body is read.
+      for (; definesSeen < segments.length; definesSeen++) {
+        const seg = segments[definesSeen];
+        if (!seg.data && /(?:^|[\s;&|(){}])(?:function\s+[^\s;&|()]+|[^\s;&|()<>'"`$]+\s*\(\s*\))/.test(seg.text)) defines = true;
+      }
+      const shell = open || defines || (heredocs.length > 0 && segments.slice(heredocs[0].at).some((seg) => !seg.data && feedsShell(seg.text)));
       for (const h of heredocs.splice(0)) {
         const body: string[] = [];
         let ended = false;
@@ -311,10 +436,13 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
           if (h.delim && bare.startsWith(h.delim)) doubt = true;
           body.push(line);
         }
-        // Text only when it surely is: a quoted delimiter, found where bash finds it.
-        for (const line of body) bodyLine(line, h.quoted && ended && !doubt);
+        // Text only when it surely is: a quoted delimiter, found where bash finds it; data for
+        // allow rules only when no shell reads it either.
+        const text = h.quoted && ended && !doubt;
+        for (const line of body) bodyLine(line, text, text && !shell);
       }
       i = k - 1;
+      lineStart = k;
       continue;
     }
     cur += c;

@@ -664,8 +664,8 @@ export function SystemMessage({ msg }: { msg: ChatMessage }) {
   if (msg.notice === 'speculative' && msg.speculationId) return <SpeculationNotice id={msg.speculationId} fallback={msg.text} />;
   return (
     <div className="msg-system">
-      {/* An outside-edit note carries the agents' <untrusted> label (ADR 104); people read it without. */}
-      <span>{msg.notice === 'outside-edit' ? withoutUntrustedTags(msg.text) : msg.text}</span>
+      {/* Outside-edit and revert notes carry the agents' <untrusted> label (ADR 104); people read them without. */}
+      <span>{msg.notice === 'outside-edit' || msg.notice === 'revert' ? withoutUntrustedTags(msg.text) : msg.text}</span>
     </div>
   );
 }

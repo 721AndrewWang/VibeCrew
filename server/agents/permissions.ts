@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Bot, BotEngine, PermissionLevel } from '../../shared/types';
-import { scanShell, splitSegments } from '../hardening/commands';
+import { definedFunction, RUNS_INPUT, scanShell, splitSegments } from '../hardening/commands';
 
 export const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const WEB_TOOLS = new Set(['WebFetch', 'WebSearch']);
@@ -40,9 +40,14 @@ export function glob(spec: string): RegExp {
   return new RegExp(`^${s}$`);
 }
 
-/** Splits a shell command into its simple commands, quoting read the way bash reads it (see `scanShell`). */
+/**
+ * Splits a shell command into the simple commands it runs, quoting read the way bash reads it (see
+ * `scanShell`); a heredoc body that surely stays text is what a command reads, not one of them.
+ */
 export function splitCommand(cmd: string): string[] {
-  return splitSegments(cmd).map((s) => s.text);
+  return splitSegments(cmd)
+    .filter((s) => !s.data)
+    .map((s) => s.text);
 }
 
 function filePathOf(input: any): string | undefined {
@@ -89,7 +94,7 @@ const HELPERS = new Set(['cd', 'pwd', 'true', 'false', 'echo', 'printf', 'head',
 export function harmless(seg: string): boolean {
   const s = withoutSafeRedirects(seg);
   // `<(…)` runs a command as surely as `$(…)` does; the scan also finds one split by a line continuation.
-  if (!s || /[`>]|\$\(|<\(/.test(s) || scanShell(s).substitutions.length) return false;
+  if (!s || /[`>]|\$\(|<\(/.test(s) || scanShell(s).substitutions.length || definedFunction(s) !== null) return false;
   return HELPERS.has(s.split(/\s+/)[0]);
 }
 
@@ -108,7 +113,7 @@ const MAX_NESTING = 8;
  * opening (more parts, so blocked actions and ask rules still see it), and marked `deep`, which no
  * allow rule covers.
  */
-function commandParts(cmd: string): { parts: string[]; deep: boolean } {
+function commandParts(cmd: string, run = false): { parts: string[]; deep: boolean } {
   const parts: string[] = [];
   let level = [cmd];
   for (let depth = 0; level.length; depth++) {
@@ -119,7 +124,8 @@ function commandParts(cmd: string): { parts: string[]; deep: boolean } {
     const next: string[] = [];
     for (const text of level) {
       const { segments, substitutions } = scanShell(text);
-      for (const seg of segments) if (seg.text.trim()) parts.push(seg.text);
+      // `run`: only what runs, for rules that allow; refusing and must-ask rules read text bodies too.
+      for (const seg of segments) if (seg.text.trim() && !(run && seg.data)) parts.push(seg.text);
       next.push(...substitutions);
     }
     level = next;
@@ -238,7 +244,7 @@ const HARMLESS_ASSIGNMENTS = new Set(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'FORCE_COLO
 export function rulesAllow(rules: string[], toolName: string, input: any, cwd: string): boolean {
   if (!rules.length) return false;
   if (toolName === 'Bash') {
-    const { parts: segs, deep } = commandParts(String(input?.command || ''));
+    const { parts: segs, deep } = commandParts(String(input?.command || ''), true);
     if (deep) return false;
     const allowed = (seg: string) => {
       const { names, values, rest } = leadingAssignments(seg);
@@ -253,6 +259,8 @@ export function rulesAllow(rules: string[], toolName: string, input: any, cwd: s
       const core = withoutSyntax(seg);
       // A case item (`a) npm test`) is never covered: the pattern is not a command, but a part
       // that only looks like one cannot be told apart from it here.
+      // A function defined here runs its body under its name: no rule for the name covers it.
+      if (definedFunction(seg) !== null) return false;
       return !withoutSafeRedirects(core) || (plainCommand(core) && (harmless(core) || allowed(core)));
     };
     // Parts nested in $(…) and the like are among them: each needs a rule or must be harmless.
@@ -513,6 +521,8 @@ function commandRule(seg: string): string | undefined {
   // Nothing left, or a command that is itself syntax or an expansion (`[`, `$(…)`, `for`, `case`):
   // no rule beats a rule that allows far more than was asked.
   if (!tokens.length || !/^[A-Za-z0-9_.~/][\w.~/+-]*$/.test(tokens[0]) || tokens[0] === 'for' || tokens[0] === 'case') return undefined;
+  // A shell or a wrapper (bash -c, sudo, xargs, ssh…) runs whatever it is given: a rule for it would allow every command.
+  if (RUNS_INPUT.has(tokens[0].split('/').pop() ?? '')) return undefined;
   if (/^(npm|pnpm|yarn|bun)$/.test(tokens[0]) && tokens[1] === 'run' && tokens[2]) return `Bash(${tokens.slice(0, 3).join(' ')}*)`;
   if (/^(npm|pnpm|yarn|bun|npx|bunx|uv|uvx|git|node|python3?|pip3?|docker|cargo|go|make)$/.test(tokens[0]) && tokens[1] && !tokens[1].startsWith('-')) return `Bash(${tokens[0]} ${tokens[1]}*)`;
   return `Bash(${tokens[0]}*)`;

@@ -11,7 +11,7 @@
 import path from 'node:path';
 import type { GuardVerdict } from '../shared/types';
 import { EDIT_TOOLS, harmless } from './agents/permissions';
-import { cdTarget, deny, hardenedToolVerdict, hardenedVerdict, type Segment, scanShell, splitSegments } from './hardening/commands';
+import { cdTarget, definedFunction, deny, hardenedToolVerdict, hardenedVerdict, type Segment, scanShell, splitSegments } from './hardening/commands';
 import { expandHome, globNamesSecret, type PathContext, secretFileName, secretPath, within } from './hardening/paths';
 
 export interface GuardContext {
@@ -85,7 +85,54 @@ const EXTERNAL_HINT =
 
 // ---------------------------------------------------------------- the words of a command
 
-/** Shell words of one simple command, quotes removed (enough for rule checks, not a full parser). */
+/** The escapes $'…' takes (bash's ANSI-C quoting), from just after the backslash: the text and how many characters it used. */
+function ansiEscape(s: string, i: number): [string, number] {
+  const c = s[i];
+  const simple: Record<string, string> = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
+  if (c in simple) return [simple[c], 1];
+  // Sticky, from i: never a copy of the rest of the line per escape.
+  const at = (re: RegExp) => {
+    re.lastIndex = i;
+    return re.exec(s);
+  };
+  let m = at(/[0-7]{1,3}/y);
+  if (m) return [String.fromCharCode(Number.parseInt(m[0], 8) & 0xff), m[0].length];
+  m = at(/x([0-9a-fA-F]{1,2})/y);
+  if (m) return [String.fromCharCode(Number.parseInt(m[1], 16)), m[0].length];
+  m = at(/u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})/y);
+  if (m) {
+    const n = Number.parseInt(m[1] ?? m[2], 16);
+    return [n <= 0x10ffff ? String.fromCodePoint(n) : '', m[0].length];
+  }
+  if (c === 'c' && i + 1 < s.length) return [String.fromCharCode(s.charCodeAt(i + 1) & 0x1f), 2];
+  // Any other: bash keeps the backslash.
+  return [`\\${c ?? ''}`, c === undefined ? 0 : 1];
+}
+
+/** The text of a $'…' string's inside, or null where bash reads it otherwise than plain C escapes (\c, a NUL). */
+function ansiText(raw: string): string | null {
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] !== '\\') {
+      out += raw[i];
+      continue;
+    }
+    // \c takes the next character whatever it is; \x{…} (bash 5.2) is not decoded here.
+    if (raw[i + 1] === 'c' || (raw[i + 1] === 'x' && raw[i + 2] === '{')) return null;
+    const [text, used] = ansiEscape(raw, i + 1);
+    if (text.includes('\0')) return null;
+    out += text;
+    i += used;
+  }
+  return out;
+}
+
+/**
+ * Shell words of one simple command, quotes removed the way bash removes them (enough for rule
+ * checks, not a full parser): a script handed to `bash -c` or `eval` must be read as the one bash
+ * runs. Inside "…" a backslash goes only before $ ` " \ and a newline; $'…' takes C escapes; a
+ * backslash-newline outside quotes joins the lines.
+ */
 export function shellWords(seg: string): string[] {
   const out: string[] = [];
   let cur = '';
@@ -95,8 +142,40 @@ export function shellWords(seg: string): string[] {
     const c = seg[i];
     if (quote) {
       if (c === quote) quote = null;
-      else if (c === '\\' && quote === '"' && i + 1 < seg.length) cur += seg[++i];
-      else cur += c;
+      else if (c === '\\' && quote === '"' && i + 1 < seg.length) {
+        const next = seg[i + 1];
+        if (next === '\n') i++;
+        else if ('$`"\\'.includes(next)) cur += seg[++i];
+        else cur += c;
+      } else cur += c;
+      continue;
+    }
+    if (c === '$' && seg[i + 1] === '$') {
+      // $$, the shell's process id: a quote after it opens a plain '…'.
+      cur += '$$';
+      has = true;
+      i++;
+      continue;
+    }
+    if (c === '$' && seg[i + 1] === "'") {
+      // $'…': it ends at the first quote no backslash escapes (bash's lexer: a backslash always
+      // takes the next character). Its C escapes are decoded where they are plain; where bash reads
+      // them otherwise (\c takes the next character, a NUL ends the string) or it never ends, the
+      // word keeps its $ and stays a computed one.
+      let end = i + 2;
+      while (end < seg.length && seg[end] !== "'") end += seg[end] === '\\' ? 2 : 1;
+      const raw = seg.slice(i + 2, Math.min(end, seg.length));
+      const text = end < seg.length ? ansiText(raw) : null;
+      cur += text ?? `$'${raw}'`;
+      has = true;
+      i = end;
+      continue;
+    }
+    if (c === '$' && seg[i + 1] === '"') {
+      // $"…": a translated "…".
+      quote = '"';
+      has = true;
+      i++;
       continue;
     }
     if (c === '"' || c === "'") {
@@ -105,6 +184,10 @@ export function shellWords(seg: string): string[] {
       continue;
     }
     if (c === '\\' && i + 1 < seg.length) {
+      if (seg[i + 1] === '\n') {
+        i++;
+        continue;
+      }
       cur += seg[++i];
       has = true;
       continue;
@@ -723,10 +806,26 @@ function commandVerdict(seg: string, ctx: GuardContext, depth: number): GuardVer
   const words = commandOf(shellWords(seg));
   if (!words.length) return READ;
   const [cmd, ...args] = words;
+  // A function defined here (`ls () (…)`, `echo() { …; }`, `function ls { …; }`) runs its body under
+  // that name later in the command: what it does is not what the name says.
+  const body = definedFunction(seg);
+  if (body !== null) {
+    // Its body is what runs (as a group: ( … ) or { …; }); what that would be refused for is refused.
+    const v = verdictOf(body.replace(/^[({]\s*/, '').replace(/\s*[)}]\s*$/, ''), ctx, depth + 1);
+    return v.kind === 'deny' ? v : change(`Defines a function: ${short(seg.trim(), 80)}`, ...(v.kind === 'change' ? v.effects : []));
+  }
   // Nested shells and eval: the command inside is what runs.
   if (/^(sh|bash|zsh|dash|ksh|fish)$/.test(cmd)) {
     const c = args.findIndex((a) => /^-[a-z]*c[a-z]*$/.test(a));
-    if (c >= 0 && args[c + 1] !== undefined) return verdictOf(args[c + 1], ctx, depth + 1);
+    if (c >= 0 && args[c + 1] !== undefined) {
+      const v = verdictOf(args[c + 1], ctx, depth + 1);
+      // zsh, ksh and fish read a script otherwise than bash (=(…), glob qualifiers, (…) substitution):
+      // what bash's reading refuses stays refused, but it is never taken for a read.
+      // sh may be dash, which has no $'…': a script that uses it is read differently there.
+      const otherwise = /^(zsh|ksh|fish)$/.test(cmd) || (/^(sh|dash)$/.test(cmd) && args[c + 1].includes("$'"));
+      if (otherwise && v.kind !== 'deny') return change(`Runs a ${cmd} script: ${short(args[c + 1], 80)}`, ...(v.kind === 'change' ? v.effects : []));
+      return v;
+    }
     return change(`Runs a shell: ${short(words.join(' '), 80)}`);
   }
   if (cmd === 'eval') return verdictOf(args.join(' '), ctx, depth + 1);
@@ -747,7 +846,9 @@ function commandVerdict(seg: string, ctx: GuardContext, depth: number): GuardVer
   if (cmd === 'curl' || cmd === 'wget' || cmd === 'http' || cmd === 'https' || cmd === 'xh' || cmd === 'xhs' || cmd === 'aria2c') return httpVerdict(cmd, args, ctx);
   if (RAW_NETWORK.has(cmd)) return rawNetworkVerdict(cmd, args);
   if (READERS.has(cmd) || harmless(seg)) {
-    if (cmd === 'sort' && args.some((a) => a === '-o' || a.startsWith('--output'))) return change(changeEffect(words));
+    // sort writes with -o (also inside a cluster: -no file) or --output, and runs --compress-program
+    // once its input outgrows its buffer; GNU takes any unambiguous start of a long option (--o, --co).
+    if (cmd === 'sort' && args.some((a) => /^-[^-]*o/.test(a) || /^--(o|co)/.test(a))) return change(changeEffect(words));
     return READ;
   }
   if (args.length === 1 && /^(--version|-v|-V|version|--help|-h|help)$/.test(args[0])) return READ;
@@ -787,9 +888,13 @@ function verdictOf(cmd: string, ctx: GuardContext, depth: number): GuardVerdict 
       const hit = credentialPath(w, here);
       if (hit) return credentialDeny(w);
     }
-    const extra = hardened(seg, here, cmd, depth);
-    if (extra) verdicts.push(extra);
-    verdicts.push(segmentVerdict(seg.text, here, depth));
+    // A line of a text body (a script fed to python3, a note fed to cat) runs nothing itself: it
+    // may still be refused for what it names, but what it would change is not what the command does.
+    const keep = (v: GuardVerdict | null) => {
+      if (v && (!seg.data || v.kind === 'deny')) verdicts.push(v);
+    };
+    keep(hardened(seg, here, cmd, depth));
+    keep(segmentVerdict(seg.text, here, depth));
     const to = cdTarget(commandOf(shellWords(seg.text)), here);
     if (to) here = { ...here, cwd: to };
   }
