@@ -555,6 +555,9 @@ describe('shell reserved words and grouping', () => {
       ['Bash(npm test:*)', 'if (npm test) then touch pwned; fi'],
       ['Bash(npm test:*)', 'if (npm test)then(touch pwned);fi'],
       ['Bash(npm test:*)', 'while (npm test)do touch pwned;done'],
+      ['Bash(npm test:*)', 'case x in x) npm test;; *) touch pwned;; esac'],
+      ['Bash(npm test:*)', 'case x in x|y) touch pwned;; esac'],
+      ['Bash(npm test:*)', 'time -- npm test; time -p -- touch pwned'],
     ];
     for (const [rule, cmd] of hidden) expect(rulesAllow([rule, 'Bash(case:*)', 'Bash(esac:*)'], 'Bash', bash(cmd), cwd), cmd).toBe(false);
     // Quoted and escaped brackets are only text.
@@ -575,6 +578,8 @@ describe('shell reserved words and grouping', () => {
       'if (true)then(git push);fi',
       'until(true)do git push;done',
       'time(git push)',
+      'time -- git push',
+      'time -p -- git push',
       '!(git push)',
       'case x in x) case y in y) git push;; esac;; esac',
       'case x in @(x|y)) git push;; esac',

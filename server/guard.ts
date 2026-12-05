@@ -11,7 +11,7 @@
 import path from 'node:path';
 import type { GuardVerdict } from '../shared/types';
 import { EDIT_TOOLS, harmless } from './agents/permissions';
-import { cdTarget, definedFunction, deny, hardenedToolVerdict, hardenedVerdict, type Segment, scanShell, splitSegments } from './hardening/commands';
+import { cdTarget, definedFunction, deny, hardenedToolVerdict, hardenedVerdict, readerEffects, type Segment, scanShell, splitSegments } from './hardening/commands';
 import { expandHome, globNamesSecret, type PathContext, secretFileName, secretPath, within } from './hardening/paths';
 
 export interface GuardContext {
@@ -205,7 +205,8 @@ export function shellWords(seg: string): string[] {
   return out;
 }
 
-const SYNTAX = new Set(['{', '}', '(', ')', '!', 'if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', 'time', '[[', ']]']);
+// Not `time`: it is a wrapper (below), so its options (`time -p`, `time --`) are skipped too.
+const SYNTAX = new Set(['{', '}', '(', ')', '!', 'if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'esac', 'while', 'until', '[[', ']]']);
 
 /** Wrappers that run the command after them; the value is the options that take an argument. */
 const WRAPPERS: Record<string, Set<string>> = {
@@ -224,7 +225,8 @@ const WRAPPERS: Record<string, Set<string>> = {
   watch: new Set(['-n', '--interval', '-d']),
   chronic: new Set(),
   unbuffer: new Set(),
-  time: new Set(['-f', '-o']),
+  // bash's `time [-p] [--]`, and GNU time's options.
+  time: new Set(['-f', '-o', '--format', '--output']),
 };
 
 /** The words from the command that actually runs: syntax, VAR=value and wrappers skipped. */
@@ -849,6 +851,9 @@ function commandVerdict(seg: string, ctx: GuardContext, depth: number): GuardVer
     // sort writes with -o (also inside a cluster: -no file) or --output, and runs --compress-program
     // once its input outgrows its buffer; GNU takes any unambiguous start of a long option (--o, --co).
     if (cmd === 'sort' && args.some((a) => /^-[^-]*o/.test(a) || /^--(o|co)/.test(a))) return change(changeEffect(words));
+    // uniq IN OUT, tree -o FILE and rg --pre=CMD write a file or run a program.
+    const { writes, runs } = readerEffects(cmd, args);
+    if (writes.length || runs.length) return change(...writes.map((w) => `Writes file: ${w}`), ...runs.map((r) => `Runs a program on what it reads: ${short(r || '(none named)', 80)}`));
     return READ;
   }
   if (args.length === 1 && /^(--version|-v|-V|version|--help|-h|help)$/.test(args[0])) return READ;

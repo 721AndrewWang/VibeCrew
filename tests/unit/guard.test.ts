@@ -208,6 +208,87 @@ describe('the command guard', () => {
     expect(outcome('sort -rn --key=2 big.txt')).toBe('read');
   });
 
+  it('judges the command after a group that a keyword follows without a separator', () => {
+    // Each runs the push in bash 5.2: a reserved word may follow ), )), ]] or } directly.
+    for (const cmd of [
+      'if (true) then git push --force origin main; fi',
+      'while (true) do git push --force origin main; done',
+      'until (false) do git push --force origin main; done',
+      'if ls () (cat) then git push --force origin main; fi',
+      'if (( 1 )) then git push --force origin main; fi',
+      'if [[ x ]] then git push --force origin main; fi',
+      'if (true)then git push --force origin main; fi',
+      'if false; then :; elif (true) then git push --force origin main; fi',
+      'if (false) then :; else git push --force origin main; fi',
+      'if { (true) } then git push --force origin main; fi',
+      'if case a in a) true;; esac then git push --force origin main; fi',
+    ]) {
+      expect(outcome(cmd), cmd).toBe('external');
+    }
+    // A keyword that is only an argument stays one.
+    expect(outcome('echo then done')).toBe('read');
+    expect(outcome('echo $(date) then')).not.toBe('external');
+  });
+
+  it("skips time's options to the command it times", () => {
+    for (const cmd of [
+      'time -p git push --force origin main',
+      'time -- git push --force origin main',
+      'time -p -- git push --force origin main',
+      '! time -p git push --force origin main',
+      'time -p ls () (git push --force origin main); ls',
+    ]) {
+      expect(outcome(cmd), cmd).toBe('external');
+    }
+    expect(commandOf(['time', '-p', 'git', 'push'])).toEqual(['git', 'push']);
+    expect(commandOf(['time', '--', 'git', 'push'])).toEqual(['git', 'push']);
+    expect(outcome('time -p ls')).toBe('read');
+  });
+
+  it('judges the commands of case branches as themselves', () => {
+    for (const cmd of [
+      'case a in a) git push --force origin main;; esac',
+      'case a in (a) git push --force origin main;; esac',
+      'case a in b|a) git push --force origin main;; esac',
+      'case a in (a|b) git push --force origin main;; esac',
+      'case a in a)git push --force origin main;; esac',
+      'case a in a) true;& b) git push --force origin main;; esac',
+      'case a in a) true;;& a) git push --force origin main;; esac',
+      'case a in a) git push --force origin main; esac',
+      'case in in in) git push --force origin main;; esac',
+      'case case in case) git push --force origin main;; esac',
+      'case a in\n  a) git push --force origin main\n  ;;\nesac',
+      'case a in (a) (git push --force origin main);; esac',
+      'if true; then case a in a) true;; esac else git push --force origin main; fi',
+    ]) {
+      expect(outcome(cmd), cmd).toBe('external');
+    }
+  });
+
+  it('takes readers that write a file or run a program for changes', () => {
+    for (const cmd of [
+      'uniq in.txt out.txt',
+      'uniq -c -- in.txt out.txt',
+      'sort x | uniq - out.txt',
+      'tree -o out.txt',
+      'tree -ao out.txt src',
+      'tree -L 1 -R src',
+      'rg --pre=./decode foo',
+      'rg --pre ./decode foo',
+      'rg --hostname-bin=./host foo',
+      'rg --hostname-bin ./host foo',
+    ]) {
+      expect(outcome(cmd), cmd).toBe('change');
+    }
+    for (const cmd of ['uniq in.txt', 'uniq -c in.txt', 'uniq -f 1 in.txt', 'uniq --skip-fields 1 in.txt', 'tree -a src', "rg --pre-glob '*.gz' foo", 'rg foo src']) {
+      expect(outcome(cmd), cmd).toBe('read');
+    }
+    // What they write is checked like any other write.
+    for (const cmd of ['uniq in.txt /home/u/.bashrc', 'tree -o /home/u/.bashrc', 'sort -o /home/u/.bashrc in.txt', 'sort --output=/home/u/.bashrc in.txt']) {
+      expect(outcome(cmd), cmd).toBe('config');
+    }
+  });
+
   it('describes a script fed as text by what runs it, not its lines, and still refuses what the text reaches', () => {
     const v = guardCommand(`python3 - <<'EOF'\nimport zipfile,re\nprint(open('x').read())\nEOF`, ctx);
     expect(v.kind === 'change' && v.effects).toEqual(['Runs: python3 - <<EOF']);

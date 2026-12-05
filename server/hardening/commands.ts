@@ -66,8 +66,8 @@ export const RUNS_INPUT = new Set([
   'at',
   'batch',
 ]);
-/** Keywords and grouping a simple command may start with: `then ls () (…)`, `! f()`, `{ f () {`. */
-const LEADING = /^(?:(?:then|else|elif|do|if|while|until|time)\s+|[!({]\s*)+/;
+/** Keywords and grouping a simple command may start with: `then ls () (…)`, `! f()`, `{ f () {`, `time -p --`. */
+const LEADING = /^(?:(?:then|else|elif|do|if|while|until)\s+|time(?:\s+-p)?(?:\s+--)?\s+|[!({]\s*)+/;
 const DEFINITION = /^[^\s;&|()<>'"`$]+\s*\(\s*\)/;
 
 /**
@@ -122,7 +122,21 @@ function feedsShell(owner: string): boolean {
  * on every separator with quotes ignored, so a body that ends elsewhere than we think hides nothing.
  */
 export function scanShell(line: string): { segments: Segment[]; substitutions: string[] } {
-  type Frame = { kind: 'sq' | 'ansi' | 'dq' | 'brace' | 'paren' | 'arith' | 'bt' | 'case'; start: number; subst?: boolean; closer?: string; inDq?: boolean; command?: boolean };
+  type Frame = {
+    kind: 'sq' | 'ansi' | 'dq' | 'brace' | 'paren' | 'arith' | 'bt' | 'case';
+    start: number;
+    subst?: boolean;
+    closer?: string;
+    inDq?: boolean;
+    command?: boolean;
+    /**
+     * Where a case … esac is: its word (before it starts, inside it, after it), its patterns (after
+     * `in`, `;;`, `;&` or `;;&`, up to the `)` that ends them; `first` until the first character, so
+     * a `(` there opens the list), or a branch's commands.
+     */
+    stage?: 'word' | 'inWord' | 'in' | 'pattern' | 'body';
+    first?: boolean;
+  };
   // Bash deletes a backslash-newline outside '…' before reading words; the scan does it as it goes.
   let cmd = line;
   const segments: Segment[] = [];
@@ -135,6 +149,9 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
   let data = false;
   // Where the line being read starts: a heredoc's line says whether its body may yet reach a shell.
   let lineStart = 0;
+  // Just after a group closed — ( … ), (( … )), [[ … ]] or { …; } — where a reserved word may follow
+  // without a separator: `if (true) then git push; fi` runs git push as a command of its own.
+  let groupClosed = false;
   // A function defined earlier in the command's code (`cat () ( bash )`, `function cat {`) may be
   // what a heredoc is fed to, under any name: then no body is text. Read once per segment, as they come.
   let defines = false;
@@ -213,6 +230,17 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
     }
     const c = cmd[i];
     const next = cmd[i + 1];
+    const closed = groupClosed;
+    if (c !== ' ' && c !== '\t') groupClosed = false;
+    // At code level in a case … esac: follow where it is (see Frame.stage).
+    const caseTop = top?.kind === 'case' ? top : undefined;
+    const patternStart = caseTop?.stage === 'pattern' && !!caseTop.first;
+    if (caseTop) {
+      const blank = c === ' ' || c === '\t' || c === '\n';
+      if (caseTop.stage === 'word' && !blank) caseTop.stage = 'inWord';
+      else if (caseTop.stage === 'inWord' && blank) caseTop.stage = 'in';
+      else if (caseTop.stage === 'pattern' && !blank && c !== ';' && c !== '&') caseTop.first = false;
+    }
 
     // Bash finds the end of `…` before reading what is inside: the first unescaped backtick.
     if (c === '`' && top && top.kind !== 'bt' && inside('bt')) {
@@ -298,11 +326,38 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
       i = stop - 1;
       continue;
     }
-    // case … esac: a pattern's ) closes nothing, so it must not close an enclosing $( either.
-    const word = wordStart && cmd.slice(i).match(/^(case|esac)(?=[\s;&|()<>]|$)/)?.[1];
-    if (word === 'case' || (word === 'esac' && top?.kind === 'case')) {
-      if (word === 'case') stack.push({ kind: 'case', start: i });
-      else stack.pop();
+    // A reserved word right after a group starts a command of its own: `if (true) then git push`.
+    if (closed && wordStart && /^(?:then|do|else|elif|fi|done|esac|\})(?=[\s;&|()<>]|$)/.test(cmd.slice(i, i + 5))) push(';');
+    // The `]]` that ends [[ … ]], and a `}` that ends { …; } (as a word, which is all the scan can
+    // tell): a reserved word may follow either. Wrongly taken, they only cut a part in two.
+    const closer = wordStart && cmd.slice(i, i + 3).match(/^(?:\]\]|\})(?=[\s;&|()<>]|$)/)?.[0];
+    if (closer) {
+      cur += closer;
+      i += closer.length - 1;
+      wordStart = false;
+      groupClosed = true;
+      continue;
+    }
+    // case WORD in: the `in` after the word starts the first patterns.
+    if (caseTop?.stage === 'in' && wordStart && /^in(?=[\s;&|()<>]|$)/.test(cmd.slice(i, i + 3))) {
+      cur += 'in';
+      i++;
+      caseTop.stage = 'pattern';
+      caseTop.first = true;
+      wordStart = false;
+      continue;
+    }
+    // case … esac: a pattern's ) closes nothing, so it must not close an enclosing $( either. `case`
+    // in its word or a pattern is a word like any other; `esac` ends it only where a pattern or a
+    // command may start (`case esac in` is a word).
+    const word = wordStart && cmd.slice(i, i + 5).match(/^(case|esac)(?=[\s;&|()<>]|$)/)?.[1];
+    const caseOpen = !caseTop || caseTop.stage === 'body';
+    if ((word === 'case' && caseOpen) || (word === 'esac' && (caseTop?.stage === 'pattern' || caseTop?.stage === 'body'))) {
+      if (word === 'case') stack.push({ kind: 'case', start: i, stage: 'word' });
+      else {
+        stack.pop();
+        groupClosed = true;
+      }
       cur += word;
       i += 3;
       wordStart = false;
@@ -320,6 +375,7 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
       stack.pop();
       // After $((…)) the word goes on; after a (( … )) command a new one starts.
       wordStart = !!top.command;
+      groupClosed = !!top.command;
       continue;
     }
     if (c === '$' && next === '$') {
@@ -355,6 +411,12 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
       wordStart = true;
       continue;
     }
+    if (c === '(' && patternStart) {
+      // `case x in (a) …`: the ( that may open a pattern list opens no group.
+      cur += c;
+      wordStart = false;
+      continue;
+    }
     if (c === '(') {
       // `(( … ))` as a command is arithmetic.
       const arith: boolean = next === '(' && wordStart;
@@ -364,7 +426,15 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
       wordStart = !arith;
       continue;
     }
+    if (c === ')' && caseTop?.stage === 'pattern') {
+      // The end of a case branch's patterns: what follows is a command of its own, never `a) git push`.
+      cur += c;
+      push(';');
+      caseTop.stage = 'body';
+      continue;
+    }
     if (c === ')') {
+      groupClosed = top?.kind === 'paren' && !top.subst;
       cur += c;
       // A # right after $(…) or <(…) is still part of the word; after a subshell's ) it is a comment.
       wordStart = !(top?.kind === 'paren' && top.subst);
@@ -397,6 +467,11 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
       continue;
     }
     if (c === '|' || c === ';') {
+      // ;; ;& and ;;& end a case branch: patterns come next.
+      if (c === ';' && caseTop?.stage === 'body' && (next === ';' || next === '&')) {
+        caseTop.stage = 'pattern';
+        caseTop.first = true;
+      }
       push(c);
       continue;
     }
@@ -586,6 +661,69 @@ const WRITERS = new Set([
   'xattr',
   'chattr',
 ]);
+
+/**
+ * What a command that otherwise only reads writes or runs: the files it writes (`uniq IN OUT`,
+ * `tree -o FILE`, `tree -R`'s 00Tree.html, `sort -o FILE`) and the programs it runs (`rg --pre=CMD`,
+ * `rg --hostname-bin=CMD`). Options are read the way each tool reads them, erring towards more.
+ */
+export function readerEffects(cmd: string, args: string[]): { writes: string[]; runs: string[] } {
+  const writes: string[] = [];
+  const runs: string[] = [];
+  const end = args.indexOf('--');
+  const opts = end < 0 ? args : args.slice(0, end);
+  if (cmd === 'uniq') {
+    // uniq [OPTION]... [INPUT [OUTPUT]]: -f, -s and -w (and their long forms) take a value.
+    const operands: string[] = [];
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (i === end) {
+        operands.push(...args.slice(i + 1));
+        break;
+      }
+      if (a === '-' || !a.startsWith('-')) operands.push(a);
+      else if (a.startsWith('--')) {
+        const name = a.slice(2);
+        if (!name.includes('=') && name && ['check-chars', 'skip-chars', 'skip-fields'].some((o) => o.startsWith(name))) i++;
+      } else {
+        // A cluster: the first of f, s, w takes the rest of the word, or the next word.
+        const at = a.slice(1).search(/[fsw]/);
+        if (at >= 0 && at === a.length - 2) i++;
+      }
+    }
+    if (operands.length >= 2) writes.push(operands[1]);
+  }
+  if (cmd === 'tree' || cmd === 'sort') {
+    // tree -o FILE takes the next word (in a cluster too: -ao FILE); sort -o FILE also the rest of the word.
+    for (let i = 0; i < opts.length; i++) {
+      const a = opts[i];
+      if (cmd === 'sort' && /^--o(u(t(p(u(t)?)?)?)?)?(=|$)/.test(a)) {
+        const v = a.includes('=') ? a.slice(a.indexOf('=') + 1) : opts[i + 1];
+        if (v) writes.push(v);
+        continue;
+      }
+      if (!/^-[^-]/.test(a)) continue;
+      if (cmd === 'tree' && a.includes('R')) writes.push('00Tree.html');
+      // sort's options before o that take a value end the cluster: -t o is a separator.
+      const cluster = cmd === 'sort' ? a.slice(1).split(/[kStT]/)[0] : a.slice(1);
+      const o = cluster.indexOf('o');
+      if (o < 0) continue;
+      const rest = cluster.slice(o + 1);
+      if (cmd === 'sort' && rest) writes.push(rest);
+      else if (opts[i + 1]) writes.push(opts[i + 1]);
+      if (cmd === 'tree' && rest) writes.push(rest);
+    }
+  }
+  if (cmd === 'rg') {
+    for (let i = 0; i < opts.length; i++) {
+      const m = /^--(pre|hostname-bin)(=|$)/.exec(opts[i]);
+      if (!m) continue;
+      const v = m[2] ? opts[i].slice(m[0].length) : opts[i + 1];
+      runs.push(v ?? '');
+    }
+  }
+  return { writes, runs };
+}
 
 /** Commands that read every file under a folder. */
 function recursiveReader(cmd: string, args: string[], wholeCommand: string): boolean {
@@ -788,6 +926,7 @@ export function hardenedVerdict(seg: Segment, info: SegmentInfo, ctx: CommandCon
     if (inPlace) targets.push(...args.filter((a) => !a.startsWith('-') || /^of=/.test(a)).map((a) => a.replace(/^of=/, '')));
     for (const a of args) if (/^--?(target-directory|directory|output)=/.test(a)) targets.push(a.slice(a.indexOf('=') + 1));
   }
+  targets.push(...readerEffects(cmd, args).writes);
   if (cmd === 'curl' || cmd === 'wget') {
     for (let i = 0; i < args.length; i++) if (/^(-o|-O|--output|--output-document)$/.test(args[i]) && args[i + 1]) targets.push(args[i + 1]);
   }
