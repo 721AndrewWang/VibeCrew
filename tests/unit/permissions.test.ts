@@ -407,8 +407,9 @@ describe('commands inside substitutions', () => {
       rulesAllow(['Bash(echo:*)'], 'Bash', { command }, cwd);
       askRuleFor(['Bash(rm:*)'], 'Bash', { command }, cwd);
     }
-    // 2.6 s before the depth limit; well under a second with it, even with the suite running alongside.
-    expect(Date.now() - t).toBeLessThan(1000);
+    // 2.6 s before the depth limit; about 0.1 s with it. A CI runner shares its CPUs with the whole
+    // suite (1.0–1.2 s seen there), so it gets twice the local budget, still under the 2.6 s this catches.
+    expect(Date.now() - t).toBeLessThan(process.env.CI ? 2000 : 1000);
     // Past the depth read in full, an allow rule covers nothing and ask rules still see the command.
     const deep = (n: number, inner: string) => `${'echo $('.repeat(n)}${inner}${')'.repeat(n)}`;
     expect(rulesAllow(['Bash(echo:*)'], 'Bash', bash(deep(3, 'pwd')), cwd)).toBe(true);
