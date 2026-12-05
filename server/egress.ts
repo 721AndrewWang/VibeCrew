@@ -6,6 +6,8 @@
 
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { logger } from './log';
 
 const log = logger('egress');
@@ -47,7 +49,21 @@ export function parseAuthority(s: string): { host: string; port: number } | null
   return { host: m[1].toLowerCase(), port };
 }
 
+/** A Unix socket's path can hold about 108 bytes; past that, listen fails with a bare EINVAL. */
+const MAX_SOCKET_PATH = 100;
+
+/**
+ * A short path for an egress socket: a folder of its own (0700) in the temp folder, so a long state
+ * folder (under a long home or project path) can't make the socket's path too long. The jail binds it
+ * back over its private /tmp.
+ */
+export function egressSocketPath(): string {
+  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'crew-egress-')), 's.sock');
+}
+
 export async function startEgressProxy(o: EgressOptions): Promise<EgressProxy> {
+  if (Buffer.byteLength(o.socketPath) > MAX_SOCKET_PATH)
+    throw new Error(`The egress socket's path is too long for a Unix socket (${Buffer.byteLength(o.socketPath)} bytes, at most ${MAX_SOCKET_PATH}): use egressSocketPath()`);
   const allowed = new Set(o.allow.map((a) => a.toLowerCase()));
   const sockets = new Set<net.Socket>();
   /** The jail's side of each connection, while Crew holds it. */
@@ -147,6 +163,15 @@ export async function startEgressProxy(o: EgressOptions): Promise<EgressProxy> {
         for (const s of sockets) s.destroy();
         server.close(() => {
           fs.rmSync(o.socketPath, { force: true });
+          // The folder egressSocketPath() made for it goes too, once nothing else is in it.
+          const dir = path.dirname(o.socketPath);
+          if (path.basename(dir).startsWith('crew-egress-')) {
+            try {
+              fs.rmdirSync(dir);
+            } catch {
+              /* not empty: another socket lives there */
+            }
+          }
           resolve();
         });
       }),

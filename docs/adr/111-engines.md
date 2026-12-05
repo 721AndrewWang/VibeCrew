@@ -385,6 +385,33 @@ What this changes in the decision:
 - Tests: a stand-in app-server for the contract (main, edge-case and Codex-dies scenarios), and a
   whole turn through real bwrap, socat and stdio.
 
+**Acceptance against the real Codex (2026-12-04, codex-cli 0.154.0, the user's ChatGPT plan):**
+one real turn through the production path. It went through Crew's egress proxy, the engine jail and
+`CodexSession`, with the tokens sent over the protocol. It took 34 s and ended `ok`.
+- `ls -la` reached the gate as `Bash` and ran.
+- The patch for `notes.md` reached the gate as `Write` with an absolute path and was written.
+- `curl` was refused by the gate, and the model said so.
+- Crew's `crew_echo` ran in Crew with the right arguments.
+- Codex started with Crew's empty `hooks.json` and the read-only configuration, and left both
+  unchanged. No `auth.json` was written.
+
+What it changed:
+- **`approval_policy = "untrusted"` in `config.toml` makes Codex 0.154 refuse to start** ("no longer
+  supported"). The configuration no longer sets it. The thread asks for it in `thread/start`'s
+  `approvalPolicy`, which worked in the spike and here.
+- **A Unix socket's path is limited to about 108 bytes.** The egress socket under a long state
+  folder failed to listen (`EINVAL`). Sockets now go to a short folder of their own
+  (`egressSocketPath()`: `/tmp/crew-egress-*/s.sock`, 0700), bound back over the jail's private
+  /tmp. `startEgressProxy` refuses a path that is too long with a clear error.
+- **The proxy refused three hosts Codex tried:** `github.com:443`, `api.github.com:443` and
+  `files.openai.com:443`. The turn didn't need them, so they stay refused.
+- **Harmless errors in Codex's log:** it can't install its system skills (`skills/` is read only),
+  and a model-list refresh timed out. It also suggests trusting the project, which Crew
+  deliberately doesn't do.
+- **Seen in passing (since PR 49, not this change):** the jail leaves empty `.claude`, `.codex` and
+  `.vscode` folders in the project. bwrap creates them on disk as mount points for the read-only
+  protection.
+
 **Not done yet:**
 - **Wiring.** No bot runs on Codex yet: there is no engine choice per bot, and `orchestrator` and
   `layers` still create `BotSession`.

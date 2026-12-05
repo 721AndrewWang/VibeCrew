@@ -19,9 +19,11 @@ const setup = () => {
 };
 
 describe("Crew's way of starting Codex", () => {
-  it('writes a configuration that asks before every call and sends nothing off the machine', () => {
+  it('writes a configuration that Codex accepts, sends nothing off the machine, and leaves asking to the thread', () => {
     const c = codexConfig();
-    expect(c).toContain('approval_policy = "untrusted"');
+    // Codex 0.154 refuses to start with approval_policy = "untrusted" in its configuration ("no longer
+    // supported"): the thread asks for it instead (thread/start's approvalPolicy, CodexSession).
+    expect(c).not.toContain('approval_policy');
     expect(c).toContain('approvals_reviewer = "user"');
     expect(c).toContain('web_search = "disabled"');
     expect(c).toMatch(/\[analytics\]\s*\nenabled = false/);
