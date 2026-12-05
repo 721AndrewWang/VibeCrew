@@ -33,16 +33,40 @@ export function codexConfig(): string {
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** bubblewrap's arguments and environment for one session's app-server. Writes the configuration into `stateDir`. Pure apart from that. */
+/**
+ * What Codex reads from its home that changes what it does later: its configuration, command rules
+ * (an allow rule would skip Crew's approval), skills, prompts, instructions and hooks. Crew makes each
+ * one (empty) so the jail can keep it read only; the rest of the home (sessions, logs) Codex writes.
+ */
+const CODEX_READ_ONLY: [name: string, content: string | null][] = [
+  ['config.toml', ''],
+  ['rules', null],
+  ['skills', null],
+  ['prompts', null],
+  ['AGENTS.md', ''],
+  ['hooks.json', '{"hooks":{}}\n'],
+];
+
+/**
+ * bubblewrap's arguments and environment for one session's app-server. Codex's home is
+ * `<stateDir>/.codex`: under that name Crew's gate refuses every approved patch or command that would
+ * write in it, and the jail keeps CODEX_READ_ONLY read only. Writes those into it; pure apart from that.
+ */
 export function codexLaunchArgs(o: { home: string; project: string; stateDir: string; proxySocket: string; port: number; socat: string; codex: string }): {
   args: string[];
   env: Record<string, string>;
 } {
-  const config = path.join(o.stateDir, 'config.toml');
-  fs.writeFileSync(config, codexConfig());
+  const codexHome = path.join(o.stateDir, '.codex');
+  fs.mkdirSync(codexHome, { recursive: true, mode: 0o700 });
+  const readOnly = CODEX_READ_ONLY.map(([name, content]) => {
+    const p = path.join(codexHome, name);
+    if (content === null) fs.mkdirSync(p, { recursive: true });
+    else fs.writeFileSync(p, name === 'config.toml' ? codexConfig() : content);
+    return p;
+  });
   const command = [q(o.codex), 'app-server', '-c', q('web_search="disabled"'), '-c', q('analytics.enabled=false'), '-c', q('approvals_reviewer="user"')].join(' ');
-  const opts = engineJailOptions({ home: o.home, project: o.project, stateDir: o.stateDir, readOnlyFiles: [config], network: { proxySocket: o.proxySocket, port: o.port, socat: o.socat } });
-  return { args: jailArgs(command, opts), env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: o.home, CODEX_HOME: o.stateDir, LANG: 'C.UTF-8' } };
+  const opts = engineJailOptions({ home: o.home, project: o.project, stateDir: o.stateDir, readOnlyFiles: readOnly, egress: { proxySocket: o.proxySocket, port: o.port, socat: o.socat } });
+  return { args: jailArgs(command, opts), env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: o.home, CODEX_HOME: codexHome, LANG: 'C.UTF-8' } };
 }
 
 /**

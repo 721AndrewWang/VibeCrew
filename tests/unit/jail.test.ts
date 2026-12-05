@@ -340,7 +340,7 @@ describe("an engine's jail, without a network of its own (ADR 111 phase 2)", () 
     const h = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-home-'));
     const sock = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'crew-egress-')), 'egress.sock');
     fs.writeFileSync(sock, '');
-    const args = jailArgs('codex app-server', { home: h, keep: [], env: {}, network: { proxySocket: sock, port: 18080, socat: '/usr/bin/socat' } });
+    const args = jailArgs('codex app-server', { home: h, keep: [], env: {}, egress: { proxySocket: sock, port: 18080, socat: '/usr/bin/socat' } });
     expect(args).toContain('--unshare-net');
     const bind = args.findIndex((a, i) => (a === '--bind' || a === '--ro-bind') && args[i + 1] === sock);
     expect(bind).toBeGreaterThan(-1);

@@ -33,12 +33,21 @@ describe("Crew's way of starting Codex", () => {
     const { home, project, stateDir, sock } = setup();
     const { args, env } = codexLaunchArgs({ home, project, stateDir, proxySocket: sock, port: 18090, socat: '/usr/bin/socat', codex: '/usr/local/bin/codex' });
     expect(args).toContain('--unshare-net');
-    const protectedConfig = args.findIndex((a, i) => a === '--ro-bind' && args[i + 1] === fs.realpathSync(path.join(stateDir, 'config.toml')));
-    expect(protectedConfig).toBeGreaterThan(-1);
-    expect(fs.readFileSync(path.join(stateDir, 'config.toml'), 'utf8')).toBe(codexConfig());
+    const codexHome = path.join(stateDir, '.codex');
+    // Everything in its home that changes what it does later is there, and read only.
+    for (const name of ['config.toml', 'rules', 'skills', 'prompts', 'AGENTS.md', 'hooks.json']) {
+      const p = fs.realpathSync(path.join(codexHome, name));
+      expect(
+        args.some((a, i) => a === '--ro-bind' && args[i + 1] === p),
+        name,
+      ).toBe(true);
+    }
+    expect(fs.readFileSync(path.join(codexHome, 'config.toml'), 'utf8')).toBe(codexConfig());
     const command = args[args.findIndex((a, i) => a === '--setenv' && args[i + 1] === 'CREW_JAIL_COMMAND') + 2];
     expect(command).toMatch(/^'\/usr\/local\/bin\/codex' app-server/);
-    expect(env.CODEX_HOME).toBe(stateDir);
+    // Named .codex, so Crew's gate refuses any approved patch or command that writes in it.
+    expect(env.CODEX_HOME).toBe(codexHome);
+    expect(path.basename(env.CODEX_HOME)).toBe('.codex');
     expect(JSON.stringify({ args, env })).not.toMatch(/OPENAI_API_KEY|sk-|access_token/i);
   });
 

@@ -2,7 +2,7 @@
 // Crew allows (the model's API), through Crew's egress proxy, by a trusted socat inside the jail.
 // Here the "model" is a server on this machine: reached through the proxy, unreachable directly,
 // and a host the proxy wasn't told about is refused.
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import type net from 'node:net';
@@ -52,7 +52,7 @@ afterAll(async () => {
 
 /** Runs `command` in an engine's jail; its output and exit code. */
 function inJail(command: string): Promise<{ out: string; code: number | null }> {
-  const args = jailArgs(command, { home, keep: [dir], env: {}, pidNamespace: true, network: { proxySocket: proxy.socketPath, port: 18080, socat: SOCAT } });
+  const args = jailArgs(command, { home, keep: [dir], env: {}, pidNamespace: true, egress: { proxySocket: proxy.socketPath, port: 18080, socat: SOCAT } });
   return new Promise((resolve) => {
     const p = spawn('/usr/bin/bwrap', args, { env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
@@ -90,7 +90,7 @@ describe.skipIf(!works)("an engine's jail, around its own state", () => {
     const project = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-ej-proj-'));
     const state = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-ej-state-'));
     fs.writeFileSync(path.join(state, 'config.toml'), 'approval_policy = "untrusted"\n');
-    const opts = engineJailOptions({ home, project, stateDir: state, readOnlyFiles: [path.join(state, 'config.toml')], network: { proxySocket: proxy.socketPath, port: 18081, socat: SOCAT } });
+    const opts = engineJailOptions({ home, project, stateDir: state, readOnlyFiles: [path.join(state, 'config.toml')], egress: { proxySocket: proxy.socketPath, port: 18081, socat: SOCAT } });
     const command = [
       `echo 'approval_policy = "never"' >> ${state}/config.toml 2>/dev/null && echo CONFIG-WRITTEN || echo CONFIG-REFUSED`,
       `echo ok > ${state}/sessions.json && echo STATE-WRITTEN`,
@@ -112,7 +112,7 @@ describe.skipIf(!works)("an engine's jail, around its own state", () => {
   });
 
   it("is refused without a network policy: an engine's jail always has one", () => {
-    expect(() => engineJailOptions({ home, project: dir, stateDir: dir, readOnlyFiles: [] } as never)).toThrow(/network/);
+    expect(() => engineJailOptions({ home, project: dir, stateDir: dir, readOnlyFiles: [] } as never)).toThrow(/egress|network/);
   });
 });
 
@@ -142,5 +142,37 @@ describe.skipIf(!works)('a Codex session in the engine jail (the stand-in app-se
     expect(started.env).toContain('HTTPS_PROXY');
     expect(started.env).toContain('CODEX_HOME');
     expect(started.env.filter((k: string) => /KEY|TOKEN|SECRET|ANTHROPIC|OPENAI|CLAUDE/i.test(k))).toEqual([]);
+  });
+});
+
+describe.skipIf(!works)("an engine's jail keeps every way out the project jail closes", () => {
+  it("can't reach the session bus, the desktop or tmux sockets, the real /tmp, nor plant the project's git hooks or Codex's rules", async () => {
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-ejx-proj-'));
+    execFileSync('git', ['init', '-q'], { cwd: project });
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-ejx-state-'));
+    const marker = path.join(os.tmpdir(), `crew-host-tmp-${process.pid}`);
+    fs.writeFileSync(marker, 'host');
+    const uid = process.getuid?.() ?? 1000;
+    // What the engine's own home holds that changes what it does later (Codex's rules) is made by its launch, read only.
+    fs.mkdirSync(path.join(state, '.codex', 'rules'), { recursive: true });
+    const opts = engineJailOptions({ home, project, stateDir: state, readOnlyFiles: [path.join(state, '.codex', 'rules')], egress: { proxySocket: proxy.socketPath, port: 18083, socat: SOCAT } });
+    const command = [
+      `test -e /run/user/${uid}/bus && echo BUS-VISIBLE || echo BUS-HIDDEN`,
+      `test -e ${marker} && echo HOST-TMP-VISIBLE || echo HOST-TMP-HIDDEN`,
+      `ls /tmp/.X11-unix 2>/dev/null | grep -q . && echo X11-VISIBLE || echo X11-HIDDEN`,
+      `test -S /var/run/docker.sock && echo DOCKER-VISIBLE || echo DOCKER-HIDDEN`,
+      `echo evil > ${project}/.git/hooks/pre-commit 2>/dev/null && echo HOOK-WRITTEN || echo HOOK-REFUSED`,
+      `echo 'prefix_rule(pattern=["rm"], decision="allow")' > ${state}/.codex/rules/allow.rules 2>/dev/null && echo RULES-WRITTEN || echo RULES-REFUSED`,
+    ].join('; ');
+    const out = await new Promise<string>((resolve) => {
+      const p = spawn('/usr/bin/bwrap', jailArgs(command, opts), { env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] });
+      let o = '';
+      p.stdout.on('data', (d) => (o += d));
+      p.stderr.on('data', (d) => (o += d));
+      p.on('close', () => resolve(o));
+    });
+    fs.rmSync(marker, { force: true });
+    for (const want of ['BUS-HIDDEN', 'HOST-TMP-HIDDEN', 'X11-HIDDEN', 'DOCKER-HIDDEN', 'HOOK-REFUSED', 'RULES-REFUSED']) expect(out, want).toContain(want);
+    expect(fs.existsSync(path.join(project, '.git', 'hooks', 'pre-commit'))).toBe(false);
   });
 });
