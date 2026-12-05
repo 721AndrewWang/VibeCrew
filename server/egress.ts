@@ -18,9 +18,13 @@ const HEAD_TIMEOUT_MS = 10_000;
 const MAX_CONNECTIONS = 64;
 /** A tunnel with nothing in either direction for this long is closed. */
 const IDLE_MS = 5 * 60_000;
+/** How long a refused connection may stay to read its answer before it is closed for it. */
+const REFUSE_LINGER_MS = 1000;
 
 export interface EgressProxy {
   socketPath: string;
+  /** Connections from the jail it holds now (each a file descriptor of Crew's), refused ones included. */
+  connections(): number;
   close(): Promise<void>;
 }
 
@@ -46,14 +50,25 @@ export function parseAuthority(s: string): { host: string; port: number } | null
 export async function startEgressProxy(o: EgressOptions): Promise<EgressProxy> {
   const allowed = new Set(o.allow.map((a) => a.toLowerCase()));
   const sockets = new Set<net.Socket>();
+  /** The jail's side of each connection, while Crew holds it. */
+  const held = new Set<net.Socket>();
   const max = o.maxConnections ?? MAX_CONNECTIONS;
   const idleMs = o.idleMs ?? IDLE_MS;
   let clients = 0;
   const server = net.createServer((client) => {
     client.on('error', () => {});
+    held.add(client);
+    client.on('close', () => held.delete(client));
+    /** Answers and closes: the descriptor goes even if the other side never closes its end. */
+    const refuse = (status: string) => {
+      client.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+      setTimeout(() => client.destroy(), REFUSE_LINGER_MS).unref();
+    };
     // Over the cap: refused at once, so slow or idle connections can't use up Crew's file descriptors.
     if (clients >= max) {
-      client.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      sockets.add(client);
+      client.on('close', () => sockets.delete(client));
+      refuse('503 Service Unavailable');
       return;
     }
     clients++;
@@ -66,7 +81,7 @@ export async function startEgressProxy(o: EgressOptions): Promise<EgressProxy> {
     const timer = setTimeout(() => client.destroy(), HEAD_TIMEOUT_MS);
     const answer = (status: string) => {
       clearTimeout(timer);
-      client.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+      refuse(status);
     };
     const onData = (chunk: Buffer) => {
       head = Buffer.concat([head, chunk]);
@@ -126,6 +141,7 @@ export async function startEgressProxy(o: EgressOptions): Promise<EgressProxy> {
   fs.chmodSync(o.socketPath, 0o600);
   return {
     socketPath: o.socketPath,
+    connections: () => held.size,
     close: () =>
       new Promise<void>((resolve) => {
         for (const s of sockets) s.destroy();

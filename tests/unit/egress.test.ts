@@ -126,4 +126,32 @@ describe('the egress proxy', () => {
       await p3.close();
     }
   });
+
+  it('closes a refused connection even when the other side never does: a refusal holds no descriptor', async () => {
+    const p4 = await startEgressProxy({ socketPath: `${sock}4`, allow: [], maxConnections: 1 });
+    const clients: net.Socket[] = [];
+    // A client that keeps its end open for ever (allowHalfOpen, never ends).
+    const stubborn = (raw?: string) => {
+      const c = net.connect({ path: `${sock}4`, allowHalfOpen: true });
+      c.on('error', () => {});
+      c.resume();
+      if (raw) c.write(raw);
+      clients.push(c);
+    };
+    try {
+      stubborn();
+      await new Promise((r) => setTimeout(r, 50));
+      // Over the cap, and refused for where it goes: Crew lets go of both within a moment though they never close.
+      stubborn();
+      stubborn('CONNECT example.com:443 HTTP/1.1\r\n\r\n');
+      await new Promise((r) => setTimeout(r, 50));
+      expect(p4.connections()).toBeGreaterThanOrEqual(2);
+      await new Promise((r) => setTimeout(r, 1500));
+      // Only the first, still waiting to send its request, is held.
+      expect(p4.connections()).toBe(1);
+    } finally {
+      for (const c of clients) c.destroy();
+      await p4.close();
+    }
+  });
 });

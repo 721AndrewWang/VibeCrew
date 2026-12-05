@@ -25,6 +25,8 @@ const SCENARIO = process.env.FAKE_CODEX_SCENARIO || 'main';
 const notify = (method, params) => send({ method, params });
 
 const THREAD = 'th-fake';
+/** The folder the thread was started in (thread/start's cwd). */
+let threadCwd = '';
 let turn = 0;
 
 async function playEdge(turnId) {
@@ -33,6 +35,7 @@ async function playEdge(turnId) {
   notify('turn/completed', { threadId: 'th-other', turn: { id: 'tu-other', status: 'completed', error: null, items: [] } });
   const asks = [
     ['outside', 'item/commandExecution/requestApproval', { kind: 'command', threadId: THREAD, turnId, itemId: 'e1', command: 'rm -rf build', cwd: '/elsewhere' }],
+    ['subfolder', 'item/commandExecution/requestApproval', { kind: 'command', threadId: THREAD, turnId, itemId: 'e0', command: 'npm test', cwd: `${threadCwd}/frontend` }],
     ['stdin', 'item/commandExecution/requestApproval', { kind: 'writeStdin', threadId: THREAD, turnId, itemId: 'e2', command: 'os.system("id")' }],
     ['permissions', 'item/permissions/requestApproval', { threadId: THREAD, turnId, itemId: 'e3', permissions: {} }],
     ['elicitation', 'mcpServer/elicitation/request', { threadId: THREAD, serverName: 'x', message: 'ok?' }],
@@ -108,6 +111,7 @@ rl.on('line', (line) => {
       return reply({ type: m.params?.type });
     case 'thread/start':
     case 'thread/resume':
+      threadCwd = m.params?.cwd ?? threadCwd;
       return reply({ thread: { id: THREAD } });
     case 'turn/start': {
       const turnId = `tu-${++turn}`;

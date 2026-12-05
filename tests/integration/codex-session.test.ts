@@ -113,7 +113,7 @@ describe('a Codex session (against a stand-in app-server)', () => {
   });
 
   it('refuses what it cannot judge (a command elsewhere, typing into a running process, other requests) and ignores other threads', async () => {
-    const { session, entries } = setup('edge');
+    const { session, entries, dir } = setup('edge');
     const gate: unknown[] = [];
     const result = await session.run('Edge cases.', {
       onEvent: () => {},
@@ -132,7 +132,9 @@ describe('a Codex session (against a stand-in app-server)', () => {
     // A command in a folder that isn't the thread's, and typing into a running program, never reach the gate: declined.
     expect(answers.outside).toEqual({ decision: 'decline' });
     expect(answers.stdin).toEqual({ decision: 'decline' });
-    expect(gate).toEqual([]);
+    // A command in one of the project's own folders is judged where it runs, and allowed.
+    expect(answers.subfolder).toEqual({ decision: 'accept' });
+    expect(gate).toEqual([['Bash', { command: `cd '${path.join(dir, 'frontend')}' && npm test` }]]);
     // Requests Crew doesn't grant are refused as errors, not answered in a shape they don't take.
     expect(answers.permissions.error).toBeTruthy();
     expect(answers.elicitation.error).toBeTruthy();

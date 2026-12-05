@@ -161,9 +161,18 @@ export class CodexSession {
       const turn = this.turn;
       const calls = this.map.approval(method, params);
       if (!calls || !turn) return reply({ decision: 'decline' });
-      // A command run elsewhere than the thread's folder would be judged against the wrong folder: refused.
-      if (typeof params.cwd === 'string' && path.resolve(params.cwd) !== path.resolve(this.cfg.cwd)) return reply({ decision: 'decline' });
-      for (const raw of calls) {
+      // A command run in another folder: inside the project it is judged where it runs (the gate follows
+      // the cd); outside the project it is refused.
+      let where: string | null = null;
+      if (typeof params.cwd === 'string') {
+        const top = path.resolve(this.cfg.cwd);
+        const at = path.resolve(top, params.cwd);
+        if (at !== top && !at.startsWith(top + path.sep)) return reply({ decision: 'decline' });
+        if (at !== top) where = at;
+      }
+      for (const raw0 of calls) {
+        const cmd = (raw0.input as { command?: unknown }).command;
+        const raw = where && raw0.name === 'Bash' && typeof cmd === 'string' ? { ...raw0, input: { ...raw0.input, command: `cd '${where.replace(/'/g, `'\\''`)}' && ${cmd}` } } : raw0;
         const fp = (raw.input as { file_path?: unknown }).file_path;
         // The gate decides on the path that is written: Codex's relative paths are from the thread's folder.
         const call = typeof fp === 'string' ? { ...raw, input: { ...raw.input, file_path: path.resolve(this.cfg.cwd, fp) } } : raw;

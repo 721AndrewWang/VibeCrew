@@ -35,7 +35,7 @@ describe("Crew's way of starting Codex", () => {
     expect(args).toContain('--unshare-net');
     const codexHome = path.join(stateDir, '.codex');
     // Everything in its home that changes what it does later is there, and read only.
-    for (const name of ['config.toml', 'rules', 'skills', 'prompts', 'AGENTS.md', 'hooks.json']) {
+    for (const name of ['config.toml', 'rules', 'skills', 'prompts', 'AGENTS.md', 'AGENTS.override.md', 'hooks.json']) {
       const p = fs.realpathSync(path.join(codexHome, name));
       expect(
         args.some((a, i) => a === '--ro-bind' && args[i + 1] === p),

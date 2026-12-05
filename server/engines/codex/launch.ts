@@ -44,6 +44,7 @@ const CODEX_READ_ONLY: [name: string, content: string | null][] = [
   ['skills', null],
   ['prompts', null],
   ['AGENTS.md', ''],
+  ['AGENTS.override.md', ''],
   ['hooks.json', '{"hooks":{}}\n'],
 ];
 
