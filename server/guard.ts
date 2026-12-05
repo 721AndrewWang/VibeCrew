@@ -11,7 +11,7 @@
 import path from 'node:path';
 import type { GuardVerdict } from '../shared/types';
 import { EDIT_TOOLS, harmless } from './agents/permissions';
-import { cdTarget, definedFunction, deny, hardenedToolVerdict, hardenedVerdict, type Segment, scanShell, splitSegments } from './hardening/commands';
+import { cdTarget, definedFunction, deny, hardenedToolVerdict, hardenedVerdict, readerEffects, type Segment, scanShell, splitSegments } from './hardening/commands';
 import { expandHome, globNamesSecret, type PathContext, secretFileName, secretPath, within } from './hardening/paths';
 
 export interface GuardContext {
@@ -205,7 +205,8 @@ export function shellWords(seg: string): string[] {
   return out;
 }
 
-const SYNTAX = new Set(['{', '}', '(', ')', '!', 'if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', 'time', '[[', ']]']);
+// Not `time`: it is a wrapper (below), so its options (`time -p`, `time --`) are skipped too.
+const SYNTAX = new Set(['{', '}', '(', ')', '!', 'if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'esac', 'while', 'until', '[[', ']]']);
 
 /** Wrappers that run the command after them; the value is the options that take an argument. */
 const WRAPPERS: Record<string, Set<string>> = {
@@ -224,8 +225,41 @@ const WRAPPERS: Record<string, Set<string>> = {
   watch: new Set(['-n', '--interval', '-d']),
   chronic: new Set(),
   unbuffer: new Set(),
-  time: new Set(['-f', '-o']),
+  // bash's `time [-p] [--]`, and GNU time's options.
+  time: new Set(['-f', '-o', '--format', '--output']),
 };
+
+/** GNU time's long options that take a value, by any unambiguous start (getopt_long): --f, --ou=. */
+const TIME_VALUE_LONG = /^--(f|fo|for|form|forma|format|o|ou|out|outp|outpu|output)$/;
+
+/**
+ * Files GNU time writes its report to (`time -o FILE`, `-aoFILE`, `--output=FILE`, `--ou FILE`),
+ * wherever it stands among the wrappers. (bash's own `time` takes only -p, but `\time`,
+ * `command time` and `env time` are GNU's.)
+ */
+export function timeOutputs(raw: string[]): string[] {
+  const out: string[] = [];
+  for (let j = 0; j < raw.length; j++) {
+    if (path.basename(raw[j]) !== 'time') continue;
+    for (let i = j + 1; i < raw.length && raw[i].startsWith('-') && raw[i] !== '--'; i++) {
+      const a = raw[i];
+      if (a.startsWith('--')) {
+        const [name, value] = a.split(/=(.*)/s);
+        const takes = TIME_VALUE_LONG.test(name);
+        const v = value ?? (takes ? raw[++i] : undefined);
+        if (takes && name.startsWith('--o') && v) out.push(v);
+        continue;
+      }
+      // A cluster (getopt "+af:o:pqvV"): f or o takes the rest of the word, or the next word.
+      const at = a.slice(1).search(/[fo]/);
+      if (at < 0) continue;
+      const rest = a.slice(at + 2);
+      const v = rest || raw[++i];
+      if (a[at + 1] === 'o' && v) out.push(v);
+    }
+  }
+  return out;
+}
 
 /** The words from the command that actually runs: syntax, VAR=value and wrappers skipped. */
 export function commandOf(words: string[]): string[] {
@@ -257,7 +291,7 @@ export function commandOf(words: string[]): string[] {
       }
       if (o.startsWith('-')) {
         w.shift();
-        if (takesArg.has(o) && !o.includes('=')) w.shift();
+        if ((takesArg.has(o) && !o.includes('=')) || (name === 'time' && (TIME_VALUE_LONG.test(o) || /^-[^-fo]*[fo]$/.test(o)))) w.shift();
         continue;
       }
       if (name === 'env' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(o)) {
@@ -797,7 +831,7 @@ function changeEffect(words: string[]): string {
 /** One simple command (no separators): a refusal, a read, or a change; output redirected to a file makes it a change. */
 function segmentVerdict(seg: string, ctx: GuardContext, depth: number): GuardVerdict {
   const v = commandVerdict(seg, ctx, depth);
-  const writes = redirections(seg);
+  const writes = [...redirections(seg), ...timeOutputs(shellWords(seg))];
   if (!writes.length || v.kind === 'deny') return v;
   return change(...writes.map((w) => `Writes file: ${w}`), ...(v.kind === 'change' ? v.effects : []));
 }
@@ -849,6 +883,16 @@ function commandVerdict(seg: string, ctx: GuardContext, depth: number): GuardVer
     // sort writes with -o (also inside a cluster: -no file) or --output, and runs --compress-program
     // once its input outgrows its buffer; GNU takes any unambiguous start of a long option (--o, --co).
     if (cmd === 'sort' && args.some((a) => /^-[^-]*o/.test(a) || /^--(o|co)/.test(a))) return change(changeEffect(words));
+    // uniq IN OUT, tree -o FILE and rg --pre=CMD write a file or run a program.
+    const { writes, runs } = readerEffects(cmd, args);
+    // rg runs its --pre program as `CMD FILE` for each file it searches: judged with each word that may be one.
+    for (const r of runs) {
+      for (const a of ['', ...args.filter((x) => !x.startsWith('-'))]) {
+        const v = verdictOf(a ? `${r} ${a}` : r, ctx, depth + 1);
+        if (v.kind === 'deny') return v;
+      }
+    }
+    if (writes.length || runs.length) return change(...writes.map((w) => `Writes file: ${w}`), ...runs.map((r) => `Runs a program on what it reads: ${short(r || '(none named)', 80)}`));
     return READ;
   }
   if (args.length === 1 && /^(--version|-v|-V|version|--help|-h|help)$/.test(args[0])) return READ;
@@ -870,7 +914,7 @@ function pathContext(ctx: GuardContext): PathContext {
 /** ADR 104's rules for one simple command, judged where it runs, with nested programs judged in full. */
 function hardened(seg: Segment, ctx: GuardContext, whole: string, depth: number): GuardVerdict | null {
   const raw = shellWords(seg.text);
-  const info = { words: commandOf(raw), raw, redirects: redirections(seg.text), whole };
+  const info = { words: commandOf(raw), raw, redirects: [...redirections(seg.text), ...timeOutputs(raw)], whole };
   return hardenedVerdict(seg, info, { ...pathContext(ctx), crewPorts: ctx.crewPorts }, (inner) => verdictOf(inner, ctx, depth + 1));
 }
 

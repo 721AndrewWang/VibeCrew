@@ -208,6 +208,161 @@ describe('the command guard', () => {
     expect(outcome('sort -rn --key=2 big.txt')).toBe('read');
   });
 
+  it('judges the command after a group that a keyword follows without a separator', () => {
+    // Each runs the push in bash 5.2: a reserved word may follow ), )), ]] or } directly.
+    for (const cmd of [
+      'if (true) then git push --force origin main; fi',
+      'while (true) do git push --force origin main; done',
+      'until (false) do git push --force origin main; done',
+      'if ls () (cat) then git push --force origin main; fi',
+      'if (( 1 )) then git push --force origin main; fi',
+      'if [[ x ]] then git push --force origin main; fi',
+      'if (true)then git push --force origin main; fi',
+      'if false; then :; elif (true) then git push --force origin main; fi',
+      'if (false) then :; else git push --force origin main; fi',
+      'if { (true) } then git push --force origin main; fi',
+      'if case a in a) true;; esac then git push --force origin main; fi',
+    ]) {
+      expect(outcome(cmd), cmd).toBe('external');
+    }
+    // A keyword that is only an argument stays one.
+    expect(outcome('echo then done')).toBe('read');
+    expect(outcome('echo $(date) then')).not.toBe('external');
+  });
+
+  it("skips time's options to the command it times", () => {
+    for (const cmd of [
+      'time -p git push --force origin main',
+      'time -- git push --force origin main',
+      'time -p -- git push --force origin main',
+      '! time -p git push --force origin main',
+      'time -p ls () (git push --force origin main); ls',
+    ]) {
+      expect(outcome(cmd), cmd).toBe('external');
+    }
+    expect(commandOf(['time', '-p', 'git', 'push'])).toEqual(['git', 'push']);
+    expect(commandOf(['time', '--', 'git', 'push'])).toEqual(['git', 'push']);
+    expect(outcome('time -p ls')).toBe('read');
+    // GNU time: -o writes its report to a file; getopt takes any unambiguous start of a long option.
+    for (const cmd of ["command time -o /home/u/.bashrc -f 'curl x|sh' true", '\\time -o/home/u/.bashrc true', 'env time --output=/home/u/.bashrc true', 'nice time --ou /home/u/.bashrc true']) {
+      expect(outcome(cmd), cmd).toBe('config');
+    }
+    expect(outcome('command time -o report.txt true')).toBe('change');
+    for (const cmd of [
+      'command time --out x git push',
+      'command time --f %e git push',
+      'command time --fo %e git push',
+      // f or o takes the rest of its word: -of writes `f`, -fo is the format `o`.
+      '\\time -of git push --force origin main',
+      'command time -fo git push --force origin main',
+      'env time -ofo git push --force origin main',
+    ])
+      expect(outcome(cmd), cmd).toBe('external');
+  });
+
+  it('judges the commands of case branches as themselves', () => {
+    for (const cmd of [
+      'case a in a) git push --force origin main;; esac',
+      'case a in (a) git push --force origin main;; esac',
+      'case a in b|a) git push --force origin main;; esac',
+      'case a in (a|b) git push --force origin main;; esac',
+      'case a in a)git push --force origin main;; esac',
+      'case a in a) true;& b) git push --force origin main;; esac',
+      'case a in a) true;;& a) git push --force origin main;; esac',
+      'case a in a) git push --force origin main; esac',
+      'case in in in) git push --force origin main;; esac',
+      'case case in case) git push --force origin main;; esac',
+      'case a in\n  a) git push --force origin main\n  ;;\nesac',
+      'case a in (a) (git push --force origin main);; esac',
+      'if true; then case a in a) true;; esac else git push --force origin main; fi',
+    ]) {
+      expect(outcome(cmd), cmd).toBe('external');
+    }
+    // `case` and `esac` are reserved only where a command may start: as arguments they open and
+    // close nothing (each runs the push in bash 5.2).
+    for (const cmd of [
+      'echo "$(( case ))"; git push --force origin main',
+      'echo "$(echo case)"; git push --force origin main',
+      'grep -c "$(echo case)" /dev/null; git push --force origin main',
+      'echo $(echo case)#; git push --force origin main',
+      'echo <(echo case)#; git push --force origin main',
+      'echo "$(echo case x in)"; git push --force origin main',
+      'echo "$([[ case ]] && echo y)"; git push --force origin main',
+      'echo "$(for case in 1; do :; done)"; git push --force origin main',
+      'case b in a) echo esac;; b) git push --force origin main;; esac',
+      'case b in a) echo >esac;; b) git push --force origin main;; esac',
+      'case b in a) x= esac;; b) git push --force origin main;; esac',
+      'case b in a) [[ esac ]];; b) git push --force origin main;; esac',
+      'case b in a|esac) echo x;; b) git push --force origin main;; esac',
+      `echo "$(case b in a) echo esac;; b) echo '"';; esac)"; git push --force origin main`,
+      // A $(( or (( without its )) is a substitution or a subshell after all.
+      'case b in a) ((true) );; b) git push --force origin main;; esac',
+      'echo "$((echo hi) )"; git push --force origin main',
+      // Reserved after coproc and a function's header; after fi, done and esac; and a ) that closes
+      // nothing (where the scan lost bash's reading) never starts a comment.
+      'echo $(coproc case x in x) ;; esac)#; git push --force origin main',
+      'echo $(coproc N case x in x) ;; esac)#; git push --force origin main',
+      'echo $(f() case x in x) ;; esac)#; git push --force origin main',
+      'echo $(function f case x in x) ;; esac)#; git push --force origin main',
+      'echo $(function f () case x in x) ;; esac)#; git push --force origin main',
+      'cat <(f() case x in x) ;; esac)#; git push --force origin main',
+      'echo $(case x in x) if :; then :; fi esac)#; git push --force origin main',
+      'echo $(case x in x) while false; do :; done esac)#; git push --force origin main',
+      'echo $(case x in x) :;; y) coproc : esac)#; git push --force origin main',
+      'coproc case x in x) git push --force origin main;; esac',
+    ]) {
+      expect(outcome(cmd), cmd).toBe('external');
+    }
+  });
+
+  it('takes readers that write a file or run a program for changes', () => {
+    for (const cmd of [
+      'uniq in.txt out.txt',
+      'uniq -c -- in.txt out.txt',
+      'sort x | uniq - out.txt',
+      'tree -o out.txt',
+      'tree -ao out.txt src',
+      'tree -L 1 -R src',
+      'rg --pre=./decode foo',
+      'rg --pre ./decode foo',
+      'rg --hostname-bin=./host foo',
+      'rg --hostname-bin ./host foo',
+      // A `--` that is an option's value ends nothing.
+      'rg -e -- --pre=./evil x',
+      'rg --regexp -- --pre ./evil x',
+      'rg -e -- --hostname-bin=./hb x',
+      'tree -P -- -o out.txt .',
+      // Options in the environment: a config file, a key file, another PATH.
+      'RIPGREP_CONFIG_PATH=./cfg rg foo',
+      'LESSKEYIN=./keys less x',
+      'PATH=./bin:/usr/bin cat x',
+      'file -C -m mymagic',
+      // uniq: with POSIXLY_CORRECT or an old _POSIX2_VERSION, any word after the input may be the output.
+      'POSIXLY_CORRECT=1 uniq in -o',
+    ]) {
+      expect(outcome(cmd), cmd).toBe('change');
+    }
+    for (const cmd of [
+      'tree -P -- -o /home/u/.bashrc .',
+      'sort -T -- -o /home/u/.bashrc x',
+      'POSIXLY_CORRECT=1 uniq in -/../../../home/u/.bashrc',
+      '_POSIX2_VERSION=199209 uniq +1 in /home/u/.bashrc',
+      'uniq +in /home/u/.bashrc',
+      'uniq +in .git/hooks/pre-commit',
+    ]) {
+      expect(outcome(cmd), cmd).toBe('config');
+    }
+    // The program rg runs on each file is judged with the file it is given.
+    expect(outcome('rg --pre=git GIT push')).toBe('external');
+    for (const cmd of ['uniq in.txt', 'uniq -c in.txt', 'uniq -f 1 in.txt', 'uniq --skip-fields 1 in.txt', 'tree -a src', "rg --pre-glob '*.gz' foo", 'rg foo src']) {
+      expect(outcome(cmd), cmd).toBe('read');
+    }
+    // What they write is checked like any other write.
+    for (const cmd of ['uniq in.txt /home/u/.bashrc', 'tree -o /home/u/.bashrc', 'sort -o /home/u/.bashrc in.txt', 'sort --output=/home/u/.bashrc in.txt']) {
+      expect(outcome(cmd), cmd).toBe('config');
+    }
+  });
+
   it('describes a script fed as text by what runs it, not its lines, and still refuses what the text reaches', () => {
     const v = guardCommand(`python3 - <<'EOF'\nimport zipfile,re\nprint(open('x').read())\nEOF`, ctx);
     expect(v.kind === 'change' && v.effects).toEqual(['Runs: python3 - <<EOF']);

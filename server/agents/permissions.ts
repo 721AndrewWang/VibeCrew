@@ -138,7 +138,7 @@ function commandParts(cmd: string, run = false): { parts: string[]; deep: boolea
  * `if x`, `then git push` and `fi`. Closers (fi, done, esac, }) may carry a redirection or a `)`.
  * Not `coproc` (the word after it may be a name) nor `((`, which starts arithmetic, not a command.
  */
-const LEADING_SYNTAX = /^(?:(?:if|then|else|elif|do|while|until|!|\{|time(?:\s+-p)?)(?=\s|$)|(?:fi|done|esac|\})(?=[\s)<>&|;]|$)|\((?!\())\s*/;
+const LEADING_SYNTAX = /^(?:(?:if|then|else|elif|do|while|until|!|\{|time(?:\s+-p)?(?:\s+--)?)(?=\s|$)|(?:fi|done|esac|\})(?=[\s)<>&|;]|$)|\((?!\())\s*/;
 
 /** The text with quoted and escaped characters blanked out, same length: what is left is shell syntax. */
 function maskQuotes(s: string): string {
