@@ -170,6 +170,7 @@ const HOME_RUNS_LATER = [
   '.gitconfig',
   '.config/git',
   '.claude',
+  '.codex',
 ];
 
 /**
@@ -196,6 +197,7 @@ function protectedOne(abs: string, ctx: PathContext): string | null {
     if (rest[0] === 'worktrees' && rest[2] === 'config.worktree') return "a worktree's git config";
   }
   if (segs.includes('.claude')) return "Claude Code's settings (hooks and permissions run outside Crew's gates)";
+  if (segs.includes('.codex')) return "Codex's settings (its hooks, MCP servers and approval policy run outside Crew's gates)";
   if (segs.at(-1) === '.mcp.json') return "the project's MCP server list";
   if (segs.includes('.vscode') || segs.includes('.idea')) return 'editor settings (editors run tasks from them)';
   if (ctx.crewHome && within(abs, ctx.crewHome) && !(ctx.worktrees && within(abs, ctx.worktrees) && abs !== ctx.worktrees)) return "Crew's own data (settings, bots, projects, routines, skills)";

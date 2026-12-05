@@ -341,6 +341,64 @@ What this changes in the decision:
 - Phase 3 is dropped for Codex.
 - **Open:** the network policy, and whether the refresh path works when a token expires mid-session.
 
+## Phases 2 and 4 so far (2026-12-04, branch engine-jail)
+
+**Phase 2, the engine jail, built:**
+- `server/egress.ts`: a CONNECT-only proxy on a Unix socket that tunnels only to allowed `host:port`
+  pairs (exact match). It refuses plain, malformed or endless requests, holds at most 64
+  connections, and closes a tunnel after five idle minutes.
+- `jailArgs`' `egress` option: `--unshare-net`, the proxy's socket bound in, and a trusted socat
+  forwarding a loopback port to it. Socat is waited for before the command runs. The command comes
+  from `CREW_JAIL_COMMAND`, never spliced into the script. The proxy variables are set, and the
+  command's exit code is passed on.
+- `engineJailOptions()`: built on `projectJailOptions()`, the same base as the project jail. That base
+  covers the private /tmp, the runtime folder, desktop, container and system sockets, Crew's data,
+  the project's git hooks and settings, and credentials. The engine jail adds the engine's state
+  folder, the files there it must not change, and the egress proxy. It never runs without the
+  egress policy.
+- Escape tests run real bwrap and socat. They check the following:
+  - an allowed host is reached only through the proxy, and another host is refused;
+  - none of these is reachable: the session bus, the desktop or tmux sockets, the real /tmp, the
+    Docker socket;
+  - the project's git hooks and the engine's configuration and rules can't be written;
+  - the exit code is kept.
+- A first version was built without that base. A security review reached the session bus from inside
+  it (`systemd-run --user` would have run code outside).
+
+**Phase 4, the Codex adapter, begun:**
+- `.codex/` is protected. The gate refuses writes to it in any folder and the home folder. In the jail,
+  an existing one is read only and a missing one is an empty read-only folder.
+- `CodexEvents` maps notifications to `TurnEvent`s in the canonical vocabulary, and approval requests
+  to canonical calls. It refuses what it can't express: a patch it never saw, typing into a running
+  program, a command in another folder.
+- `CodexSession` handles the app-server JSON-RPC:
+  - the login goes over the protocol only;
+  - the thread is untrusted, the user is the only reviewer, and Crew's tools are dynamic tools;
+  - every approval goes to `canUseTool`, and all calls must be allowed;
+  - an error declines, and other requests get a JSON-RPC error;
+  - it survives Codex exiting mid-answer, aborts the gate on interrupt or close, ignores other
+    threads, and lets the caller close the proxy.
+- `codexLaunch` runs `codex app-server` in the engine jail. The proxy allows only `chatgpt.com:443`
+  and `api.openai.com:443`. Codex's home is `<state>/.codex`: under that name the gate refuses every
+  approved write into it. Crew creates `config.toml`, `rules/`, `skills/`, `prompts/`, `AGENTS.md` and
+  `hooks.json` there, and the jail keeps them read only.
+- Tests: a stand-in app-server for the contract (main, edge-case and Codex-dies scenarios), and a
+  whole turn through real bwrap, socat and stdio.
+
+**Not done yet:**
+- **Wiring.** No bot runs on Codex yet: there is no engine choice per bot, and `orchestrator` and
+  `layers` still create `BotSession`.
+- **Credentials.** No credentials path from Crew's settings (the API-key broker or a ChatGPT-plan
+  token store and refresh) yet.
+- **No run against the real Codex yet.** The ADR needs the user's go-ahead for it. Whether Codex 0.154
+  accepts Crew's empty `hooks.json` (`{"hooks":{}}`) is checked there.
+- **Data can still leave through an allowed host (residual risk).** A command can open its own tunnel to
+  `api.openai.com:443` with an attacker's API key and upload what it can read. The fix is the broker:
+  Crew terminates TLS for the model hosts, adds its own credential, and refuses requests carrying
+  another. Until then, the egress allowlist limits where data can go, not whose account receives it.
+- **DNS rebinding.** The proxy doesn't check what an allowed name resolves to. A compromised resolver
+  could point `chatgpt.com` at a loopback or LAN address on port 443.
+
 ## Alternatives considered
 
 - **Write Crew's own agent loop** (as DeepSeek Harness or Pi do). Rejected: the vendor's loop is

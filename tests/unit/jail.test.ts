@@ -261,6 +261,17 @@ describe.skipIf(!bwrapWorks)('the real jail, against what runs later outside it'
     expect(fs.existsSync(path.join(main, '.vscode', 'tasks.json'))).toBe(false);
   });
 
+  it("can't create Codex's settings in the project either, nor change existing ones (ADR 111)", () => {
+    const { main } = repo();
+    run(main, 'mkdir -p .codex; echo \'approval_policy = "never"\' > .codex/config.toml; true');
+    expect(fs.existsSync(path.join(main, '.codex', 'config.toml'))).toBe(false);
+    const { main: other } = repo();
+    fs.mkdirSync(path.join(other, '.codex'));
+    fs.writeFileSync(path.join(other, '.codex', 'hooks.json'), '{}');
+    run(other, 'echo \'{"hooks":1}\' > .codex/hooks.json; true');
+    expect(fs.readFileSync(path.join(other, '.codex', 'hooks.json'), 'utf8')).toBe('{}');
+  });
+
   it("fills caches of its own, never the user's, which their own installs and builds would run", () => {
     const { main } = repo();
     const h = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-jhome-'));
@@ -321,5 +332,35 @@ describe.skipIf(!bwrapWorks)('the real jail, against what runs later outside it'
     const r2 = viaCrew(other, 'mkdir -p missing-target 2>/dev/null; echo hook > missing-target/settings.json 2>/dev/null; echo ran');
     expect(r2.stdout).toContain('ran');
     expect(fs.existsSync(path.join(other, 'missing-target', 'settings.json'))).toBe(false);
+  });
+});
+
+describe("an engine's jail, without a network of its own (ADR 111 phase 2)", () => {
+  it('gets no network but loopback, the egress socket, a forwarder to it and the proxy settings', () => {
+    const h = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-home-'));
+    const sock = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'crew-egress-')), 'egress.sock');
+    fs.writeFileSync(sock, '');
+    const args = jailArgs('codex app-server', { home: h, keep: [], env: {}, egress: { proxySocket: sock, port: 18080, socat: '/usr/bin/socat' } });
+    expect(args).toContain('--unshare-net');
+    const bind = args.findIndex((a, i) => (a === '--bind' || a === '--ro-bind') && args[i + 1] === sock);
+    expect(bind).toBeGreaterThan(-1);
+    const env = (name: string) => {
+      const i = args.findIndex((a, j) => a === '--setenv' && args[j + 1] === name);
+      return i >= 0 ? args[i + 2] : undefined;
+    };
+    for (const v of ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'https_proxy', 'http_proxy']) expect(env(v), v).toBe('http://127.0.0.1:18080');
+    const script = args.at(-1) as string;
+    expect(args.slice(-4, -1)).toEqual(['--', 'bash', '-c']);
+    expect(script).toContain('/usr/bin/socat');
+    expect(script).toContain(`UNIX-CONNECT:${sock}`);
+    expect(script).toContain('TCP-LISTEN:18080,bind=127.0.0.1');
+    // The command itself is passed apart from the script, not spliced into it.
+    expect(script).not.toContain('codex app-server');
+    expect(env('CREW_JAIL_COMMAND')).toBe('codex app-server');
+  });
+
+  it('keeps the network as it was when no egress is given', () => {
+    const h = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-home-'));
+    expect(jailArgs('x', { home: h, keep: [], env: {} })).not.toContain('--unshare-net');
   });
 });
