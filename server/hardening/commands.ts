@@ -160,7 +160,13 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
   // the words are arguments). `case` and `esac` are reserved only where a command may start:
   // `echo case` and `$(echo case)` open nothing.
   let cmdFrom = 0;
-  const commandPosition = () => cmdFrom >= 0 && /^\s*(?:(?:(?:if|then|else|elif|do|while|until|time(?:\s+-p)?(?:\s+--)?)\s+)|[!({]\s*)*$/.test(cur.slice(cmdFrom));
+  // Sticky from cmdFrom, so a long line is never copied per word.
+  const AT_COMMAND = /\s*(?:(?:(?:if|then|else|elif|do|while|until|time(?:\s+-p)?(?:\s+--)?)\s+)|[!({]\s*)*$/y;
+  const commandPosition = () => {
+    if (cmdFrom < 0) return false;
+    AT_COMMAND.lastIndex = cmdFrom;
+    return AT_COMMAND.test(cur);
+  };
   const push = (next: Segment['after']) => {
     if (cur.trim()) segments.push(data ? { text: cur.trim(), after, data: true } : { text: cur.trim(), after });
     cur = '';
@@ -359,10 +365,11 @@ export function scanShell(line: string): { segments: Segment[]; substitutions: s
     // case … esac: a pattern's ) closes nothing, so it must not close an enclosing $( either. `case`
     // in its word or a pattern is a word like any other; `esac` ends it only where a pattern or a
     // command may start (`case esac in` is a word).
-    const word = wordStart && !inside('arith') && cmd.slice(i, i + 5).match(/^(case|esac)(?=[\s;&|()<>]|$)/)?.[1];
-    const caseOpen = (!caseTop || caseTop.stage === 'body') && commandPosition();
-    const esacEnds = (caseTop?.stage === 'pattern' && patternStart) || (caseTop?.stage === 'body' && commandPosition());
-    if ((word === 'case' && caseOpen) || (word === 'esac' && esacEnds)) {
+    const word = (wordStart && cmd.slice(i, i + 5).match(/^(case|esac)(?=[\s;&|()<>]|$)/)?.[1]) || undefined;
+    const reserved = word !== undefined && !inside('arith');
+    const opens = reserved && word === 'case' && (!caseTop || caseTop.stage === 'body') && commandPosition();
+    const ends = reserved && word === 'esac' && ((caseTop?.stage === 'pattern' && patternStart) || (caseTop?.stage === 'body' && commandPosition()));
+    if (opens || ends) {
       if (word === 'case') stack.push({ kind: 'case', start: i, stage: 'word' });
       else {
         stack.pop();
