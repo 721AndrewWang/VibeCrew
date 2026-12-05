@@ -93,4 +93,37 @@ describe('the egress proxy', () => {
       await p2.close();
     }
   });
+
+  it("holds a bounded number of connections and closes an idle tunnel: a jailed command can't use up Crew's file descriptors", async () => {
+    const p3 = await startEgressProxy({ socketPath: `${sock}3`, allow: [`127.0.0.1:${targetPort}`], maxConnections: 3, idleMs: 200 });
+    const open: net.Socket[] = [];
+    try {
+      for (let i = 0; i < 3; i++) open.push(net.connect(`${sock}3`));
+      await new Promise((r) => setTimeout(r, 50));
+      // The fourth, over the cap, is refused at once.
+      const fourth = await new Promise<string>((resolve) => {
+        const c = net.connect(`${sock}3`);
+        let got = '';
+        c.on('data', (d) => (got += d));
+        c.on('close', () => resolve(got));
+      });
+      expect(fourth).toMatch(/^HTTP\/1\.1 503/);
+      for (const c of open) c.destroy();
+      await new Promise((r) => setTimeout(r, 50));
+      // A tunnel that goes quiet is closed after idleMs.
+      const closedAfter = await new Promise<number>((resolve) => {
+        const started = Date.now();
+        const c = net.connect(`${sock}3`);
+        // Read what arrives (the 200), or a paused socket never sees the far end close.
+        c.resume();
+        c.on('close', () => resolve(Date.now() - started));
+        c.write(`CONNECT 127.0.0.1:${targetPort} HTTP/1.1\r\n\r\n`);
+      });
+      expect(closedAfter).toBeGreaterThanOrEqual(150);
+      expect(closedAfter).toBeLessThan(2000);
+    } finally {
+      for (const c of open) c.destroy();
+      await p3.close();
+    }
+  });
 });

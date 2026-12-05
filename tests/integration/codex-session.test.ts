@@ -13,7 +13,7 @@ import type { TurnEvent } from '../../server/engines/types';
 
 const FAKE = path.resolve(import.meta.dirname, '../fixtures/fake-codex-app-server.mjs');
 
-function setup() {
+function setup(scenario = 'main') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-codex-'));
   const logFile = path.join(dir, 'log.jsonl');
   const session = new CodexSession({
@@ -30,7 +30,7 @@ function setup() {
       },
     ],
     // The stand-in instead of the jailed `codex app-server`.
-    launch: () => spawn(process.execPath, [FAKE], { env: { PATH: process.env.PATH ?? '', FAKE_CODEX_LOG: logFile }, stdio: ['pipe', 'pipe', 'pipe'] }),
+    launch: () => spawn(process.execPath, [FAKE], { env: { PATH: process.env.PATH ?? '', FAKE_CODEX_LOG: logFile, FAKE_CODEX_SCENARIO: scenario }, stdio: ['pipe', 'pipe', 'pipe'] }),
   });
   const entries = () =>
     fs
@@ -38,12 +38,12 @@ function setup() {
       .trim()
       .split('\n')
       .map((l) => JSON.parse(l));
-  return { session, entries };
+  return { session, entries, dir };
 }
 
 describe('a Codex session (against a stand-in app-server)', () => {
   it("asks before everything, puts every command and patch to Crew's gate, runs Crew's tools in Crew, and reports the turn", async () => {
-    const { session, entries } = setup();
+    const { session, entries, dir } = setup();
     const events: TurnEvent[] = [];
     const gate: [string, unknown][] = [];
     const result = await session.run('Do the thing.', {
@@ -67,7 +67,8 @@ describe('a Codex session (against a stand-in app-server)', () => {
     expect(gate).toEqual([
       ['Bash', { command: 'touch made.txt' }],
       ['Bash', { command: 'rm -rf ~' }],
-      ['Write', { file_path: 'notes.md' }],
+      // The gate decides on the path that will be written: Codex's relative path, from the thread's folder.
+      ['Write', { file_path: path.join(dir, 'notes.md') }],
     ]);
     expect(log.filter((e) => e.decision).map((e) => [e.decision.id, e.decision.decision])).toEqual([
       ['c1', 'accept'],
@@ -109,5 +110,53 @@ describe('a Codex session (against a stand-in app-server)', () => {
         .filter((e) => e.decision)
         .map((e) => e.decision.decision),
     ).toEqual(['decline', 'decline', 'decline']);
+  });
+
+  it('refuses what it cannot judge (a command elsewhere, typing into a running process, other requests) and ignores other threads', async () => {
+    const { session, entries } = setup('edge');
+    const gate: unknown[] = [];
+    const result = await session.run('Edge cases.', {
+      onEvent: () => {},
+      beforeEdit: () => {},
+      canUseTool: async (name, input) => {
+        gate.push([name, input]);
+        return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
+      },
+    });
+    session.close();
+    const answers = Object.fromEntries(
+      entries()
+        .filter((e) => e.answer)
+        .map((e) => [e.answer.name, e.answer.reply]),
+    );
+    // A command in a folder that isn't the thread's, and typing into a running program, never reach the gate: declined.
+    expect(answers.outside).toEqual({ decision: 'decline' });
+    expect(answers.stdin).toEqual({ decision: 'decline' });
+    expect(gate).toEqual([]);
+    // Requests Crew doesn't grant are refused as errors, not answered in a shape they don't take.
+    expect(answers.permissions.error).toBeTruthy();
+    expect(answers.elicitation.error).toBeTruthy();
+    // The other thread's end didn't end this turn early: all four answers came first.
+    expect(result.ok).toBe(true);
+  });
+
+  it('fails the turn, without crashing Crew, when Codex dies while it waits for an answer', async () => {
+    const { session } = setup('die');
+    let asked = 0;
+    await expect(
+      session.run('Die.', {
+        onEvent: () => {},
+        beforeEdit: () => {},
+        canUseTool: async (_n, input) => {
+          asked++;
+          await new Promise((r) => setTimeout(r, 200));
+          return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
+        },
+      }),
+    ).rejects.toThrow(/Codex stopped/);
+    expect(asked).toBe(1);
+    // The late answer to a dead process must not throw (EPIPE) out of the session.
+    await new Promise((r) => setTimeout(r, 400));
+    session.close();
   });
 });

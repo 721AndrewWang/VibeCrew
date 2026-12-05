@@ -98,6 +98,7 @@ export class CodexEvents {
       case 'agentMessage':
       case 'reasoning': {
         const index = this.blocks.get(item.id);
+        this.blocks.delete(item.id);
         return index === undefined ? [] : [{ t: 'block_end', index }];
       }
       case 'commandExecution':
@@ -105,6 +106,8 @@ export class CodexEvents {
       case 'fileChange': {
         const failed = item.status !== 'completed';
         const files = this.changes.get(item.id) ?? [];
+        // Its approval came before it finished: what it changed (and its diffs) need not stay.
+        this.changes.delete(item.id);
         return [...files.map((_c, i): TurnEvent => ({ t: 'tool_result', id: `${item.id}#${i}`, isError: failed, content: '' })), { t: 'results_end' }];
       }
       case 'dynamicToolCall':
@@ -121,8 +124,10 @@ export class CodexEvents {
    * request can't be expressed as calls Crew understands, which is a refusal.
    */
   approval(method: string, params: Record<string, any>): CanonicalCall[] | null {
-    if (method === 'item/commandExecution/requestApproval' || method === 'execCommandApproval') {
-      const command = Array.isArray(params.command) ? params.command.join(' ') : params.command;
+    if (method === 'item/commandExecution/requestApproval') {
+      // Only a command to run is one the gate can judge: typing into a running program (writeStdin) is not shell.
+      if (params.kind !== undefined && params.kind !== 'command') return null;
+      const command = params.command;
       return typeof command === 'string' && command ? [{ name: 'Bash', input: { command } }] : null;
     }
     if (method === 'item/fileChange/requestApproval') {

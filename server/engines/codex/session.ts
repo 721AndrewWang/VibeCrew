@@ -6,6 +6,7 @@
 // app-server runs in the engine jail with Crew's egress proxy as its only network (`codexLaunch`).
 
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import path from 'node:path';
 import readline from 'node:readline';
 import type { TurnHooks } from '../../agents/session';
 import { logger } from '../../log';
@@ -38,6 +39,8 @@ export interface CodexSessionConfig {
   /** Starts the app-server: the jailed `codex app-server` (codexLaunch), or a stand-in in tests. */
   launch: () => ChildProcessWithoutNullStreams;
   onThreadId?(id: string): void;
+  /** When the session ends, however it ends (its egress proxy closes). */
+  onClose?(): void;
 }
 
 type Pending = { resolve: (r: any) => void; reject: (e: Error) => void };
@@ -52,13 +55,16 @@ export class CodexSession {
   private pending = new Map<number, Pending>();
   private ready: Promise<void> | null = null;
   private map = new CodexEvents();
-  private turn: { id?: string; hooks: TurnHooks; resolve: (r: TurnResult) => void; reject: (e: Error) => void } | null = null;
+  private turn: { id?: string; hooks: TurnHooks; abort: AbortController; interrupt?: boolean; resolve: (r: TurnResult) => void; reject: (e: Error) => void } | null = null;
   private stderrTail = '';
 
   constructor(private cfg: CodexSessionConfig) {}
 
   private send(msg: unknown) {
-    this.proc?.stdin.write(`${JSON.stringify(msg)}\n`);
+    const stdin = this.proc?.stdin;
+    // A late answer to a process that has gone is dropped, not an EPIPE that takes Crew down.
+    if (!stdin || stdin.destroyed || !stdin.writable) return;
+    stdin.write(`${JSON.stringify(msg)}\n`);
   }
 
   private request<T = any>(method: string, params: unknown): Promise<T> {
@@ -75,6 +81,7 @@ export class CodexSession {
     this.ready = (async () => {
       const proc = this.cfg.launch();
       this.proc = proc;
+      proc.stdin.on('error', (e) => log.warn('Codex stdin:', e.message));
       proc.stderr.on('data', (d) => {
         this.stderrTail = (this.stderrTail + d).slice(-2000);
       });
@@ -145,15 +152,25 @@ export class CodexSession {
         const t = await c.refresh();
         return reply({ accessToken: t.accessToken, chatgptAccountId: t.chatgptAccountId, chatgptPlanType: null });
       }
-      // Anything else Codex asks is an approval: Crew's gate decides on its canonical calls, all of them.
+      if (method !== 'item/commandExecution/requestApproval' && method !== 'item/fileChange/requestApproval') {
+        // Anything else (a permission escalation, an elicitation, a legacy approval, a request for input)
+        // Crew doesn't grant: refused as an error, not answered in a shape it doesn't take.
+        return this.send({ id, error: { code: -32601, message: `Crew does not allow ${method}` } });
+      }
+      // An approval: Crew's gate decides on its canonical calls, all of them.
+      const turn = this.turn;
       const calls = this.map.approval(method, params);
-      const hooks = this.turn?.hooks;
-      if (!calls || !hooks) return reply({ decision: 'decline' });
-      for (const call of calls) {
-        const verdict = await hooks.canUseTool(
+      if (!calls || !turn) return reply({ decision: 'decline' });
+      // A command run elsewhere than the thread's folder would be judged against the wrong folder: refused.
+      if (typeof params.cwd === 'string' && path.resolve(params.cwd) !== path.resolve(this.cfg.cwd)) return reply({ decision: 'decline' });
+      for (const raw of calls) {
+        const fp = (raw.input as { file_path?: unknown }).file_path;
+        // The gate decides on the path that is written: Codex's relative paths are from the thread's folder.
+        const call = typeof fp === 'string' ? { ...raw, input: { ...raw.input, file_path: path.resolve(this.cfg.cwd, fp) } } : raw;
+        const verdict = await turn.hooks.canUseTool(
           call.name,
           call.input as Record<string, unknown>,
-          { signal: new AbortController().signal, toolUseID: String(params.itemId ?? '') } as Parameters<TurnHooks['canUseTool']>[2],
+          { signal: turn.abort.signal, toolUseID: String(params.itemId ?? '') } as Parameters<TurnHooks['canUseTool']>[2],
         );
         if (verdict?.behavior !== 'allow') return reply({ decision: 'decline' });
       }
@@ -167,8 +184,11 @@ export class CodexSession {
   }
 
   private notice(method: string, params: Record<string, any>) {
+    // Another thread's news (a sub-agent's) is not this session's.
+    if (typeof params.threadId === 'string' && this.resumeId && params.threadId !== this.resumeId) return;
     const t = this.turn;
-    if (method === 'turn/started' && t) t.id = params.turn?.id ?? t.id;
+    if (method === 'turn/started' && t) this.turnKnown(params.turn?.id);
+    if (method === 'turn/completed' && t?.id && params.turn?.id && params.turn.id !== t.id) return;
     try {
       for (const e of this.map.events({ method, params })) t?.hooks.onEvent(e);
     } catch (e) {
@@ -193,11 +213,9 @@ export class CodexSession {
     }
     const text = typeof content === 'string' ? content : content.map((c) => c.text ?? '').join('\n');
     return new Promise<TurnResult>((resolve, reject) => {
-      this.turn = { hooks, resolve, reject };
+      this.turn = { hooks, abort: new AbortController(), resolve, reject };
       this.request('turn/start', { threadId: this.resumeId, input: [{ type: 'text', text, text_elements: [] }] }).then(
-        (r) => {
-          if (this.turn && r?.turn?.id) this.turn.id ??= r.turn.id;
-        },
+        (r) => this.turnKnown(r?.turn?.id),
         (e) => {
           this.turn = null;
           this.busy = false;
@@ -207,9 +225,24 @@ export class CodexSession {
     });
   }
 
+  /** The turn's id is known: an interrupt asked for before it is sent now. */
+  private turnKnown(id: string | undefined) {
+    const t = this.turn;
+    if (!t || !id || t.id) return;
+    t.id = id;
+    if (t.interrupt) void this.interrupt();
+  }
+
   async interrupt() {
     const t = this.turn;
-    if (t?.id && this.resumeId) await this.request('turn/interrupt', { threadId: this.resumeId, turnId: t.id }).catch(() => {});
+    if (!t) return;
+    // A question the gate is asking the user about this turn goes away.
+    t.abort.abort();
+    if (!t.id || !this.resumeId) {
+      t.interrupt = true;
+      return;
+    }
+    await this.request('turn/interrupt', { threadId: this.resumeId, turnId: t.id }).catch(() => {});
   }
 
   private fail(e: Error) {
@@ -220,7 +253,9 @@ export class CodexSession {
     this.pending.clear();
     const t = this.turn;
     this.turn = null;
+    t?.abort.abort();
     t?.reject(e);
+    this.cfg.onClose?.();
   }
 
   close() {
@@ -228,8 +263,10 @@ export class CodexSession {
     this.closed = true;
     for (const p of this.pending.values()) p.reject(new Error('The Codex session is closed'));
     this.pending.clear();
+    this.turn?.abort.abort();
     this.turn?.reject(new Error('The Codex session is closed'));
     this.turn = null;
     this.proc?.kill('SIGTERM');
+    this.cfg.onClose?.();
   }
 }

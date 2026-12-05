@@ -14,6 +14,10 @@ const log = logger('egress');
 const MAX_HEAD = 8 * 1024;
 /** A connection that hasn't sent its request by then is closed. */
 const HEAD_TIMEOUT_MS = 10_000;
+/** At most this many connections at once (each holds a file descriptor or two of Crew's own). */
+const MAX_CONNECTIONS = 64;
+/** A tunnel with nothing in either direction for this long is closed. */
+const IDLE_MS = 5 * 60_000;
 
 export interface EgressProxy {
   socketPath: string;
@@ -26,6 +30,8 @@ export interface EgressOptions {
   allow: string[];
   /** Told of each refused destination (for the log the user sees). */
   onRefuse?: (destination: string) => void;
+  maxConnections?: number;
+  idleMs?: number;
 }
 
 /** A host name or IPv4/bracketed IPv6 address and a port, as CONNECT names them; null when it is anything else. */
@@ -40,10 +46,22 @@ export function parseAuthority(s: string): { host: string; port: number } | null
 export async function startEgressProxy(o: EgressOptions): Promise<EgressProxy> {
   const allowed = new Set(o.allow.map((a) => a.toLowerCase()));
   const sockets = new Set<net.Socket>();
+  const max = o.maxConnections ?? MAX_CONNECTIONS;
+  const idleMs = o.idleMs ?? IDLE_MS;
+  let clients = 0;
   const server = net.createServer((client) => {
-    sockets.add(client);
-    client.on('close', () => sockets.delete(client));
     client.on('error', () => {});
+    // Over the cap: refused at once, so slow or idle connections can't use up Crew's file descriptors.
+    if (clients >= max) {
+      client.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
+    clients++;
+    sockets.add(client);
+    client.on('close', () => {
+      clients--;
+      sockets.delete(client);
+    });
     let head = Buffer.alloc(0);
     const timer = setTimeout(() => client.destroy(), HEAD_TIMEOUT_MS);
     const answer = (status: string) => {
@@ -78,6 +96,14 @@ export async function startEgressProxy(o: EgressOptions): Promise<EgressProxy> {
       sockets.add(upstream);
       upstream.on('close', () => sockets.delete(upstream));
       upstream.once('connect', () => {
+        // Quiet for too long in both directions: the tunnel goes.
+        for (const side of [client, upstream]) {
+          side.setTimeout(idleMs);
+          side.on('timeout', () => {
+            client.destroy();
+            upstream.destroy();
+          });
+        }
         client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (rest.length) upstream.write(rest);
         client.pipe(upstream);

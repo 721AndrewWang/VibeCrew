@@ -14,19 +14,44 @@ log({ started: true, argv: process.argv.slice(2), env: Object.keys(process.env).
 const send = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`);
 let nextId = 1000;
 const waiting = new Map();
-/** Asks the client something (an approval, a tool call) and waits for its answer. */
+/** Asks the client something (an approval, a tool call) and waits for its answer: its result, or { error }. */
 const ask = (method, params) =>
   new Promise((resolve) => {
     const id = nextId++;
     waiting.set(id, resolve);
     send({ id, method, params });
   });
+const SCENARIO = process.env.FAKE_CODEX_SCENARIO || 'main';
 const notify = (method, params) => send({ method, params });
 
 const THREAD = 'th-fake';
 let turn = 0;
 
+async function playEdge(turnId) {
+  notify('turn/started', { threadId: THREAD, turn: { id: turnId } });
+  // Another thread's turn ending (a sub-agent's) is not this turn's end.
+  notify('turn/completed', { threadId: 'th-other', turn: { id: 'tu-other', status: 'completed', error: null, items: [] } });
+  const asks = [
+    ['outside', 'item/commandExecution/requestApproval', { kind: 'command', threadId: THREAD, turnId, itemId: 'e1', command: 'rm -rf build', cwd: '/elsewhere' }],
+    ['stdin', 'item/commandExecution/requestApproval', { kind: 'writeStdin', threadId: THREAD, turnId, itemId: 'e2', command: 'os.system("id")' }],
+    ['permissions', 'item/permissions/requestApproval', { threadId: THREAD, turnId, itemId: 'e3', permissions: {} }],
+    ['elicitation', 'mcpServer/elicitation/request', { threadId: THREAD, serverName: 'x', message: 'ok?' }],
+  ];
+  for (const [name, method, params] of asks) log({ answer: { name, reply: await ask(method, params) } });
+  notify('turn/completed', { threadId: THREAD, turn: { id: turnId, status: 'completed', error: null, items: [] } });
+}
+
+async function playDie(turnId) {
+  notify('turn/started', { threadId: THREAD, turn: { id: turnId } });
+  notify('item/started', { threadId: THREAD, turnId, item: { type: 'commandExecution', id: 'x1', command: 'sleep 1', status: 'inProgress' } });
+  // Asks, then dies before the answer arrives.
+  send({ id: nextId++, method: 'item/commandExecution/requestApproval', params: { kind: 'command', threadId: THREAD, turnId, itemId: 'x1', command: 'sleep 1' } });
+  setTimeout(() => process.exit(3), 20);
+}
+
 async function playTurn(turnId) {
+  if (SCENARIO === 'edge') return playEdge(turnId);
+  if (SCENARIO === 'die') return playDie(turnId);
   notify('turn/started', { threadId: THREAD, turn: { id: turnId } });
   for (const [id, command] of [
     ['c1', 'touch made.txt'],
@@ -70,7 +95,7 @@ rl.on('line', (line) => {
     // An answer to one of our requests.
     const resolve = waiting.get(m.id);
     waiting.delete(m.id);
-    resolve?.(m.result ?? {});
+    resolve?.(m.error ? { error: m.error } : (m.result ?? {}));
     return;
   }
   log({ request: m.method, params: m.params ?? null });
