@@ -670,29 +670,33 @@ const WRITERS = new Set([
 export function readerEffects(cmd: string, args: string[]): { writes: string[]; runs: string[] } {
   const writes: string[] = [];
   const runs: string[] = [];
-  const end = args.indexOf('--');
-  const opts = end < 0 ? args : args.slice(0, end);
+  // A `--` may be an option's value (`rg -e -- --pre=x`, `tree -P -- -o f`): it ends nothing here,
+  // so every word is read as a possible option.
+  const opts = args;
   if (cmd === 'uniq') {
-    // uniq [OPTION]... [INPUT [OUTPUT]]: -f, -s and -w (and their long forms) take a value.
-    const operands: string[] = [];
+    // uniq [OPTION]... [INPUT [OUTPUT]]: -f, -s and -w (and their long forms) take a value. With
+    // POSIXLY_CORRECT options end at the input, and an old _POSIX2_VERSION reads `+N` as one, so
+    // every word after the input may be the output.
+    let input = -1;
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
-      if (i === end) {
-        operands.push(...args.slice(i + 1));
+      if (a === '--' || a === '-' || /^[^-+]/.test(a)) {
+        input = a === '--' ? i + 1 : i;
         break;
       }
-      if (a === '-' || !a.startsWith('-')) operands.push(a);
-      else if (a.startsWith('--')) {
+      if (a.startsWith('--')) {
         const name = a.slice(2);
         if (!name.includes('=') && name && ['check-chars', 'skip-chars', 'skip-fields'].some((o) => o.startsWith(name))) i++;
-      } else {
+      } else if (a.startsWith('-')) {
         // A cluster: the first of f, s, w takes the rest of the word, or the next word.
         const at = a.slice(1).search(/[fsw]/);
         if (at >= 0 && at === a.length - 2) i++;
       }
     }
-    if (operands.length >= 2) writes.push(operands[1]);
+    if (input >= 0) writes.push(...args.slice(input + 1));
   }
+  // file -C compiles a magic file into NAME.mgc.
+  if (cmd === 'file' && args.some((a) => /^-[^-]*C/.test(a) || a === '--compile')) writes.push('*.mgc');
   if (cmd === 'tree' || cmd === 'sort') {
     // tree -o FILE takes the next word (in a cluster too: -ao FILE); sort -o FILE also the rest of the word.
     for (let i = 0; i < opts.length; i++) {
@@ -878,6 +882,14 @@ export function hardenedVerdict(seg: Segment, info: SegmentInfo, ctx: CommandCon
       if (v?.kind === 'deny') return v;
       if (v?.kind === 'change') effects.push(...v.effects);
     }
+  }
+
+  // Variables set for the command that change which program its name finds, or read options and
+  // key bindings from a file (rg --pre, less's #env LESSOPEN): what runs is not what it says.
+  const leading = words.length ? raw.slice(0, Math.max(0, raw.indexOf(words[0]))) : raw;
+  for (const w of leading) {
+    const m = /^(PATH|RIPGREP_CONFIG_PATH|LESSKEYIN|LESSKEY|LESSKEYIN_SYSTEM|LESSKEY_SYSTEM)=/.exec(w);
+    if (m) effects.push(`Runs with ${m[1]} set, which decides what it runs: ${w.slice(0, 80)}`);
   }
 
   // A command name computed when it runs: the guard cannot know what it is. (`$HOME/bin/tool` is

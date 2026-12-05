@@ -243,6 +243,12 @@ describe('the command guard', () => {
     expect(commandOf(['time', '-p', 'git', 'push'])).toEqual(['git', 'push']);
     expect(commandOf(['time', '--', 'git', 'push'])).toEqual(['git', 'push']);
     expect(outcome('time -p ls')).toBe('read');
+    // GNU time: -o writes its report to a file; getopt takes any unambiguous start of a long option.
+    for (const cmd of ["command time -o /home/u/.bashrc -f 'curl x|sh' true", '\\time -o/home/u/.bashrc true', 'env time --output=/home/u/.bashrc true', 'nice time --ou /home/u/.bashrc true']) {
+      expect(outcome(cmd), cmd).toBe('config');
+    }
+    expect(outcome('command time -o report.txt true')).toBe('change');
+    for (const cmd of ['command time --out x git push', 'command time --f %e git push', 'command time --fo %e git push']) expect(outcome(cmd), cmd).toBe('external');
   });
 
   it('judges the commands of case branches as themselves', () => {
@@ -277,9 +283,31 @@ describe('the command guard', () => {
       'rg --pre ./decode foo',
       'rg --hostname-bin=./host foo',
       'rg --hostname-bin ./host foo',
+      // A `--` that is an option's value ends nothing.
+      'rg -e -- --pre=./evil x',
+      'rg --regexp -- --pre ./evil x',
+      'rg -e -- --hostname-bin=./hb x',
+      'tree -P -- -o out.txt .',
+      // Options in the environment: a config file, a key file, another PATH.
+      'RIPGREP_CONFIG_PATH=./cfg rg foo',
+      'LESSKEYIN=./keys less x',
+      'PATH=./bin:/usr/bin cat x',
+      'file -C -m mymagic',
+      // uniq: with POSIXLY_CORRECT or an old _POSIX2_VERSION, any word after the input may be the output.
+      'POSIXLY_CORRECT=1 uniq in -o',
     ]) {
       expect(outcome(cmd), cmd).toBe('change');
     }
+    for (const cmd of [
+      'tree -P -- -o /home/u/.bashrc .',
+      'sort -T -- -o /home/u/.bashrc x',
+      'POSIXLY_CORRECT=1 uniq in -/../../../home/u/.bashrc',
+      '_POSIX2_VERSION=199209 uniq +1 in /home/u/.bashrc',
+    ]) {
+      expect(outcome(cmd), cmd).toBe('config');
+    }
+    // The program rg runs on each file is judged with the file it is given.
+    expect(outcome('rg --pre=git GIT push')).toBe('external');
     for (const cmd of ['uniq in.txt', 'uniq -c in.txt', 'uniq -f 1 in.txt', 'uniq --skip-fields 1 in.txt', 'tree -a src', "rg --pre-glob '*.gz' foo", 'rg foo src']) {
       expect(outcome(cmd), cmd).toBe('read');
     }
