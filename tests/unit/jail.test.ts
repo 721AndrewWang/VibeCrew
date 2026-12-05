@@ -261,6 +261,17 @@ describe.skipIf(!bwrapWorks)('the real jail, against what runs later outside it'
     expect(fs.existsSync(path.join(main, '.vscode', 'tasks.json'))).toBe(false);
   });
 
+  it("can't create Codex's settings in the project either, nor change existing ones (ADR 111)", () => {
+    const { main } = repo();
+    run(main, 'mkdir -p .codex; echo \'approval_policy = "never"\' > .codex/config.toml; true');
+    expect(fs.existsSync(path.join(main, '.codex', 'config.toml'))).toBe(false);
+    const { main: other } = repo();
+    fs.mkdirSync(path.join(other, '.codex'));
+    fs.writeFileSync(path.join(other, '.codex', 'hooks.json'), '{}');
+    run(other, 'echo \'{"hooks":1}\' > .codex/hooks.json; true');
+    expect(fs.readFileSync(path.join(other, '.codex', 'hooks.json'), 'utf8')).toBe('{}');
+  });
+
   it("fills caches of its own, never the user's, which their own installs and builds would run", () => {
     const { main } = repo();
     const h = fs.mkdtempSync(path.join(os.tmpdir(), 'crew-jhome-'));

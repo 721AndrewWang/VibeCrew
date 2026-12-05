@@ -229,7 +229,7 @@ function networkScript(n: NonNullable<JailOptions['network']>): string {
  * git (safeGit locateRepo) and hide a parent's. So in a project without git, the jail can make a
  * .git of its own; Crew's git ignores its fsmonitor and hooks, the user's own git would not.
  */
-const MAKE_EMPTY = ['.claude', '.vscode'];
+const MAKE_EMPTY = ['.claude', '.codex', '.vscode'];
 
 const isLink = (p: string) => {
   try {
@@ -496,7 +496,7 @@ export function repoTop(dir: string, home = os.homedir()): string {
  * settings. Git in the jail still reads; what it would write (its index) it can't.
  */
 export function protectedIn(top: string): { protect: string[]; gitFolders: string[]; linked: string[] } {
-  const protect = ['.git', '.claude', '.mcp.json', '.vscode', '.idea', '.envrc'].map((rel) => path.join(top, rel));
+  const protect = ['.git', '.claude', '.codex', '.mcp.json', '.vscode', '.idea', '.envrc'].map((rel) => path.join(top, rel));
   // Of those, the links: their names can't be protected, so the project comes back read only.
   const linked = protect.filter(isLink);
   const gitFolders: string[] = [];
