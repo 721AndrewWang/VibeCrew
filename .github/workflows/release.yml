@@ -22,6 +22,12 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # The same test environment as CI's check job (ci.yml), so the suite runs here as it does there:
+      # the real Claude Code CLI for the tests that drive it (no account involved), and the sandbox's tools.
+      - run: npm install -g @anthropic-ai/claude-code
+      - run: sudo apt-get install -y bubblewrap socat passt
+      - name: Let the command sandbox create its nested user namespace
+        run: bash scripts/ci-sandbox.sh
       - run: git config --global user.name ci && git config --global user.email ci@example.com
       - name: Check that the tag matches package.json
         run: |
