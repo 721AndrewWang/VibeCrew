@@ -580,6 +580,11 @@ function openExternal(url) {
 function initialBounds() {
   const b = state.bounds;
   if (b?.width && b.height) {
+    // A size saved without a place (older state files): the size, if it fits; the system places it.
+    if (typeof b.x !== 'number' || typeof b.y !== 'number') {
+      const area = screen.getPrimaryDisplay().workAreaSize;
+      if (b.width <= area.width && b.height <= area.height) return { width: b.width, height: b.height };
+    }
     const visible = screen.getAllDisplays().some((d) => {
       const a = d.workArea;
       return b.x < a.x + a.width - 100 && b.x + b.width > a.x + 100 && b.y < a.y + a.height - 100 && b.y + b.height > a.y;
