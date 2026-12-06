@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Three more tech-style app icons, and a new default.** Settings → Appearance → App icon adds Circuit C (a C traced like a circuit board, with pads at both ends), Signal C (the same trace with a signal line inside) and Angular C (a chamfered C with a cursor block); there are now nine, in two rows of five. Circuit C is the default for new installs and the AppImage; a logo you already picked stays.
+
 ## [0.3.0] - 2026-12-05
 
 ### Security

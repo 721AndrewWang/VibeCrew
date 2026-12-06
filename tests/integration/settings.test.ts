@@ -14,9 +14,9 @@ const text = async (url: string) => (await fetch(crew.base + url)).text();
 const bytes = async (url: string) => Buffer.from(await (await fetch(crew.base + url)).arrayBuffer());
 
 describe('the logo', () => {
-  it('defaults to C and serves it as the favicon', async () => {
-    expect((await crew.api('GET', '/bootstrap')).settings.logo).toBe('c');
-    expect(await text('/icon.svg')).toContain('M85.1 44.9A27 27 0 1 0 85.1 83.1');
+  it('defaults to Circuit C and serves it as the favicon', async () => {
+    expect((await crew.api('GET', '/bootstrap')).settings.logo).toBe('circuit');
+    expect(await text('/icon.svg')).toContain('M83 38H64A26 26 0 0 0 64 90H83');
   });
 
   it('switches every icon the server hands out, and persists', async () => {

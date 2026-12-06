@@ -117,7 +117,7 @@ This builds `~/Applications/Crew.AppImage` and registers the app menu entry and 
 - **Updating**: after changing the code, run `npm run desktop:install` again. If Crew is running in the tray, "Quit" from the tray first and reopen it to pick up the new version (the installer reminds you).
 - **Uninstalling**: `npm run desktop:uninstall` (keeps the data in `~/.crew` and your projects).
 - **Logs**: `~/.crew/logs/server.log`, which you can also open from the tray menu.
-- **Changing the icon**: "Settings → Appearance → App icon" offers 6 logos; the icon in the window, tray and Dock changes with it (the Dock sometimes refreshes only after reopening the app or logging in again).
+- **Changing the icon**: "Settings → Appearance → App icon" offers 9 logos; the icon in the window, tray and Dock changes with it (the Dock sometimes refreshes only after reopening the app or logging in again).
 - **Other commands**: `npm run desktop` runs the desktop app straight from source; `npm run desktop:pack` only packages into `release/`; logo shapes are defined in `shared/logos.ts`, and after changing them run `npm run icons` to regenerate icons in every size.
 
 ### About the sandbox
