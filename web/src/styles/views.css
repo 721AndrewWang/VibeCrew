@@ -1864,9 +1864,10 @@
   transform: scale(1.04);
 }
 
+/* Two rows of five, so nine choices leave the description beside them room. */
 .logo-choices {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
   gap: 6px;
 }
 
@@ -1908,9 +1909,10 @@
   transform: scale(1.04);
 }
 
-/* All six in one row on a phone. */
+/* Narrower choices on a phone, so five fit in a row. */
 @media (max-width: 640px) {
   .logo-choices {
+    grid-template-columns: repeat(5, auto);
     gap: 2px;
   }
 

@@ -7,8 +7,8 @@ test('picking a logo changes the app, the tab icon and what the server serves', 
   await page.goto(crew.base);
   await page.locator('.sb-nav-item[title="Settings"]').click();
   const choices = page.locator('.logo-choice');
-  await expect(choices).toHaveCount(6);
-  await expect(page.locator('.logo-choice[aria-checked="true"]')).toContainText('Letter C');
+  await expect(choices).toHaveCount(9);
+  await expect(page.locator('.logo-choice[aria-checked="true"]')).toContainText('Circuit C');
 
   await choices.filter({ hasText: 'Code brackets' }).click();
   await expect(page.locator('.logo-choice[aria-checked="true"]')).toContainText('Code brackets');

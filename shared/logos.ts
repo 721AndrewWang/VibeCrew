@@ -10,6 +10,30 @@ export const LOGOS = [
     glyph: '<path d="M85.1 44.9A27 27 0 1 0 85.1 83.1" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round"/>',
   },
   {
+    id: 'circuit',
+    name: 'Circuit C',
+    glyph:
+      '<path d="M83 38H64A26 26 0 0 0 64 90H83" fill="none" stroke="currentColor" stroke-width="12"/>' +
+      '<circle cx="90" cy="38" r="9" fill="currentColor"/><circle cx="90" cy="90" r="9" fill="currentColor"/>' +
+      '<circle cx="68" cy="64" r="7" fill="currentColor"/>',
+  },
+  {
+    id: 'signal',
+    name: 'Signal C',
+    glyph:
+      '<path d="M84 38H64A26 26 0 0 0 64 90H84" fill="none" stroke="currentColor" stroke-width="11"/>' +
+      '<circle cx="92" cy="38" r="8" fill="none" stroke="currentColor" stroke-width="5"/>' +
+      '<circle cx="92" cy="90" r="8" fill="none" stroke="currentColor" stroke-width="5"/>' +
+      '<path d="M64 64H80" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><circle cx="88" cy="64" r="6" fill="currentColor"/>',
+  },
+  {
+    id: 'chip',
+    name: 'Angular C',
+    glyph:
+      '<path d="M92 46 80 34H50L34 50V78L50 94H80L92 82" fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="square"/>' +
+      '<rect x="58" y="57" width="22" height="14" fill="currentColor"/>',
+  },
+  {
     id: 'orbit',
     name: 'Orbit crew',
     glyph:
@@ -48,7 +72,7 @@ export const LOGOS = [
 
 export type LogoId = (typeof LOGOS)[number]['id'];
 
-export const DEFAULT_LOGO: LogoId = 'c';
+export const DEFAULT_LOGO: LogoId = 'circuit';
 
 export function isLogoId(v: unknown): v is LogoId {
   return LOGOS.some((l) => l.id === v);
