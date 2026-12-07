@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CircleSlash,
   Clock,
+  Eye,
   FileCode2,
   FileText,
   Film,
@@ -23,12 +24,14 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { type CSSProperties, memo, type ReactNode, useState } from 'react';
+import { type CSSProperties, memo, type ReactNode, useMemo, useState } from 'react';
 import { notAFile } from '../../../shared/defaults';
 import type { ApprovalPart, Attachment, Bot, Chat, ChatMessage, MessagePart, ToolPart } from '../../../shared/types';
 import { api } from '../api';
+import { locateTool, relToRoot } from '../peek';
 import { chatProjectId, focusTurn, openFileInEditor, openModal, setView, toast, useStore } from '../store';
 import { cx, fmtClock, fmtDuration, modelLabel, plural, toolDuration, toolInfo, withoutUntrustedTags } from '../utils';
+import { CodePeek } from './CodePeek';
 import { Markdown } from './Markdown';
 import { ReplyKindLabel, ReportDetails } from './ReportDetails';
 import { SpeculationNotice } from './SpeculativeBar';
@@ -154,7 +157,13 @@ export function AttachmentChips({ items, onRemove, projectId }: { items: Attachm
 
 // ---------------------------------------------------------------- tools
 
-function ToolDetail({ part, root }: { part: ToolPart; root?: string }) {
+/** Where the bot worked: the project (or workspace) its files are read from, and that project's folder. */
+interface Where {
+  root?: string;
+  projectId?: string | null;
+}
+
+function ToolDetail({ part, root, projectId }: { part: ToolPart } & Where) {
   const input = part.input || {};
   let body: ReactNode = null;
   if (part.name === 'Bash') body = <pre className="tool-code">$ {input.command}</pre>;
@@ -190,15 +199,24 @@ function ToolDetail({ part, root }: { part: ToolPart; root?: string }) {
   } else if (Object.keys(input).length) {
     body = <pre className="tool-code">{JSON.stringify(input, null, 2).slice(0, 3000)}</pre>;
   }
-  const fp = input.file_path as string | undefined;
-  const projectId = useStore((s) => (s.activeChatId ? chatProjectId(s.chats[s.activeChatId], s.projects) : null));
+  // The file this call read or changed, when it is one of the project's.
+  const file = typeof input.file_path === 'string' ? relToRoot(input.file_path, root) : null;
+  const [peeking, setPeeking] = useState(false);
+  // What the call did is checked against the file only once it has been done.
+  const locate = useMemo(() => (part.status === 'done' ? (content: string) => locateTool(part.name, part.input, content) : undefined), [part.status, part.name, part.input]);
   return (
     <div className="tool-detail">
-      {fp && projectId && root && fp.startsWith(root) && (
-        <button className="btn sm ghost" onClick={() => openFileInEditor(projectId, fp.slice(root.length + 1))}>
-          <FileCode2 size={13} /> Open in editor
-        </button>
+      {file && projectId && (
+        <div className="tool-file">
+          <button className={cx('btn sm ghost', peeking && 'on')} aria-expanded={peeking} onClick={() => setPeeking(!peeking)} title="Show the file as it is on disk now, here">
+            <Eye size={13} /> Peek
+          </button>
+          <button className="btn sm ghost" onClick={() => openFileInEditor(projectId, file)}>
+            <FileCode2 size={13} /> Open in editor
+          </button>
+        </div>
       )}
+      {file && projectId && peeking && <CodePeek key={`${projectId}:${file}`} projectId={projectId} path={file} locate={locate} onClose={() => setPeeking(false)} />}
       {body}
       {part.result !== undefined && part.result !== '' && (
         <>
@@ -234,7 +252,7 @@ function TodoList({ todos }: { todos: { content: string; status: string; activeF
   );
 }
 
-function ToolRow({ part, root }: { part: ToolPart; root?: string }) {
+function ToolRow({ part, root, projectId }: { part: ToolPart } & Where) {
   const [open, setOpen] = useState(false);
   const info = toolInfo(part.name, part.input, root);
   if (part.name === 'TodoWrite' && Array.isArray(part.input?.todos)) {
@@ -264,12 +282,12 @@ function ToolRow({ part, root }: { part: ToolPart; root?: string }) {
           {part.status !== 'running' && <span className="tool-dur">{toolDuration(part)}</span>}
         </span>
       </button>
-      {open && <ToolDetail part={part} root={root} />}
+      {open && <ToolDetail part={part} root={root} projectId={projectId} />}
     </div>
   );
 }
 
-function ToolGroup({ parts, live, root }: { parts: ToolPart[]; live: boolean; root?: string }) {
+function ToolGroup({ parts, live, root, projectId }: { parts: ToolPart[]; live: boolean } & Where) {
   const [open, setOpen] = useState<boolean | null>(null);
   const expanded = open ?? live;
   const edits = new Set(parts.filter((p) => ['Edit', 'Write', 'MultiEdit'].includes(p.name)).map((p) => p.input?.file_path)).size;
@@ -291,7 +309,7 @@ function ToolGroup({ parts, live, root }: { parts: ToolPart[]; live: boolean; ro
       {expanded && (
         <div className="tool-list">
           {visible.map((p) => (
-            <ToolRow key={p.id} part={p} root={root} />
+            <ToolRow key={p.id} part={p} root={root} projectId={projectId} />
           ))}
         </div>
       )}
@@ -479,6 +497,7 @@ export const BotMessage = memo(function BotMessage({
   showHead,
   names,
   root,
+  projectId,
   label,
 }: {
   msg: ChatMessage;
@@ -486,12 +505,16 @@ export const BotMessage = memo(function BotMessage({
   bot?: Bot;
   showHead: boolean;
   names: string[];
+  /** The folder of the project the bot worked in. */
   root?: string;
+  /** That project, when it is not the chat's own (a Worker's workspace). */
+  projectId?: string;
   /** Who speaks when it is not a bot (the Watchdog). */
   label?: string;
 }) {
   const live = msg.status === 'streaming';
-  const workProjectId = useStore((s) => chatProjectId(chat, s.projects));
+  const chatProject = useStore((s) => chatProjectId(chat, s.projects));
+  const workProjectId = projectId ?? chatProject;
   const blocks = groupParts(msg.parts || []);
   const hasText = (msg.parts || []).some((p) => p.type === 'text' && p.text.trim());
   const by = msg.trigger?.type === 'mention' && msg.trigger.by ? useStore.getState().bots[msg.trigger.by]?.name : null;
@@ -521,11 +544,11 @@ export const BotMessage = memo(function BotMessage({
         )}
         {blocks.map((b) =>
           b.kind === 'tools' ? (
-            <ToolGroup key={b.key} parts={b.parts} live={live} root={root} />
+            <ToolGroup key={b.key} parts={b.parts} live={live} root={root} projectId={workProjectId} />
           ) : b.part.type === 'text' ? (
             b.part.text.trim() ? (
               <div key={b.index} className="bubble bot-bubble">
-                <Markdown text={b.part.text} names={names} projectId={workProjectId} />
+                <Markdown text={b.part.text} names={names} projectId={workProjectId} root={root} />
               </div>
             ) : null
           ) : b.part.type === 'thinking' ? (
@@ -540,7 +563,7 @@ export const BotMessage = memo(function BotMessage({
           ) : b.part.type === 'approval' ? (
             <ApprovalCard key={b.part.id} part={b.part} />
           ) : b.part.type === 'tool' ? (
-            <ToolRow key={b.part.id} part={b.part} root={root} />
+            <ToolRow key={b.part.id} part={b.part} root={root} projectId={workProjectId} />
           ) : null,
         )}
         {live && !hasText && !(msg.parts || []).length && (

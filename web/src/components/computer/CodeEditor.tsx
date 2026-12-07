@@ -10,7 +10,7 @@ import { basicSetup } from 'codemirror';
 import { useEffect, useRef } from 'react';
 import { useDarkMode } from './theme';
 
-function languageFor(path: string): Extension {
+export function languageFor(path: string): Extension {
   const ext = path.split('.').pop()?.toLowerCase() || '';
   switch (ext) {
     case 'html':
@@ -45,13 +45,13 @@ function languageFor(path: string): Extension {
   }
 }
 
-const baseTheme = EditorView.theme({
+export const baseTheme = EditorView.theme({
   '&': { height: '100%', fontSize: '12.5px' },
   '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.6' },
   '.cm-gutters': { border: 'none' },
 });
 
-const lightTheme = EditorView.theme({
+export const lightTheme = EditorView.theme({
   '&': { backgroundColor: 'var(--bg-elev)' },
   '.cm-gutters': { backgroundColor: 'var(--bg-elev)', color: 'var(--text-3)' },
   '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'rgba(10,132,255,0.06)' },

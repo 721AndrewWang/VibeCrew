@@ -252,7 +252,7 @@ export function AgentLogDialog({ chatId, workerId, onClose }: { chatId: string; 
                 Handled {m.batch.length} event{m.batch.length === 1 ? '' : 's'}: {m.batch.join(', ')}
               </div>
             ) : null}
-            <BotMessage msg={m} chat={chat} bot={bots[m.botId || '']} showHead names={names} root={root} />
+            <BotMessage msg={m} chat={chat} bot={bots[m.botId || '']} showHead names={names} root={root} projectId={(root && w?.projectId) || undefined} />
           </div>
         ))}
       </div>

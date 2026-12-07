@@ -533,6 +533,11 @@ export class FakeSession implements AgentSession {
           return r.text;
         }).catch(() => {});
         await streamText(summary ? `\n\n${summary.split('\n')[0]}` : "\n\nI couldn't check it.");
+      } else if (/\bcite\b/i.test(ask)) {
+        // The demo bot points at code: a file and line as inline code and as a Markdown link, a bare file name, a name that only looks like one, and a file that isn't there.
+        await streamText(
+          'The title is set at `index.html:6`, the button is in [index.html:14](index.html#L14), `styles.css` holds the look (no `console.log` anywhere), and `no-such-file.ts:3` is where tests would go.',
+        );
       } else if (prompt.includes('## Changes to review')) {
         // A blind review: a table and the verdict line. REFUTE_ME in the change makes it refute one claim.
         const refute = prompt.includes('REFUTE_ME');
@@ -582,9 +587,11 @@ export class FakeSession implements AgentSession {
           const name = this.cfg.role === 'worker' && !/conflict/i.test(ask) ? `crew-demo-${(++fakeCounter).toString(36)}.md` : 'crew-demo.md';
           const file = path.join(this.cfg.cwd, name);
           await runTool('Bash', { command: 'ls -la', description: 'List project files' }, () => 'total 8\n(demo output)');
-          await runTool('Write', { file_path: file, content: `# Demo\n\nWritten by ${this.botName} at ${new Date().toLocaleString('en-US')}.\n\nRequest: ${prompt.slice(0, 200)}\n` }, () => {
+          // Written as the call says: the text is made once (the time in it would differ a moment later).
+          const content = `# Demo\n\nWritten by ${this.botName} at ${new Date().toLocaleString('en-US')}.\n\nRequest: ${prompt.slice(0, 200)}\n`;
+          await runTool('Write', { file_path: file, content }, () => {
             hooks.beforeEdit(file);
-            fs.writeFileSync(file, `# Demo\n\nWritten by ${this.botName} at ${new Date().toLocaleString('en-US')}.\n\nRequest: ${prompt.slice(0, 200)}\n`);
+            fs.writeFileSync(file, content);
             return `File created successfully at: ${file}`;
           });
         }

@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Code peek: check what a bot says about code against the code, without leaving the chat.** A file named in a bot's reply, as inline code (`src/app.ts:42`, `src/app.ts:42-50`) or as a Markdown link (`[app.ts:42](src/app.ts#L42)`), opens below that paragraph as a peek like an editor's: the file as it is on disk right now, read only, with real line numbers, the line in question marked and centred, and kept current as the file changes. A line the file doesn't have, or a file that isn't there, is said so. Escape closes it; its title, a double click on a line, or Ctrl/Cmd+click on the reference opens the editor there. An expanded Read, Edit or Write call gets a **Peek** button that also checks the call against the disk: **In the file now** when the file has the edit's new text and no longer the text it replaced, **Not in the file now** when the new text isn't there (changed again, undone, or never made), and nothing when that can't be told. A Worker's transcript and report read the Worker's own workspace. A bare name such as `console.log` is a reference only when the project has that file, and an absolute path only when it is inside the project. Limits: files over 2 MB and binary files aren't shown; a Codex bot's edits carry no text to check, so they get the peek without the verdict; a file inside a folder Crew doesn't watch (`node_modules`, `dist`…) is read once and not followed.
+
 ## [0.3.0] - 2026-12-05
 
 ### Security
