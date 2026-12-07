@@ -52,7 +52,9 @@ import {
   gitStatus,
   HttpError,
   listDir,
+  MAX_PEEKED,
   openExistingProject,
+  projectFileStamp,
   projectTemplates,
   readProjectFile,
   resolveInProject,
@@ -710,7 +712,10 @@ export function apiRouter() {
       ),
     );
   });
-  r.get('/projects/:id/file', (req, res) => res.json(readProjectFile(getProject(req.params.id), str(req.query.path))));
+  // `peek`: read only to be looked at (a code peek), so a larger file is still read.
+  r.get('/projects/:id/file', (req, res) => res.json(readProjectFile(getProject(req.params.id), str(req.query.path), req.query.peek === '1' ? MAX_PEEKED : undefined)));
+  // Whether a file changed since it was read, for what the watcher doesn't watch (node_modules, dist…).
+  r.get('/projects/:id/file-stamp', (req, res) => res.json({ stamp: projectFileStamp(getProject(req.params.id), str(req.query.path)) }));
   r.put('/projects/:id/file', (req, res) => {
     const project = getProject(req.params.id);
     noteEditorWrite(project.id, str(req.body?.path));

@@ -24,11 +24,11 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { type CSSProperties, memo, type ReactNode, useMemo, useState } from 'react';
+import { type CSSProperties, Fragment, memo, type ReactNode, useMemo, useState } from 'react';
 import { notAFile } from '../../../shared/defaults';
 import type { ApprovalPart, Attachment, Bot, Chat, ChatMessage, MessagePart, ToolPart } from '../../../shared/types';
 import { api } from '../api';
-import { locateTool, relToRoot } from '../peek';
+import { locateTool, toolFile } from '../peek';
 import { chatProjectId, focusTurn, openFileInEditor, openModal, setView, toast, useStore } from '../store';
 import { cx, fmtClock, fmtDuration, modelLabel, plural, toolDuration, toolInfo, withoutUntrustedTags } from '../utils';
 import { CodePeek } from './CodePeek';
@@ -167,23 +167,30 @@ function ToolDetail({ part, root, projectId }: { part: ToolPart } & Where) {
   const input = part.input || {};
   let body: ReactNode = null;
   if (part.name === 'Bash') body = <pre className="tool-code">$ {input.command}</pre>;
-  else if (part.name === 'Edit') {
+  else if (part.name === 'Edit' || (part.name === 'MultiEdit' && Array.isArray(input.edits))) {
+    // What was there and what replaced it; several edits of one call one after the other.
+    const edits: { old_string?: unknown; new_string?: unknown }[] = part.name === 'Edit' ? [input] : input.edits;
     body = (
       <pre className="tool-code diff">
-        {String(input.old_string || '')
-          .split('\n')
-          .map((l, i) => (
-            <div key={`o${i}`} className="del">
-              - {l}
-            </div>
-          ))}
-        {String(input.new_string || '')
-          .split('\n')
-          .map((l, i) => (
-            <div key={`n${i}`} className="add">
-              + {l}
-            </div>
-          ))}
+        {edits.map((e, n) => (
+          <Fragment key={n}>
+            {n > 0 && <div className="gap">⋯</div>}
+            {String(e?.old_string || '')
+              .split('\n')
+              .map((l, i) => (
+                <div key={`o${i}`} className="del">
+                  - {l}
+                </div>
+              ))}
+            {String(e?.new_string || '')
+              .split('\n')
+              .map((l, i) => (
+                <div key={`n${i}`} className="add">
+                  + {l}
+                </div>
+              ))}
+          </Fragment>
+        ))}
       </pre>
     );
   } else if (part.name === 'Write') {
@@ -200,7 +207,7 @@ function ToolDetail({ part, root, projectId }: { part: ToolPart } & Where) {
     body = <pre className="tool-code">{JSON.stringify(input, null, 2).slice(0, 3000)}</pre>;
   }
   // The file this call read or changed, when it is one of the project's.
-  const file = typeof input.file_path === 'string' ? relToRoot(input.file_path, root) : null;
+  const file = toolFile(input.file_path, root);
   const [peeking, setPeeking] = useState(false);
   // What the call did is checked against the file only once it has been done.
   const locate = useMemo(() => (part.status === 'done' ? (content: string) => locateTool(part.name, part.input, content) : undefined), [part.status, part.name, part.input]);

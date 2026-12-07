@@ -103,8 +103,11 @@ export interface Located {
 
 /**
  * As compared. A tool's input and the file it made differ in ways that are not a different edit:
- * the file may have Windows line ends and a byte order mark, and Claude Code drops spaces at the
- * ends of the lines it writes and keeps the file's own style of quotes.
+ * the file may have Windows line ends and a byte order mark, and Claude Code keeps the file's own
+ * style of quotes (straight ones in the input find curly ones in the file, which stay curly) and
+ * drops spaces at the ends of the lines it writes, except in Markdown. Seen with Claude Code
+ * 2.1.334: there the input Crew is given already has those spaces dropped, so either way the two
+ * agree once line ends are trimmed on both sides.
  */
 function plain(text: string): string {
   return text
@@ -180,4 +183,69 @@ export function locateTool(name: string, input: unknown, file: string): Located 
     default:
       return {};
   }
+}
+
+/**
+ * The project file a tool call names: Claude Code gives an absolute path, which must be inside the
+ * project folder; Codex may give one relative to it.
+ */
+export function toolFile(filePath: unknown, root: string | undefined): string | null {
+  if (typeof filePath !== 'string' || !filePath || !root) return null;
+  return projectPath(filePath, root) || null;
+}
+
+/**
+ * A file larger than an editor takes (2 MB), or with more lines than this, is shown in part. Up to
+ * there a peek shows the whole file, to scroll and search through.
+ */
+const WHOLE_CHARS = 2 * 1024 * 1024;
+const WHOLE_LINES = 100_000;
+/** That part: this many lines before and after the place. */
+const AROUND = 1000;
+/** A longer line is cut: an editor draws a line whole, and a minified file is one line. */
+const LINE_CHARS = 2000;
+
+export interface PeekWindow {
+  /** The text to show. */
+  text: string;
+  /** The file's line number of the text's first line. */
+  first: number;
+  /** The file's lines, as a person counts them: the line break ending the last line starts no new one. */
+  total: number;
+  /** Only a part of the file is shown. */
+  partial: boolean;
+  /** Some lines were cut short. */
+  cut: boolean;
+}
+
+/** What a peek shows of a file: all of it, or for a very long one the lines around the place. */
+export function windowOf(content: string, line: number | undefined, endLine?: number): PeekWindow {
+  // Lines as the editor and the line numbers of an edit count them: a lone "\r" ends a line too.
+  const lines = content.split(/\r\n?|\n/);
+  const total = content === '' ? 0 : /[\r\n]$/.test(content) ? lines.length - 1 : lines.length;
+  let cut = false;
+  const short = (l: string) => {
+    if (l.length <= LINE_CHARS) return l;
+    cut = true;
+    return `${l.slice(0, LINE_CHARS)} …`;
+  };
+  if (total <= WHOLE_LINES && content.length <= WHOLE_CHARS) {
+    const text = lines.some((l) => l.length > LINE_CHARS) ? lines.map(short).join('\n') : content;
+    return { text, first: 1, total, partial: false, cut };
+  }
+  const start = Math.min(line || 1, total);
+  const end = Math.min(Math.max(endLine || start, start), total);
+  const from = line ? Math.max(1, start - (AROUND - 1)) : 1;
+  // A place that spans more than the part shown (a range of a million lines) is shown from its start.
+  const to = Math.min(total, line ? end + AROUND : 2 * AROUND, from + 4 * AROUND - 1);
+  return {
+    text: lines
+      .slice(from - 1, to)
+      .map(short)
+      .join('\n'),
+    first: from,
+    total,
+    partial: true,
+    cut,
+  };
 }

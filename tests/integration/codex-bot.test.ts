@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { locateTool, toolFile } from '../../web/src/peek';
 import { type CrewServer, startServer, tempDir, waitTurn } from '../helpers/server';
 
 const FAKE = path.resolve(import.meta.dirname, '../fixtures/fake-codex-app-server.mjs');
@@ -57,6 +58,11 @@ describe.skipIf(!works)('a bot on Codex', () => {
     expect(reply.parts.some((p: any) => p.type === 'tool' && p.name === 'mcp__crew__chat_history')).toBe(true);
     // The patch, allowed by the gate, was written by the jailed app-server into the project.
     expect(fs.readFileSync(path.join(project, 'notes.md'), 'utf8')).toBe('from codex\n');
+    // The chat's record of the patch says what it wrote, so a peek can check it against the file: it is there.
+    const write = reply.parts.find((p: any) => p.type === 'tool' && p.name === 'Write');
+    expect(write.input.content).toBe('from codex\n');
+    expect(toolFile(write.input.file_path, project)).toBe('notes.md');
+    expect(locateTool(write.name, write.input, fs.readFileSync(path.join(project, 'notes.md'), 'utf8'))).toEqual({ verdict: 'match' });
 
     const stateDir = path.join(crew.home, 'codex', `${chat.id}-${chief.id}`);
     const log = fs

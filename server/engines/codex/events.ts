@@ -1,6 +1,7 @@
 // Codex's app-server notifications as Crew's turn events (ADR 111 phase 4), in the canonical tool
 // vocabulary: a command is Bash, a file change one Edit (or Write, for a new file or a move's target)
-// per file, and a tool (Crew's own, Codex's dynamic tool <server>__<tool>, or an MCP server's) is
+// per file (shown in the chat with what its diff says it did, where that can be read: ./patch.ts,
+// then as Edit, MultiEdit or Write with their text), and a tool (Crew's own, Codex's dynamic tool <server>__<tool>, or an MCP server's) is
 // mcp__<server>__<tool>, as on Claude Code. Its approval requests become the canonical calls Crew's
 // gate decides on, and anything it can't express as one is refused (fail closed). One mapper
 // per session: it remembers file changes for their approvals.
@@ -9,6 +10,7 @@ import type { TurnTokens } from '../../../shared/types';
 import { shellWords } from '../../guard';
 import { scanShell } from '../../hardening/commands';
 import type { CanonicalCall, TurnEvent, TurnResult } from '../types';
+import { shownInput } from './patch';
 
 /**
  * The shells codex-cli wraps a command in, where the system keeps them. Not zsh: it reads a script
@@ -38,6 +40,7 @@ interface Note {
 interface Change {
   path: string;
   kind?: { type?: string; move_path?: string | null };
+  diff?: unknown;
 }
 
 /** Codex's tool output (text items) as the content blocks Crew's chat stream reads. */
@@ -104,7 +107,9 @@ export class CodexEvents {
         this.changes.set(item.id, changes);
         return changes.map((c, i) => {
           const [call] = changeCalls(c);
-          return { t: 'tool_call', id: `${item.id}#${i}`, name: call.name, input: call.input };
+          // For the chat: what the change says it did, where its diff can be read (the gate judges the path alone).
+          const shown = shownInput(c.kind?.type, c.diff);
+          return { t: 'tool_call', id: `${item.id}#${i}`, name: shown?.name ?? call.name, input: { ...call.input, ...shown?.input } };
         });
       }
       case 'dynamicToolCall':
