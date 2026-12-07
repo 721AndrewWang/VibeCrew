@@ -48,7 +48,7 @@ async function playCrew(turnId) {
   const cmd = await ask('item/commandExecution/requestApproval', { kind: 'command', threadId: THREAD, turnId, itemId: 'c1', command: 'ls' });
   log({ decision: { id: 'c1', decision: cmd.decision } });
   notify('item/completed', { threadId: THREAD, turnId, item: { type: 'commandExecution', id: 'c1', command: 'ls', status: 'completed', exitCode: 0, aggregatedOutput: 'notes' } });
-  notify('item/started', { threadId: THREAD, turnId, item: { type: 'fileChange', id: 'f1', status: 'inProgress', changes: [{ path: 'notes.md', kind: { type: 'add' }, diff: '+from codex' }] } });
+  notify('item/started', { threadId: THREAD, turnId, item: { type: 'fileChange', id: 'f1', status: 'inProgress', changes: [{ path: 'notes.md', kind: { type: 'add' }, diff: 'from codex\n' }] } });
   const patch = await ask('item/fileChange/requestApproval', { threadId: THREAD, turnId, itemId: 'f1' });
   log({ decision: { id: 'f1', decision: patch.decision } });
   let wrote = false;
@@ -114,7 +114,7 @@ async function playTurn(turnId) {
       item: { type: 'commandExecution', id, command, status: ran ? 'completed' : 'declined', exitCode: ran ? 0 : null, aggregatedOutput: ran ? 'ran' : '' },
     });
   }
-  notify('item/started', { threadId: THREAD, turnId, item: { type: 'fileChange', id: 'f1', status: 'inProgress', changes: [{ path: 'notes.md', kind: { type: 'add' }, diff: '+hi' }] } });
+  notify('item/started', { threadId: THREAD, turnId, item: { type: 'fileChange', id: 'f1', status: 'inProgress', changes: [{ path: 'notes.md', kind: { type: 'add' }, diff: 'hi\n' }] } });
   const patch = await ask('item/fileChange/requestApproval', { threadId: THREAD, turnId, itemId: 'f1' });
   log({ decision: { id: 'f1', decision: patch.decision } });
   notify('item/completed', { threadId: THREAD, turnId, item: { type: 'fileChange', id: 'f1', status: patch.decision === 'accept' ? 'completed' : 'declined', changes: [] } });

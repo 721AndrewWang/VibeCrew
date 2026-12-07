@@ -104,6 +104,7 @@ export interface FileContent {
   binary?: boolean;
   tooLarge?: boolean;
   size: number;
+  stamp?: string;
 }
 
 export interface GitStatus {
@@ -219,6 +220,10 @@ export const api = {
   removeProject: (id: string) => del(`/api/projects/${id}`),
   tree: (id: string, path = '') => get<TreeEntry[]>(`/api/projects/${id}/tree?path=${q(path)}`),
   file: (id: string, path: string) => get<FileContent>(`/api/projects/${id}/file?path=${q(path)}`),
+  /** A file read only to be looked at: larger files are still read (up to 20 MB). */
+  peekFile: (id: string, path: string) => get<FileContent>(`/api/projects/${id}/file?path=${q(path)}&peek=1`),
+  /** What tells one state of the file from the next; null when it is not there. */
+  fileStamp: (id: string, path: string) => get<{ stamp: string | null }>(`/api/projects/${id}/file-stamp?path=${q(path)}`),
   saveFile: (id: string, path: string, content: string) => put(`/api/projects/${id}/file`, { path, content }),
   rawUrl: (id: string, path: string) => `/api/projects/${id}/raw?path=${q(path)}`,
   docPreview: (id: string, path: string) => get<DocPreviewInfo>(`/api/projects/${id}/doc-preview?path=${q(path)}`),

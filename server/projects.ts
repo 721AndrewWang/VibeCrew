@@ -359,21 +359,43 @@ export function isBinary(buf: Buffer): boolean {
   return false;
 }
 
-export function readProjectFile(project: Project, rel: string): { path: string; content?: string; binary?: boolean; size: number; tooLarge?: boolean } {
-  const abs = resolveInProject(project, rel);
-  let st: fs.Stats | undefined;
+/** What tells one state of a file from the next: when it was written, its size and which file it is. */
+function stampOf(st: fs.Stats): string {
+  return `${st.mtimeMs}:${st.ctimeMs}:${st.size}:${st.ino}`;
+}
+
+function statInProject(abs: string): fs.Stats | undefined {
   try {
-    st = fs.statSync(abs, { throwIfNoEntry: false });
+    return fs.statSync(abs, { throwIfNoEntry: false });
   } catch (e) {
     // A path through a file (a/b where a is a file) isn't there either.
     if ((e as NodeJS.ErrnoException).code !== 'ENOTDIR') throw e;
   }
+}
+
+/** A file's stamp without reading it, or null when there is no such file: cheap enough to ask again and again. */
+export function projectFileStamp(project: Project, rel: string): string | null {
+  const st = statInProject(resolveInProject(project, rel));
+  return st?.isFile() ? stampOf(st) : null;
+}
+
+/** Files larger than this are not read into an editor. */
+const MAX_EDITED = 2 * 1024 * 1024;
+/** A peek only looks, so it reads more (and shows the part in question). */
+export const MAX_PEEKED = 20 * 1024 * 1024;
+
+export function readProjectFile(project: Project, rel: string, max = MAX_EDITED): { path: string; content?: string; binary?: boolean; size: number; tooLarge?: boolean; stamp: string } {
+  const abs = resolveInProject(project, rel);
+  const st = statInProject(abs);
   if (!st) throw new HttpError(404, 'File not found');
   if (st.isDirectory()) throw new HttpError(400, 'This is a folder');
-  if (st.size > 2 * 1024 * 1024) return { path: rel, size: st.size, tooLarge: true };
+  // A pipe or a device has no end to read to.
+  if (!st.isFile()) throw new HttpError(400, 'This is not a file');
+  const stamp = stampOf(st);
+  if (st.size > max) return { path: rel, size: st.size, tooLarge: true, stamp };
   const buf = fs.readFileSync(abs);
-  if (isBinary(buf)) return { path: rel, size: st.size, binary: true };
-  return { path: rel, content: buf.toString('utf8'), size: st.size };
+  if (isBinary(buf)) return { path: rel, size: st.size, binary: true, stamp };
+  return { path: rel, content: buf.toString('utf8'), size: st.size, stamp };
 }
 
 export function writeProjectFile(project: Project, rel: string, content: string) {

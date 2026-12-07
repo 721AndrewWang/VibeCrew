@@ -2263,6 +2263,21 @@ body.resizing iframe {
   flex: none;
 }
 
+.peek-image {
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+  max-height: 290px;
+  /* A checkerboard, so a picture's see-through parts read as that. */
+  background: repeating-conic-gradient(var(--bg-sunken) 0% 25%, transparent 0% 50%) 50% / 16px 16px;
+}
+
+.peek-image img {
+  max-width: 100%;
+  max-height: 274px;
+  object-fit: contain;
+}
+
 .peek-body {
   /* About fourteen lines; a shorter file takes only the room it needs. */
   max-height: 290px;
@@ -2281,6 +2296,10 @@ body.resizing iframe {
 .md a.file-link {
   cursor: pointer;
   text-decoration: underline;
+}
+
+.tool-code.diff .gap {
+  color: var(--text-3);
 }
 
 .tool-file {

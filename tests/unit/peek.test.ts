@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { locateTool, parseFileHref, parseFileRef, relToRoot } from '../../web/src/peek';
+import { locateTool, parseFileHref, parseFileRef, relToRoot, toolFile, windowOf } from '../../web/src/peek';
 
 const ROOT = '/home/me/site';
 
@@ -151,5 +151,72 @@ describe('locateTool: where a tool call touched the file, and whether the file s
     expect(locateTool('Bash', { command: 'ls' }, file)).toEqual({});
     expect(locateTool('Edit', undefined, file)).toEqual({});
     expect(locateTool('Edit', { new_string: 5 }, file)).toEqual({});
+  });
+});
+
+describe('toolFile: the project file a tool call names', () => {
+  it('takes an absolute path inside the project, and a relative one as given (Codex)', () => {
+    expect(toolFile(`${ROOT}/src/a.ts`, ROOT)).toBe('src/a.ts');
+    expect(toolFile('src/a.ts', ROOT)).toBe('src/a.ts');
+    expect(toolFile('./notes.md', ROOT)).toBe('notes.md');
+  });
+  it('takes nothing outside the project', () => {
+    for (const p of ['/etc/hosts', '../x.ts', 'a/../../x.ts', '', 5, undefined]) expect(toolFile(p, ROOT), String(p)).toBeNull();
+    expect(toolFile('src/a.ts', undefined)).toBeNull();
+  });
+});
+
+describe('windowOf: the part of a file a peek shows', () => {
+  const big = Array.from({ length: 120_000 }, (_, i) => `line ${i + 1}`).join('\n');
+
+  it('shows a file of ordinary size whole', () => {
+    expect(windowOf('a\nb\nc\n', 2)).toEqual({ text: 'a\nb\nc\n', first: 1, total: 3, partial: false, cut: false });
+    expect(windowOf('', undefined)).toEqual({ text: '', first: 1, total: 0, partial: false, cut: false });
+  });
+  it('shows the lines around the place in a very long file, under their real numbers', () => {
+    const w = windowOf(big, 20_000, 20_010);
+    expect(w.partial).toBe(true);
+    expect(w.total).toBe(120_000);
+    expect(w.first).toBe(19_001);
+    const lines = w.text.split('\n');
+    expect(lines[0]).toBe('line 19001');
+    expect(lines[20_000 - w.first]).toBe('line 20000');
+    expect(lines.length).toBe(2010);
+    expect(lines[lines.length - 1]).toBe('line 21010');
+  });
+  it('shows the start of a very long file when no place is given, and its end for a place past it', () => {
+    expect(windowOf(big, undefined).first).toBe(1);
+    expect(windowOf(big, undefined).text.split('\n').length).toBe(2000);
+    const past = windowOf(big, 999_999);
+    expect(past.text.split('\n').pop()).toBe('line 120000');
+    // A range wider than the part shown starts at its start and stops there.
+    const wide = windowOf(big, 50_000, 119_000);
+    expect(wide.first).toBe(49_001);
+    expect(wide.text.split('\n').length).toBe(4000);
+  });
+  it('shows a long file whole while an editor would take it, and in part once it is larger', () => {
+    const lock = Array.from({ length: 15_000 }, (_, i) => `  "dep-${i}": "1.0.0",`).join('\n');
+    expect(windowOf(lock, 9000)).toMatchObject({ partial: false, first: 1, total: 15_000, text: lock });
+    const heavy = Array.from({ length: 30_000 }, (_, i) => `row ${i + 1} ${'.'.repeat(80)}`).join('\n');
+    expect(windowOf(heavy, 20_000)).toMatchObject({ partial: true, first: 19_001, total: 30_000 });
+  });
+  it('counts lines as the editor does, whatever ends them', () => {
+    expect(windowOf('a\r\nb\r\n', 1).total).toBe(2);
+    const cr = Array.from({ length: 50 }, (_, i) => `l${i + 1}`).join('\r');
+    expect(windowOf(cr, 40)).toMatchObject({ total: 50, partial: false, cut: false, text: cr });
+    // A long file with lone "\r"s before the place: the window still holds the line asked for.
+    const mixed = Array.from({ length: 110_000 }, (_, i) => (i < 100 ? `a${i}\rb${i}` : `L${i}`)).join('\n');
+    const w = windowOf(mixed, 3101);
+    expect(w.text.split('\n')[3101 - w.first]).toBe('L3000');
+  });
+  it('cuts lines too long to draw, and says so', () => {
+    const w = windowOf(`short\n${'x'.repeat(50_000)}\nend\n`, 1);
+    expect(w.cut).toBe(true);
+    expect(w.partial).toBe(false);
+    const lines = w.text.split('\n');
+    expect(lines[0]).toBe('short');
+    expect(lines[1].length).toBeLessThan(2100);
+    expect(lines[1].endsWith('…')).toBe(true);
+    expect(lines[2]).toBe('end');
   });
 });

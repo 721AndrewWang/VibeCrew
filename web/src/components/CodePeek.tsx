@@ -1,22 +1,27 @@
 import { Compartment, EditorState, Prec } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { Decoration, EditorView } from '@codemirror/view';
+import { Decoration, EditorView, lineNumbers } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { ArrowUpRight, Check, FileCode2, TriangleAlert, X } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from '../api';
-import type { Located } from '../peek';
+import { type Located, windowOf } from '../peek';
 import { openFileInEditor, useStore } from '../store';
-import { cx } from '../utils';
+import { cx, fmtBytes } from '../utils';
 import { baseTheme, languageFor, lightTheme } from './computer/CodeEditor';
 import { useDarkMode } from './computer/theme';
 
-/** At most this often does a peek read its file again while the project's files keep changing. */
+/** At most this often does a peek read its file again while the project's files keep changing; a large file less often, by its size. */
 const REFRESH_MS = 400;
+const REFRESH_PER_MB = 400;
+/** This often a peek asks whether its file changed: Crew doesn't watch every folder (node_modules, dist…). */
+const ASK_MS = 2000;
 /** A longer range is marked up to here: a line decoration each, for lines nobody scrolls through. */
 const MAX_MARKED = 2000;
+/** Files a peek shows as the picture they are. */
+const IMAGE_RE = /\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i;
 
-type Doc = { content: string } | { problem: string; missing?: boolean };
+type Doc = { content: string } | { image: string } | { problem: string; missing?: boolean };
 
 const peekTheme = Prec.highest(
   EditorView.theme({
@@ -30,8 +35,9 @@ const peekTheme = Prec.highest(
   }),
 );
 
+/** Marks for the editor's own lines `line`..`endLine` (the shown text's, not the file's). */
 function marks(state: EditorState, line?: number, endLine?: number) {
-  if (!line || line > state.doc.lines) return Decoration.none;
+  if (!line || line < 1 || line > state.doc.lines) return Decoration.none;
   const last = Math.min(endLine || line, state.doc.lines, line + MAX_MARKED - 1);
   const deco = Decoration.line({ class: 'cm-peek-line' });
   const out = [];
@@ -69,14 +75,23 @@ export function CodePeek({
   const view = useRef<EditorView | null>(null);
   const theme = useRef(new Compartment());
   const marked = useRef(new Compartment());
+  const numbers = useRef(new Compartment());
   const dark = useDarkMode();
 
-  // The file, read now and again whenever the project's files change (not more often than REFRESH_MS).
+  // The file, read now and again whenever it changes (not more often than REFRESH_MS). Two things
+  // say it changed: the watcher's news of the project's files, and, for what the watcher doesn't
+  // watch, the file's own stamp, asked for every ASK_MS.
   const lastRead = useRef(0);
   const reads = useRef(0);
+  // Reading a 20 MB file takes Crew and the page a moment each time: such a file is read again after seconds, not at once.
+  const lastSize = useRef(0);
   // Set from a change that may concern this file until the read it calls for has begun.
   const due = useRef(true);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: filesVersion is the signal to read again
+  // The stamp of the file as last read, or as last seen to have changed (each state is read once).
+  const seen = useRef<string | null | undefined>(undefined);
+  const [asked, setAsked] = useState(0);
+  const inView = useRef(true);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: filesVersion and asked are the signals to read again
   useEffect(() => {
     // A change to other files is none of this peek's business.
     const changed = useStore.getState().lastChanged[projectId];
@@ -88,49 +103,81 @@ export function CodePeek({
         due.current = false;
         lastRead.current = Date.now();
         const n = ++reads.current;
-        api.file(projectId, path).then(
+        api.peekFile(projectId, path).then(
           (f) => {
             if (n !== reads.current) return;
+            seen.current = f.stamp ?? null;
+            lastSize.current = f.size;
             if (f.content !== undefined) setDoc({ content: f.content });
-            else setDoc({ problem: f.tooLarge ? 'This file is too large to show here.' : 'This is not a text file.' });
+            else if (f.binary && IMAGE_RE.test(path)) setDoc({ image: `${api.rawUrl(projectId, path)}&v=${encodeURIComponent(f.stamp ?? '')}` });
+            else if (f.tooLarge) setDoc({ problem: `This file is too large to show here (${fmtBytes(f.size)}).` });
+            else setDoc({ problem: `This is not a text file (${fmtBytes(f.size)}): there is nothing to read here. Open it in the editor for what Crew can show of it.` });
           },
           (e) => {
             if (n !== reads.current) return;
             const missing = e instanceof ApiError && e.status === 404;
+            if (missing) seen.current = null;
             setDoc({ problem: missing ? 'There is no such file in the project.' : (e as Error).message || "Couldn't read the file.", missing });
           },
         );
       },
-      Math.max(0, lastRead.current + REFRESH_MS - Date.now()),
+      Math.max(0, lastRead.current + Math.max(REFRESH_MS, (lastSize.current / 1024 / 1024) * REFRESH_PER_MB) - Date.now()),
     );
     return () => clearTimeout(timer);
-  }, [projectId, path, filesVersion]);
-  // A read still on its way when the peek closes is dropped. (One peek shows one file: callers key it by project and path.)
-  useEffect(
-    () => () => {
+  }, [projectId, path, filesVersion, asked]);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      // Nobody is looking, or the first read is still to come.
+      if (document.hidden || !inView.current || seen.current === undefined) return;
+      api.fileStamp(projectId, path).then(
+        ({ stamp }) => {
+          if (stamp === seen.current) return;
+          seen.current = stamp;
+          due.current = true;
+          setAsked((n) => n + 1);
+        },
+        () => {
+          /* Crew is not answering: the next time will tell */
+        },
+      );
+    }, ASK_MS);
+    // A peek scrolled out of sight asks nothing; it asks again once it is back.
+    const watcher = new IntersectionObserver(([e]) => {
+      inView.current = e.isIntersecting;
+    });
+    if (box.current) watcher.observe(box.current);
+    // A read still on its way when the peek closes is dropped. (One peek shows one file: callers key it by project and path.)
+    return () => {
+      clearInterval(timer);
+      watcher.disconnect();
       reads.current++;
-    },
-    [],
-  );
+    };
+  }, [projectId, path]);
 
   const content = doc && 'content' in doc ? doc.content : null;
   const found = useMemo(() => (content !== null && locate ? locate(content) : null), [content, locate]);
   const at = found?.line ?? line;
   const atEnd = found?.line ? found.endLine : endLine;
-  // Lines as a person counts them: the line break ending the last line starts no new one.
-  const total = useMemo(() => (content ? content.replace(/(\r\n?|\n)$/, '').split(/\r\n?|\n/).length : 0), [content]);
+  // What is shown: the file, or for a very long one the lines around the place.
+  const shown = useMemo(() => (content === null ? null : windowOf(content, at, atEnd)), [content, at, atEnd]);
+  const total = shown?.total ?? 0;
   const beyond = !!at && content !== null && at > total;
+  // The editor's line n is the file's line n + skipped.
+  const skipped = (shown?.first ?? 1) - 1;
+  const skippedRef = useRef(skipped);
+  skippedRef.current = skipped;
 
   const open = (toLine = at) => openFileInEditor(projectId, path, toLine && !beyond ? toLine : undefined);
   const openRef = useRef(open);
   openRef.current = open;
 
   const hasText = content !== null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: one editor per file, made once its text is here; later text, marks and theme are applied below
+  const text = shown?.text ?? '';
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one editor per file, made once its text is here; later text, marks, numbers and theme are applied below
   useEffect(() => {
     if (!hasText || !host.current) return;
     const state = EditorState.create({
-      doc: content!,
+      doc: text,
       extensions: [
         basicSetup,
         languageFor(path),
@@ -140,12 +187,13 @@ export function CodePeek({
         EditorState.readOnly.of(true),
         EditorView.editable.of(false),
         marked.current.of([]),
+        numbers.current.of([]),
         // As in an editor's peek: a double click goes to that line in the real editor.
         EditorView.domEventHandlers({
           dblclick(e, v) {
             const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
             if (pos === null) return false;
-            openRef.current(v.state.doc.lineAt(pos).number);
+            openRef.current(v.state.doc.lineAt(pos).number + skippedRef.current);
             return true;
           },
         }),
@@ -162,28 +210,33 @@ export function CodePeek({
   }, [path, hasText]);
 
   // The file changed on disk: the new text, at the scroll position the reader had.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: hasText says the editor exists
   useEffect(() => {
     const v = view.current;
-    if (!v || content === null) return;
+    if (!v || !hasText) return;
     const cur = v.state.doc.toString();
-    if (cur === content) return;
+    if (cur === text) return;
     const top = v.scrollDOM.scrollTop;
-    v.dispatch({ changes: { from: 0, to: cur.length, insert: content } });
+    v.dispatch({ changes: { from: 0, to: cur.length, insert: text } });
     v.requestMeasure({
       read: () => null,
       write: () => {
         v.scrollDOM.scrollTop = top;
       },
     });
-  }, [content, hasText]);
+  }, [text, hasText]);
 
-  // The lines in question, marked.
+  // The lines in question, marked, and every line under the number it has in the file.
   // biome-ignore lint/correctness/useExhaustiveDependencies: hasText says the editor exists; new text needs its marks made again
   useEffect(() => {
     const v = view.current;
-    if (v) v.dispatch({ effects: marked.current.reconfigure(EditorView.decorations.of(marks(v.state, at, atEnd))) });
-  }, [at, atEnd, hasText, content]);
+    if (!v) return;
+    v.dispatch({
+      effects: [
+        marked.current.reconfigure(EditorView.decorations.of(marks(v.state, at && at - skipped, atEnd && atEnd - skipped))),
+        numbers.current.reconfigure(lineNumbers({ formatNumber: (n) => String(n + skipped) })),
+      ],
+    });
+  }, [at, atEnd, skipped, hasText, text]);
 
   // And brought to the middle, when the peek opens and when the place moves; not each time the file
   // changes, which would pull a reader back from wherever they scrolled to. Only the peek's own
@@ -192,7 +245,7 @@ export function CodePeek({
   useEffect(() => {
     const v = view.current;
     if (!v || !at) return;
-    const target = Math.min(at, v.state.doc.lines);
+    const target = Math.max(1, Math.min(at - skipped, v.state.doc.lines));
     v.requestMeasure({
       read: () => {
         const block = v.lineBlockAt(v.state.doc.line(target).from);
@@ -202,7 +255,7 @@ export function CodePeek({
         v.scrollDOM.scrollTop = Math.max(0, top);
       },
     });
-  }, [at, atEnd, hasText]);
+  }, [at, atEnd, skipped, hasText]);
 
   useEffect(() => {
     view.current?.dispatch({ effects: theme.current.reconfigure(dark ? oneDark : lightTheme) });
@@ -220,6 +273,7 @@ export function CodePeek({
   const place =
     content === null ? '' : !at ? `${total} line${total === 1 ? '' : 's'}` : atEnd && atEnd > at && !beyond ? `Lines ${at}–${Math.min(atEnd, total)} of ${total}` : `Line ${at} of ${total}`;
   const problem = doc && 'problem' in doc ? doc : null;
+  const image = doc && 'image' in doc ? doc.image : null;
   return (
     <div className={cx('code-peek', problem && 'problem')} data-path={path} ref={box} tabIndex={-1} onKeyDown={onKeyDown} role="region" aria-label={`Peek at ${path}`}>
       <div className="peek-head">
@@ -263,6 +317,17 @@ export function CodePeek({
       {beyond && (
         <div className="peek-note warn">
           <TriangleAlert size={13} /> There is no line {at}: the file has {total} line{total === 1 ? '' : 's'}.
+        </div>
+      )}
+      {shown?.partial && (
+        <div className="peek-note">
+          A long file: lines {shown.first.toLocaleString('en-US')}–{(shown.first + text.split('\n').length - 1).toLocaleString('en-US')} of {total.toLocaleString('en-US')} are shown here.
+        </div>
+      )}
+      {shown?.cut && <div className="peek-note">Very long lines are cut short here.</div>}
+      {image && (
+        <div className="peek-image">
+          <img src={image} alt={path} />
         </div>
       )}
       <div className="peek-body" ref={host} hidden={content === null} />

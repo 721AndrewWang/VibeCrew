@@ -533,10 +533,12 @@ export class FakeSession implements AgentSession {
           return r.text;
         }).catch(() => {});
         await streamText(summary ? `\n\n${summary.split('\n')[0]}` : "\n\nI couldn't check it.");
-      } else if (/\bcite\b/i.test(ask)) {
-        // The demo bot points at code: a file and line as inline code and as a Markdown link, a bare file name, a name that only looks like one, and a file that isn't there.
+      } else if (/\bcite the code\b/i.test(ask)) {
+        // The demo bot points at code: a file and line as inline code and as a Markdown link, a bare file name, a name
+        // that only looks like one, and a file that isn't there. Then whatever the request itself put in backticks.
+        const asked = [...ask.matchAll(/`[^`\n]+`/g)].map((m) => m[0]);
         await streamText(
-          'The title is set at `index.html:6`, the button is in [index.html:14](index.html#L14), `styles.css` holds the look (no `console.log` anywhere), and `no-such-file.ts:3` is where tests would go.',
+          `The title is set at \`index.html:6\`, the button is in [index.html:14](index.html#L14), \`styles.css\` holds the look (no \`console.log\` anywhere), and \`no-such-file.ts:3\` is where tests would go.${asked.length ? `\n\nYou also asked about ${asked.join(', ')}.` : ''}`,
         );
       } else if (prompt.includes('## Changes to review')) {
         // A blind review: a table and the verdict line. REFUTE_ME in the change makes it refute one claim.
