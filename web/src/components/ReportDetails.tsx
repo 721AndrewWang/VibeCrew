@@ -4,7 +4,7 @@
 
 import { ChevronRight, ScrollText } from 'lucide-react';
 import type { ChannelMeta, Chat, ReplyKind, ReportDetail } from '../../../shared/types';
-import { openModal, useStore } from '../store';
+import { chatProjectId, openModal, useStore } from '../store';
 import { cx } from '../utils';
 import { Markdown } from './Markdown';
 
@@ -20,6 +20,12 @@ const STATUS: Record<ReportDetail['status'], string> = { done: 'done', error: 'f
 
 function DetailRow({ d, chat }: { d: ReportDetail; chat: Chat }) {
   const exists = useStore((s) => !!s.workers[d.workerId]);
+  // Files the report names are read where the Worker worked, while that workspace exists; then from the chat's project.
+  const projectId = useStore((s) => {
+    const own = s.workers[d.workerId]?.projectId;
+    return own && s.projects[own] ? own : chatProjectId(chat, s.projects);
+  });
+  const root = useStore((s) => (projectId ? s.projects[projectId]?.path : undefined));
   return (
     <details className="report-detail" data-worker={d.workerId}>
       <summary>
@@ -33,7 +39,7 @@ function DetailRow({ d, chat }: { d: ReportDetail; chat: Chat }) {
         {d.gist && <span className="rd-gist muted">{d.gist}</span>}
       </summary>
       <div className="rd-body">
-        {d.report.trim() ? <Markdown text={d.report} /> : <div className="muted">No written report.</div>}
+        {d.report.trim() ? <Markdown text={d.report} projectId={projectId} root={root} /> : <div className="muted">No written report.</div>}
         {d.landing && <div className="hint">{d.landing}</div>}
         {exists && (
           <button className="link-btn" onClick={() => openModal({ kind: 'agentLog', chatId: chat.id, workerId: d.workerId })}>

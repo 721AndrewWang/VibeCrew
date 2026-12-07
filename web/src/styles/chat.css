@@ -2109,3 +2109,181 @@ body.resizing iframe {
   margin: 4px 0 0;
   padding-left: 16px;
 }
+
+/* ---------------------------------------------------------------- code peek */
+
+/* A look at a project file where it is spoken of, framed like an editor's peek view. */
+.code-peek {
+  --peek-edge: #2f7fd6;
+  --peek-line: rgba(47, 127, 214, 0.14);
+  margin: 6px 0 8px;
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--peek-edge);
+  border-bottom: 2px solid var(--peek-edge);
+  border-radius: 4px;
+  background: var(--bg-elev);
+  color: var(--text);
+  overflow: hidden;
+  /* Never wider than the message it sits in, however long the file's lines are. */
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+
+:root[data-theme="dark"] .code-peek {
+  --peek-edge: #4a9cf0;
+  --peek-line: rgba(74, 156, 240, 0.2);
+  background: #282c34;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .code-peek {
+    --peek-edge: #4a9cf0;
+    --peek-line: rgba(74, 156, 240, 0.2);
+    background: #282c34;
+  }
+}
+
+.code-peek.problem {
+  --peek-edge: var(--orange);
+}
+
+.code-peek:focus {
+  outline: none;
+}
+
+.code-peek:focus-visible,
+.peek-body .cm-scroller:focus-visible {
+  outline: 2px solid var(--peek-edge);
+  outline-offset: -2px;
+}
+
+.peek-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 3px 4px 3px 8px;
+  font-size: 12px;
+  background: color-mix(in oklab, var(--peek-edge) 9%, transparent);
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+
+.peek-actions {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+
+.peek-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  border: none;
+  background: none;
+  padding: 2px 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.peek-title:disabled {
+  cursor: default;
+}
+
+.peek-title:not(:disabled):hover .peek-name {
+  text-decoration: underline;
+}
+
+.peek-title svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.peek-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.peek-dir {
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.peek-place {
+  color: var(--text-3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.peek-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.peek-verdict.match {
+  color: var(--green);
+  background: var(--green-soft);
+}
+
+.peek-verdict.differs {
+  color: var(--orange);
+  background: var(--orange-soft);
+}
+
+.peek-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.peek-note.warn {
+  color: var(--orange);
+}
+
+.peek-note svg {
+  flex: none;
+}
+
+.peek-body {
+  /* About fourteen lines; a shorter file takes only the room it needs. */
+  max-height: 290px;
+}
+
+.peek-body .cm-editor.cm-focused {
+  outline: none;
+}
+
+.md code.code-path.peeking,
+.md a.file-link.peeking {
+  background: color-mix(in oklab, var(--accent-text) 14%, transparent);
+  border-radius: 5px;
+}
+
+.md a.file-link {
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.tool-file {
+  display: flex;
+  gap: 4px;
+}

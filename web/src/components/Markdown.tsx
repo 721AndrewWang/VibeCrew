@@ -1,9 +1,13 @@
 import DOMPurify from 'dompurify';
 import hljs from 'highlight.js/lib/common';
 import { Marked, type Tokens } from 'marked';
-import { type MouseEvent, memo, useMemo } from 'react';
-import { openFileInEditor, toast } from '../store';
+import { type KeyboardEvent, type MouseEvent, memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { type FileRef, parseFileHref, parseFileRef } from '../peek';
+import { useKnownFiles } from '../projectFiles';
+import { openFileInEditor } from '../store';
 import { copyText } from '../utils';
+import { CodePeek } from './CodePeek';
 
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -25,23 +29,73 @@ const md = new Marked({
     },
     link(token: Tokens.Link) {
       const text = this.parser.parseInline(token.tokens);
-      return `<a href="${escapeHtml(token.href)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+      // The target as written, too: the sanitizer drops addresses it can't place ("a.ts:12"), and those may name a file.
+      return `<a href="${escapeHtml(token.href)}" data-href="${escapeHtml(token.href)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
     },
   },
 });
 
-const PATH_RE = /^(\.{0,2}\/)?[\w@.-]+(\/[\w@.[\]-]+)*\.[a-zA-Z0-9]{1,8}(:\d+(:\d+)?)?$/;
+/** What in a rendered message names a project file: inline code that reads as a path, and links to files. */
+const REFS = 'code.code-path, a.file-link';
 
-function render(text: string, names: string[]): string {
+/** The file an element marked by REFS names. */
+function refOf(el: Element, root?: string): FileRef | null {
+  return el.tagName === 'A' ? parseFileHref(el.getAttribute('data-href') || '', root) : parseFileRef(el.textContent || '', root);
+}
+
+function sameRef(a: FileRef, b: FileRef): boolean {
+  return a.path === b.path && a.line === b.line && a.endLine === b.endLine;
+}
+
+/** The references under `within` that name just what `ref` names, in order. */
+function alike(within: ParentNode, ref: FileRef, root?: string): Element[] {
+  return [...within.querySelectorAll(REFS)].filter((el) => {
+    const r = refOf(el, root);
+    return !!r && sameRef(r, ref);
+  });
+}
+
+/** Marks an element as a reference to a file: something to press, which opens a peek. */
+function markRef(el: Element, cls: string) {
+  el.classList.add(cls);
+  el.setAttribute('role', 'button');
+  el.setAttribute('tabindex', '0');
+  el.setAttribute('aria-expanded', 'false');
+  el.setAttribute('title', 'Peek at the file (Ctrl+click opens it in the editor)');
+}
+
+interface Files {
+  /** The project folder, so absolute paths inside it read as project files. */
+  root?: string;
+  /** The project's files, when known. */
+  known: Set<string> | null;
+}
+
+/** `files`: set when the message belongs to a project, whose files it may then name. */
+function render(text: string, names: string[], files: Files | null): string {
   const raw = md.parse(text, { async: false }) as string;
   const clean = DOMPurify.sanitize(raw, { ADD_ATTR: ['target'] });
-  if (!names.length && !clean.includes('<code>')) return clean;
+  // (A message's own HTML may carry the classes that mark a reference: then it is gone through as well, and they are taken off.)
+  if (!names.length && !/<code|<a |code-path|file-link|peeking/.test(clean)) return clean;
   const tpl = document.createElement('template');
   tpl.innerHTML = clean;
-  // Inline code that looks like a file path opens in the editor.
-  tpl.content.querySelectorAll('code').forEach((c) => {
-    if (c.closest('pre')) return;
-    if (PATH_RE.test(c.textContent || '')) c.classList.add('code-path');
+  for (const el of tpl.content.querySelectorAll('.code-path, .file-link, .peeking')) el.classList.remove('code-path', 'file-link', 'peeking');
+  // Inline code that reads as a file path opens a peek at the file.
+  if (files)
+    tpl.content.querySelectorAll('code').forEach((c) => {
+      if (c.closest('pre, a')) return;
+      const ref = parseFileRef(c.textContent || '', files.root);
+      if (!ref) return;
+      // A bare name with no place in it ("console.log", "v1.2.3") is a file only if the project has it.
+      if (!ref.line && !ref.path.includes('/') && !files.known?.has(ref.path)) return;
+      markRef(c, 'code-path');
+    });
+  // So does a link to a file. In a chat a relative link can only mean one: as a web address it leads nowhere.
+  tpl.content.querySelectorAll('a[data-href]').forEach((a) => {
+    if (files && parseFileHref(a.getAttribute('data-href') || '', files.root)) {
+      for (const attr of ['href', 'target', 'rel']) a.removeAttribute(attr);
+      markRef(a, 'file-link');
+    } else a.removeAttribute('data-href');
   });
   if (names.length) {
     const re = new RegExp(`@(${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}|all|everyone)(?![A-Za-z0-9_-])`, 'gi');
@@ -71,11 +125,80 @@ function render(text: string, names: string[]): string {
   return tpl.innerHTML;
 }
 
-export const Markdown = memo(function Markdown({ text, names = [], projectId, className }: { text: string; names?: string[]; projectId?: string | null; className?: string }) {
+export const Markdown = memo(function Markdown({
+  text,
+  names = [],
+  projectId,
+  root,
+  className,
+}: {
+  text: string;
+  names?: string[];
+  /** The project the message is about: files it names open as a peek. */
+  projectId?: string | null;
+  /** That project's folder, so absolute paths inside it read as project files. */
+  root?: string;
+  className?: string;
+}) {
+  const known = useKnownFiles(projectId);
   // biome-ignore lint/correctness/useExhaustiveDependencies: names is a fresh array each render; its contents are the key
-  const html = useMemo(() => render(text, names), [text, names.join('|')]);
+  const html = useMemo(() => render(text, names, projectId ? { root, known } : null), [text, names.join('|'), projectId, root, known]);
+  const box = useRef<HTMLDivElement>(null);
+  // The open peek: what it names, and which of the message's references to just that it hangs below
+  // (a count among equals, since references before it may come and go as the project's files do).
+  const [peek, setPeek] = useState<{ nth: number; ref: FileRef } | null>(null);
+  // Where the peek is drawn: a node of our own among the message's blocks, below the reference's.
+  const [host] = useState(() => {
+    const d = document.createElement('div');
+    d.className = 'peek-host';
+    return d;
+  });
+
+  // The message's nodes, put in place by hand rather than as innerHTML: its text changes while a
+  // reply is being written, and an open peek must stay in the page through that (taken out and put
+  // back, it would lose its scroll position and the keyboard). The new blocks go around the host.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    let block: Element | null = null;
+    if (peek) {
+      const ref = alike(tpl.content, peek.ref, root)[peek.nth];
+      if (ref) {
+        ref.classList.add('peeking');
+        ref.setAttribute('aria-expanded', 'true');
+        for (block = ref; block.parentElement; block = block.parentElement);
+      } else setPeek(null); // The reference is gone from the text: so is its peek.
+    }
+    const nodes = [...tpl.content.childNodes];
+    if (!block) return el.replaceChildren(...nodes);
+    for (const child of [...el.childNodes]) if (child !== host) child.remove();
+    if (host.parentNode !== el) el.append(host);
+    const at = nodes.indexOf(block) + 1;
+    host.before(...nodes.slice(0, at));
+    host.after(...nodes.slice(at));
+  }, [html, peek, host, root]);
+
+  const closePeek = () => {
+    setPeek(null);
+    // The keyboard goes back to the reference, once it is drawn again without its peek.
+    requestAnimationFrame(() => peek && box.current && (alike(box.current, peek.ref, root)[peek.nth] as HTMLElement | undefined)?.focus({ preventScroll: true }));
+  };
+
+  /** A reference was pressed: its peek opens or closes; with Ctrl/Cmd the file opens in the editor. */
+  const onRef = (el: Element, direct: boolean) => {
+    const ref = refOf(el, root);
+    if (!ref || !box.current || !projectId) return;
+    if (direct) return openFileInEditor(projectId, ref.path, ref.line);
+    const nth = alike(box.current, ref, root).indexOf(el);
+    if (peek && peek.nth === nth && sameRef(peek.ref, ref)) closePeek();
+    else setPeek({ nth, ref });
+  };
+
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     const t = e.target as HTMLElement;
+    if (host.contains(t)) return;
     if (t.classList.contains('code-copy')) {
       const code = t.closest('.code-block')?.querySelector('code')?.textContent || '';
       void copyText(code).then(() => {
@@ -84,13 +207,21 @@ export const Markdown = memo(function Markdown({ text, names = [], projectId, cl
       });
       return;
     }
-    if (t.classList.contains('code-path') && projectId) {
-      const p = (t.textContent || '').replace(/:\d+(:\d+)?$/, '').replace(/^\.\//, '');
-      openFileInEditor(projectId, p);
-      return;
-    }
-    if (t.classList.contains('code-path') && !projectId) toast('This chat has no linked project');
+    const ref = t.closest(REFS);
+    if (ref) onRef(ref, e.ctrlKey || e.metaKey);
   };
-  // biome-ignore lint/security/noDangerouslySetInnerHtml: rendered by marked, then run through DOMPurify
-  return <div className={className ? `md ${className}` : 'md'} onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />;
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const t = e.target as HTMLElement;
+    if ((e.key !== 'Enter' && e.key !== ' ') || host.contains(t) || !t.matches(REFS)) return;
+    e.preventDefault();
+    onRef(t, e.ctrlKey || e.metaKey);
+  };
+  return (
+    <>
+      <div className={className ? `md ${className}` : 'md'} ref={box} onClick={onClick} onKeyDown={onKeyDown} />
+      {peek &&
+        projectId &&
+        createPortal(<CodePeek key={`${projectId}:${peek.ref.path}`} projectId={projectId} path={peek.ref.path} line={peek.ref.line} endLine={peek.ref.endLine} onClose={closePeek} />, host)}
+    </>
+  );
 });
