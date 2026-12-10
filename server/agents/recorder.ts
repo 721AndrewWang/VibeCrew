@@ -26,8 +26,18 @@ function snapshot(abs: string): Snapshot {
   }
 }
 
+/** Chat and turn ids are plain names (uid): one from a request that is not leads nowhere. */
+const PLAIN_ID = /^[A-Za-z0-9_-]+$/;
+
 function turnDir(chatId: string) {
+  if (!PLAIN_ID.test(chatId)) throw new Error('No such chat');
   return path.join(DATA.turns, chatId);
+}
+
+/** A turn's record (`.json`) or the summary kept beside it (`.summary`: an older Crew lists every `.json` as a record). */
+function turnFile(chatId: string, turnId: string, ext: '.json' | '.summary') {
+  if (!PLAIN_ID.test(turnId)) throw new Error('No such turn');
+  return path.join(turnDir(chatId), `${turnId}${ext}`);
 }
 
 /** New bytes one turn's start may copy into the document backups. */
@@ -280,7 +290,7 @@ export class TurnRecorder {
     if (!files.length) return null;
     this.record.files = files.sort((a, b) => a.path.localeCompare(b.path));
     fs.mkdirSync(turnDir(this.record.chatId), { recursive: true });
-    fs.writeFileSync(path.join(turnDir(this.record.chatId), `${this.record.id}.json`), JSON.stringify(this.record));
+    writeTurn(this.record.chatId, this.record);
     return this.record;
   }
 }
@@ -302,9 +312,64 @@ export function summarize(t: TurnRecord): TurnSummary {
 
 export function loadTurn(chatId: string, turnId: string): TurnRecord | null {
   try {
-    return JSON.parse(fs.readFileSync(path.join(turnDir(chatId), `${turnId}.json`), 'utf8'));
+    return JSON.parse(fs.readFileSync(turnFile(chatId, turnId, '.json'), 'utf8'));
   } catch {
     return null;
+  }
+}
+
+/**
+ * A turn's summary, from the file kept beside its record while that still matches the record's
+ * size and time; otherwise from the record, keeping the summary for next time, so listing a chat's
+ * turns does not read every file's text in them. Null if no such turn.
+ */
+export function turnSummary(chatId: string, turnId: string): TurnSummary | null {
+  let file: string;
+  let sumFile: string;
+  let stamp: string;
+  try {
+    file = turnFile(chatId, turnId, '.json');
+    sumFile = turnFile(chatId, turnId, '.summary');
+    const st = fs.statSync(file);
+    // Whole milliseconds: a record is only ever rewritten by an undo, which changes its size too.
+    stamp = `${st.size}:${Math.floor(st.mtimeMs)}`;
+  } catch {
+    return null;
+  }
+  try {
+    const kept = JSON.parse(fs.readFileSync(sumFile, 'utf8'));
+    if (kept?.stamp === stamp && kept.summary?.id === turnId) return kept.summary;
+  } catch {
+    /* none yet, or damaged: made again below */
+  }
+  const t = loadTurn(chatId, turnId);
+  // A damaged record is left out, not the whole list.
+  if (!Array.isArray(t?.files)) return null;
+  return keepSummary(sumFile, stamp, t);
+}
+
+/** Writes the summary beside a record; it is only a shortcut, so failing to is no failure. */
+function keepSummary(sumFile: string, stamp: string, t: TurnRecord): TurnSummary {
+  const summary = summarize(t);
+  try {
+    const tmp = `${sumFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ stamp, summary }));
+    fs.renameSync(tmp, sumFile);
+  } catch {
+    /* made again at the next listing */
+  }
+  return summary;
+}
+
+/** Writes a turn's record, and its summary with it (records from before summaries get theirs when listed). */
+function writeTurn(chatId: string, t: TurnRecord) {
+  const file = turnFile(chatId, t.id, '.json');
+  fs.writeFileSync(file, JSON.stringify(t));
+  try {
+    const st = fs.statSync(file);
+    keepSummary(turnFile(chatId, t.id, '.summary'), `${st.size}:${Math.floor(st.mtimeMs)}`, t);
+  } catch {
+    /* made at the next listing */
   }
 }
 
@@ -316,13 +381,14 @@ export function listTurns(chatId: string): TurnSummary[] {
     return [];
   }
   return names
-    .map((n) => loadTurn(chatId, n.slice(0, -5)))
-    .filter((t): t is TurnRecord => !!t)
-    .sort((a, b) => b.startedAt - a.startedAt)
-    .map(summarize);
+    .map((n) => turnSummary(chatId, n.slice(0, -5)))
+    .filter((t): t is TurnSummary => !!t)
+    .sort((a, b) => b.startedAt - a.startedAt);
 }
 
 export function deleteTurns(chatId: string) {
+  // An id that is not a plain name has no turns folder: nothing to remove, and a chat's removal goes on.
+  if (!PLAIN_ID.test(chatId)) return;
   fs.rmSync(turnDir(chatId), { recursive: true, force: true });
 }
 
@@ -402,7 +468,7 @@ export function revertTurn(chatId: string, turnId: string, root: string, force =
   }
   if (!conflicts.length) {
     t.reverted = true;
-    fs.writeFileSync(path.join(turnDir(chatId), `${turnId}.json`), JSON.stringify(t));
+    writeTurn(chatId, t);
   }
   return { turn: t, reverted, conflicts, skipped };
 }
