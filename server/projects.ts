@@ -28,7 +28,61 @@ export const HEAVY_DIRS = new Set([
   '.parcel-cache',
   'test-results',
   'playwright-report',
+  // Python's own caches and environments; most carry no tag (see isToolFolder).
+  '__pycache__',
+  '.venv',
+  '.pytest_cache',
+  '.mypy_cache',
+  '.ruff_cache',
+  '.tox',
+  '.nox',
 ]);
+
+/** The Cache Directory Tagging Spec's signature (https://bford.info/cachedir/). */
+const CACHEDIR_SIGNATURE = 'Signature: 8a477f597d28d172789f06886806bc55';
+
+/** A marker file's first bytes, or null: a plain file only, never through a link, never blocking on a FIFO. */
+function markerHead(file: string, bytes: number): string | null {
+  let fd: number | null = null;
+  try {
+    if (!fs.lstatSync(file).isFile()) return null;
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    const buf = Buffer.alloc(bytes);
+    return buf.subarray(0, fs.readSync(fd, buf, 0, bytes, 0)).toString('latin1');
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
+}
+
+/** The marker files isToolFolder reads: one appearing or going changes what its folder and those under it are. */
+export const TOOL_MARKERS = new Set(['CACHEDIR.TAG', 'pyvenv.cfg', 'activate']);
+
+/** A virtual environment's root: a pyvenv.cfg naming a home, as every venv tool writes it (an example one need not). */
+function isVenvRoot(dir: string): boolean {
+  const cfg = markerHead(path.join(dir, 'pyvenv.cfg'), 4096);
+  return cfg !== null && /^\s*home\s*=/m.test(cfg);
+}
+
+/**
+ * A folder a tool made for itself, under whatever name a bot gave it: a cache tagged as the spec
+ * says (uv, Cargo, pip, pytest, Ruff…), or what a Python virtual environment puts beside its
+ * pyvenv.cfg. A venv can be made in a folder that holds code (`python -m venv svc`, or the project
+ * itself, whose lib/ or bin/ may be its own), so only the venv's own folders count: its scripts
+ * folder (holding `activate`) and its per-Python folders. What changes in a tool's folder is not
+ * the project's work: it is not watched, recorded in turns, or listed for search.
+ */
+export function isToolFolder(abs: string): boolean {
+  if (markerHead(path.join(abs, 'CACHEDIR.TAG'), CACHEDIR_SIGNATURE.length) === CACHEDIR_SIGNATURE) return true;
+  const name = path.basename(abs);
+  const parent = path.dirname(abs);
+  if (name === 'bin' || name === 'Scripts') return markerHead(path.join(abs, 'activate'), 0) !== null && isVenvRoot(parent);
+  const under = path.basename(parent);
+  const perPython =
+    ((under === 'lib' || under === 'lib64' || under === 'include') && /^python\d/.test(name)) || (under === 'include' && name === 'site') || (under === 'Lib' && name === 'site-packages');
+  return perPython && isVenvRoot(path.dirname(parent));
+}
 
 export class HttpError extends Error {
   constructor(
