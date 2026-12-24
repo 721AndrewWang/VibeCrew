@@ -5,11 +5,13 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { loadJson, recoverAll, replaceFile, retireLastGood } from './dataFiles';
 
 export interface Migration {
   /** The schema version this migration brings the folder up to. */
   version: number;
   title: string;
+  /** Edits the files. Read them with loadJson (server/dataFiles): a damaged one is not an empty one. */
   run(home: string): void;
 }
 
@@ -23,12 +25,8 @@ export class NewerDataError extends Error {
   }
 }
 
-function readSettings(file: string): Record<string, unknown> {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return {};
-  }
+function readSettings(home: string): Record<string, unknown> {
+  return loadJson(home, path.join(home, 'settings.json'), 'object', { copy: false }).data as Record<string, unknown>;
 }
 
 /** Backs up the JSON files (not messages or worktrees) before a migration touches them. */
@@ -46,17 +44,19 @@ function backup(home: string, fromVersion: number): string {
  */
 export function migrate(home: string, migrations: Migration[] = MIGRATIONS, target = SCHEMA_VERSION): Migration[] {
   const file = path.join(home, 'settings.json');
-  const settings = readSettings(file);
+  const settings = readSettings(home);
   const fresh = !fs.existsSync(file);
   const from = fresh ? target : Number(settings.schemaVersion) || 0;
   if (from > target) throw new NewerDataError(from, target);
   const pending = migrations.filter((m) => m.version > from && m.version <= target).sort((a, b) => a.version - b.version);
   const stamp = (version: number) => {
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ ...readSettings(file), schemaVersion: version }, null, 1));
-    fs.renameSync(tmp, file);
+    replaceFile(file, JSON.stringify({ ...readSettings(home), schemaVersion: version }, null, 1), { mode: 0o600 });
   };
-  if (pending.length) backup(home, from);
+  if (pending.length) {
+    // While the copies still have the shape of the files: a list damaged now is recovered, whether a step looks at it or not.
+    recoverAll(home);
+    retireLastGood(home, path.join(backup(home, from), 'last-good'));
+  }
   for (const m of pending) {
     m.run(home);
     // Each step is stamped as it lands, so a crash in the middle resumes from the right place.

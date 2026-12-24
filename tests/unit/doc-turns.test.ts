@@ -299,6 +299,25 @@ describe('undoing a turn that changed Word or PowerPoint files', () => {
     expect(read('report.docx').equals(v1)).toBe(true);
   });
 
+  it.each(['', '{"turns":[{"id":"a","ha', '{}'])('can still undo older turns after the index was damaged (%j)', async (text) => {
+    write('a.docx', docx(para('one')));
+    const first = await newTurn();
+    write('a.docx', docx(para('two')));
+    first.watched(['a.docx']);
+    const t = (await first.finish())!;
+    const dir = docBackupDir(projectId);
+    fs.writeFileSync(path.join(dir, 'index.json'), text);
+    const day = (Date.now() - 2 * 24 * 3600_000) / 1000;
+    for (const n of fs.readdirSync(dir)) fs.utimesSync(path.join(dir, n), day, day);
+    const second = await newTurn();
+    write('a.docx', docx(para('three')));
+    second.watched(['a.docx']);
+    const t2 = (await second.finish())!;
+    revertTurn(chatId, t2.id, root);
+    revertTurn(chatId, t.id, root);
+    expect(read('a.docx').equals(docx(para('one')))).toBe(true);
+  });
+
   it('keeps cleaning up when the index holds malformed entries', async () => {
     write('a.docx', docx(para('a')));
     await (await newTurn()).finish();

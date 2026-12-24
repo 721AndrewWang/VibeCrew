@@ -164,7 +164,7 @@ describe("the sandbox's filesystem and credential rules", () => {
       gitCommonDir: '/w/main/.git',
     });
     // Page images of previewed documents can hold any project's confidential pages: no agent reads them.
-    expect(h.filesystem.denyRead).toEqual(['/home/u/.ssh', '/home/u/.aws', '/nonexistent/.crew/settings.json', '/nonexistent/.crew/doc-previews']);
+    expect(h.filesystem.denyRead).toEqual(['/home/u/.ssh', '/home/u/.aws', '/nonexistent/.crew/settings.json', '/nonexistent/.crew/doc-previews', '/nonexistent/.crew/backups']);
     expect(h.filesystem.denyWrite).toEqual(
       expect.arrayContaining([
         '/nonexistent/.crew/bots.json',
