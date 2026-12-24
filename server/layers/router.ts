@@ -438,8 +438,9 @@ export function resumeRouters({ interrupted, undelivered }: Pick<ReturnType<type
         : { kind: 'user', id: m.id, at: m.ts, seq: m.seq, text: m.prompt || m.text, attachments: m.attachments?.length, resumed };
     // What a cut-off Router turn took without dispatching, and Workers' reports it never finished reading (ADR 105).
     const chatWorkers = workers.all().filter((w) => w.chatId === chat.id);
+    const turns = messages.sorted(routerLogId(chat.id));
     const redo = routerRedo({
-      turns: messages.sorted(routerLogId(chat.id)),
+      turns,
       workers: chatWorkers,
       cutOff: new Set(interrupted.map((w) => w.id)),
       stoppedAt: chat.router?.stoppedAt,
@@ -452,8 +453,10 @@ export function resumeRouters({ interrupted, undelivered }: Pick<ReturnType<type
     if (cursor !== undefined) {
       // Routine runs that went straight to a Worker are not the Router's (those a restart cut off come below).
       const direct = directRuns(chat.id);
+      // The cursor is behind the Router's own log when the chat came back from a copy (server/dataFiles).
+      const taken = new Set(turns.flatMap((t) => t.batch || []));
       for (const m of messages.sorted(chat.id)) {
-        if (m.seq <= cursor || m.role !== 'user' || m.uiOnly || direct.has(m.id)) continue;
+        if (m.seq <= cursor || m.role !== 'user' || m.uiOnly || direct.has(m.id) || taken.has(m.id)) continue;
         routerEvent(chat.id, asEvent(m));
       }
     }

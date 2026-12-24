@@ -32,7 +32,8 @@ import type {
   Worker,
 } from '../shared/types';
 import { normalizeWebhooks, type WebhookConfig } from './channels/webhookConfig';
-import { DATA, DEFAULT_PROJECTS_ROOT } from './config';
+import { DATA, DEFAULT_PROJECTS_ROOT, HOME_DIR } from './config';
+import { loadJson, mayMissEntries, writeList, writeSettings } from './dataFiles';
 import { DEFAULT_GATEWAY, normalizeGateway } from './gateway/config';
 import { redact } from './hardening/redactor';
 import { SCHEMA_VERSION } from './migrations';
@@ -42,20 +43,6 @@ import { normalizeSuperAgent } from './triggers/fastPath';
 
 export function uid(prefix = ''): string {
   return prefix + crypto.randomBytes(6).toString('base64url').replace(/[-_]/g, 'x');
-}
-
-export function readJson<T>(file: string, fallback: T): T {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-export function writeJsonAtomic(file: string, data: unknown, mode?: number) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 1), mode ? { mode } : undefined);
-  fs.renameSync(tmp, file);
 }
 
 const pendingFlushes = new Set<() => void>();
@@ -71,12 +58,15 @@ export class Collection<T extends { id: string }> {
   private timer: NodeJS.Timeout | null = null;
   private readonly flushFn = () => this.flush();
 
-  /** mkdir: create the file's folder on the first write instead of expecting it. */
+  /**
+   * mkdir: create the file's folder on the first write instead of expecting it. vital: Crew doesn't
+   * start when the file can't be read, instead of moving it aside.
+   */
   constructor(
     private file: string,
-    private opts: { mkdir?: boolean } = {},
+    private opts: { mkdir?: boolean; vital?: boolean } = {},
   ) {
-    for (const item of readJson<T[]>(file, [])) this.items.set(item.id, item);
+    for (const item of loadJson(HOME_DIR, file, 'list', { vital: !!opts.vital }).data as T[]) this.items.set(item.id, item);
   }
 
   all(): T[] {
@@ -115,7 +105,7 @@ export class Collection<T extends { id: string }> {
     this.timer = null;
     pendingFlushes.delete(this.flushFn);
     if (this.opts.mkdir) fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    writeJsonAtomic(this.file, this.all());
+    writeList(HOME_DIR, this.file, this.all());
   }
 }
 
@@ -234,7 +224,8 @@ export interface Settings {
   /** Refused for every bot, whatever its permission mode (PublicSettings.denyRules). */
   denyRules: string[];
   sandbox: SandboxSettings;
-  routing: { mode: 'off' | 'shadow' };
+  /** `chosen`: the user set it. Up to 0.3.0 shadow routing was on, and saved, for everyone; that alone is no choice. */
+  routing: { mode: 'off' | 'shadow'; chosen?: boolean };
   rotateAtTokens: number;
   wrapUpAtTokens: number;
   /** Secret for LAN access and API calls. */
@@ -271,7 +262,7 @@ const DEFAULT_SETTINGS: Settings = {
   logo: DEFAULT_LOGO,
   denyRules: [],
   sandbox: { enabled: true, allowedDomains: [...DEFAULT_ALLOWED] },
-  routing: { mode: 'shadow' },
+  routing: { mode: 'off' },
   rotateAtTokens: 60_000,
   wrapUpAtTokens: 120_000,
   token: '',
@@ -289,9 +280,9 @@ class SettingsStore {
   private data: Settings;
 
   constructor() {
-    this.data = { ...DEFAULT_SETTINGS, ...readJson<Partial<Settings>>(DATA.settings, {}) };
+    this.data = { ...DEFAULT_SETTINGS, ...(loadJson(HOME_DIR, DATA.settings, 'object').data as Partial<Settings>) };
     if (!isLogoId(this.data.logo)) this.data.logo = DEFAULT_LOGO;
-    if (!this.data.routing) this.data.routing = { mode: 'shadow' };
+    if (!this.data.routing?.chosen) this.data.routing = { mode: 'off' };
     if (!this.data.sandbox) this.data.sandbox = { ...DEFAULT_SETTINGS.sandbox, allowedDomains: [...DEFAULT_ALLOWED] };
     this.data.superAgent = normalizeSuperAgent(this.data.superAgent);
     this.data.gateway = normalizeGateway(this.data.gateway);
@@ -331,7 +322,7 @@ class SettingsStore {
       logo: s.logo,
       denyRules: s.denyRules,
       sandbox: s.sandbox || { enabled: false, allowedDomains: [] },
-      routing: s.routing || { mode: 'off' },
+      routing: { mode: s.routing.mode },
       rotateAtTokens: s.rotateAtTokens ?? 60_000,
       wrapUpAtTokens: s.wrapUpAtTokens ?? 120_000,
       push: { configured: !!s.push?.barkUrl, afterMinutes: s.push?.afterMinutes ?? 10 },
@@ -342,7 +333,7 @@ class SettingsStore {
   }
 
   private persist() {
-    writeJsonAtomic(DATA.settings, this.data, 0o600);
+    writeSettings(HOME_DIR, DATA.settings, this.data);
   }
 }
 
@@ -439,9 +430,9 @@ class MessageStore {
 }
 
 export const settings = new SettingsStore();
-export const bots = new Collection<Bot>(DATA.bots);
-export const chats = new Collection<Chat>(DATA.chats);
-export const projects = new Collection<Project>(DATA.projects);
+export const bots = new Collection<Bot>(DATA.bots, { vital: true });
+export const chats = new Collection<Chat>(DATA.chats, { vital: true });
+export const projects = new Collection<Project>(DATA.projects, { vital: true });
 export const routines = new Collection<Routine>(DATA.routines);
 export const improvements = new Collection<Improvement>(DATA.improvements);
 export const routingLog = new Collection<RoutingRecord>(DATA.routing);
@@ -455,7 +446,29 @@ export const triggerLog = new JsonlLog<Trigger>(DATA.triggers, TRIGGER_LIMITS, (
 });
 export const threads = new Collection<Thread>(DATA.threads, { mkdir: true });
 /** Two-layer mode's Workers; their turns are kept by `messages` under the Worker's id. */
-export const workers = new Collection<Worker>(DATA.workers);
+export const workers = new Collection<Worker>(DATA.workers, { vital: true });
+
+/**
+ * A chat, project or Worker that isn't here may be missing only because its file was damaged or gone:
+ * whatever removes work for want of one asks this first, and leaves it.
+ */
+export const entriesMayBeMissing = () =>
+  mayMissEntries(
+    HOME_DIR,
+    [DATA.chats, DATA.projects, DATA.workers].map((f) => path.basename(f)),
+  );
+
+// Chats may be back from an earlier copy, their logs having gone on without them: a new message must
+// come after those. Checked at every start while the damaged file is kept: the one that recovered it
+// may have been cut off before this. The bots' own cursors stay: they read those messages once more.
+if (mayMissEntries(HOME_DIR, [path.basename(DATA.chats)])) {
+  for (const c of chats.all()) {
+    const last = messages.sorted(c.id).at(-1)?.seq ?? 0;
+    if (last <= c.seq) continue;
+    c.seq = last;
+    chats.save();
+  }
+}
 /** Full duplex's background jobs; a sub-task's transcript is kept by `messages` under the job's id. */
 export const jobs = new Collection<BackgroundJob>(DATA.jobs, { mkdir: true });
 /** Drafts of actions that leave the machine in the user's name; they run only on the user's click. */

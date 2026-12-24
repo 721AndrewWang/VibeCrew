@@ -13,6 +13,7 @@ import { bus } from './bus';
 import { stopAllCheckRuns } from './checkRunner';
 import { checkAuth } from './claudeAuth';
 import { APP_NAME, APP_VERSION, findChrome, findClaudeExecutable, HOME_DIR, lanAddress, WEB_DIST } from './config';
+import { damagedNotice } from './dataFiles';
 import { devServerForwardedPort, stopAllDevServers } from './devserver';
 import { recoverDrafts } from './drafts';
 import { initIfNeeded } from './entities';
@@ -33,7 +34,7 @@ import { configOf } from './projects';
 import { startRoutines } from './routines';
 import { guard, wsAllowed } from './security';
 import { recoverSpeculations } from './speculative';
-import { flushAll, projects as projectsStore, settings } from './store';
+import { entriesMayBeMissing, flushAll, projects as projectsStore, settings } from './store';
 import { closeAllTerminals, closeTerminal, detachTerminals, openTerminal, terminalInput, terminalResize } from './terminal';
 import { stopAllTestRuns } from './testRunner';
 import { startTriggers } from './triggers';
@@ -127,6 +128,9 @@ wss.on('connection', (ws: WebSocket) => {
   // Usually out of inotify from startup, before this browser connected.
   const watchNotice = fallbackNotice();
   if (watchNotice) send(watchNotice);
+  // Found at startup too, before anyone could be told.
+  const damaged = damagedNotice(HOME_DIR, entriesMayBeMissing());
+  if (damaged) send(damaged);
   const termSend = new Map<string, (d: string) => void>();
 
   ws.on('message', (raw) => {
@@ -170,6 +174,8 @@ wss.on('connection', (ws: WebSocket) => {
 });
 
 async function main() {
+  const damaged = damagedNotice(HOME_DIR, entriesMayBeMissing());
+  if (damaged) log[damaged.level](`${damaged.title}. ${damaged.body}`);
   await initIfNeeded();
   // Before anything can start a session: sessions get the gateway's address when they start.
   await syncGateway();

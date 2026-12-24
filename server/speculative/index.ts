@@ -37,7 +37,7 @@ import { gitText } from '../safeGit';
 import { agentEnvOptions } from '../safety';
 import { sandboxOptions } from '../sandbox';
 import { skills } from '../skills';
-import { bots, chats, drafts, messages, projects, settings, speculationLog, uid, workers } from '../store';
+import { bots, chats, drafts, entriesMayBeMissing, messages, projects, settings, speculationLog, uid, workers } from '../store';
 import { chatThread, detailText, onTrigger, publishTrigger, superAgentOn, targetChat } from '../triggers';
 import { overMonthlyBudget } from '../usage';
 import { checkGit, disposeWorkspace, type Workspace } from '../workspaces';
@@ -606,11 +606,15 @@ export async function mergeSpeculation(id: string): Promise<Speculation> {
 // ---------------------------------------------------------------- lifetime
 
 /** Hourly: ready fixes nobody merged expire, and runs whose Worker or chat is gone are let go. */
-async function sweepSpeculations(now = Date.now()) {
+export async function sweepSpeculations(now = Date.now()) {
   speculationLog.prune(now);
+  const uncertain = entriesMayBeMissing();
   for (const sp of speculationLog.all()) {
+    const gone = !workers.get(sp.workerId) || !chats.get(sp.chatId);
+    // Perhaps only lost with a damaged file: nobody could merge it, and its branch goes with it.
+    if (gone && uncertain) continue;
     if (sp.status === 'ready' && now - sp.updatedAt > READY_MS) await discard(sp, 'Not merged within a day');
-    else if ((sp.status === 'ready' || SPECULATION_IN_FLIGHT.has(sp.status)) && (!workers.get(sp.workerId) || !chats.get(sp.chatId))) await discard(sp, 'Its chat or Worker is gone');
+    else if ((sp.status === 'ready' || SPECULATION_IN_FLIGHT.has(sp.status)) && gone) await discard(sp, 'Its chat or Worker is gone');
   }
 }
 

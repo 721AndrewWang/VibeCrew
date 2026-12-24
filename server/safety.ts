@@ -33,9 +33,9 @@ export function guardContext(cwd: string, project: Project | null): GuardContext
     cwd,
     home: os.homedir(),
     allowedHosts: [...ALWAYS_ALLOWED, ...cleanDomains(s.sandbox?.allowedDomains || []), ...cleanDomains(conf?.allowedDomains || [])],
-    // Settings hold keys; previewed documents' pages may come from any project.
+    // Settings hold keys, and so do the copies kept of them; previewed documents' pages may come from any project.
     // So does Codex's sign-in, wherever CODEX_HOME puts it (bots on Codex use it, ADR 111).
-    secretFiles: [DATA.settings, DATA.docPreviews, codexAuthFile()],
+    secretFiles: [DATA.settings, DATA.backups, DATA.docPreviews, codexAuthFile()],
     // ADR 104: Crew's own data, its server's port, and where symbolic links lead.
     crewHome: HOME_DIR,
     worktrees: DATA.worktrees,

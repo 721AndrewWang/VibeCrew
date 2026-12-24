@@ -233,7 +233,7 @@ export function apiRouter() {
       const rules = b.denyRules.map((r: unknown) => (typeof r === 'string' ? r.trim().slice(0, 300) : '')).filter(Boolean);
       patch.denyRules = [...new Set<string>(rules)].slice(0, 100);
     }
-    if (b.routing) patch.routing = { mode: b.routing.mode };
+    if (b.routing) patch.routing = { mode: b.routing.mode, chosen: true };
     if (b.rotateAtTokens !== undefined) patch.rotateAtTokens = b.rotateAtTokens;
     if (b.wrapUpAtTokens !== undefined) patch.wrapUpAtTokens = b.wrapUpAtTokens;
     if (b.push) {

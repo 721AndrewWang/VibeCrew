@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pkg from '../package.json';
+import { replaceFile } from './dataFiles';
 import { migrate } from './migrations';
 
 export const APP_VERSION: string = pkg.version;
@@ -64,6 +65,8 @@ export const DATA = {
   audit: path.join(HOME_DIR, 'audit.jsonl'),
   /** Page images of previewed documents (server/docPreview); made at start, private to the user. */
   docPreviews: path.join(HOME_DIR, 'doc-previews'),
+  /** Earlier versions of the JSON files, and damaged ones (server/dataFiles); private, they hold the settings' keys. */
+  backups: path.join(HOME_DIR, 'backups'),
 };
 
 for (const dir of [HOME_DIR, DATA.messages, DATA.skills, DATA.uploads, DATA.turns, DATA.memory, DATA.worktrees]) {
@@ -71,8 +74,10 @@ for (const dir of [HOME_DIR, DATA.messages, DATA.skills, DATA.uploads, DATA.turn
 }
 // Made up front and private: the sandbox can only deny a folder that exists when a session starts,
 // and previewed pages may come from any project.
-fs.mkdirSync(DATA.docPreviews, { recursive: true, mode: 0o700 });
-fs.chmodSync(DATA.docPreviews, 0o700);
+for (const dir of [DATA.docPreviews, DATA.backups]) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(dir, 0o700);
+}
 // Before any store reads its file. A folder written by a newer Crew stops the start here.
 for (const m of migrate(HOME_DIR)) console.warn(`[migrate] ${m.title} (schema ${m.version})`);
 
@@ -328,7 +333,7 @@ function migrateFromVibeCrew() {
     const file = path.join(HOME_DIR, name);
     try {
       const text = fs.readFileSync(file, 'utf8');
-      if (text.includes(esc(oldRoot))) fs.writeFileSync(file, text.split(esc(oldRoot)).join(esc(newRoot)));
+      if (text.includes(esc(oldRoot))) replaceFile(file, text.split(esc(oldRoot)).join(esc(newRoot)), { mode: fs.statSync(file).mode & 0o777 });
     } catch {
       /* not there yet */
     }

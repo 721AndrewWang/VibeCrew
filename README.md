@@ -67,7 +67,7 @@ Agents always run through Claude Code, but the model behind it can come from ano
 | Custom | Any endpoint compatible with the Anthropic Messages API, e.g. LiteLLM or an internal company gateway |
 
 - Endpoints and recommended models come from each provider's Claude Code integration guide, and can all be changed; each agent can also pick its own model in its settings.
-- Keys are stored only in `~/.crew/settings.json` on your machine and are sent only to the provider you chose; in this mode Claude Code also stops sending telemetry to Anthropic.
+- Keys are stored only in `~/.crew/settings.json` on your machine (and its copies in `~/.crew/backups`: after damage or a data upgrade an older one may stay there, with a key you have since removed) and are sent only to the provider you chose; in this mode Claude Code also stops sending telemetry to Anthropic.
 - Claude Code is optimized for Claude models. With other models, quality and stability depend on that model (features such as web search may not work).
 
 ### Several providers at once: the model gateway (preview)
@@ -80,7 +80,7 @@ Agents always run through Claude Code, but the model behind it can come from ano
 - **Spend windows**: rolling limits in dollars or tokens for a role or one bot, e.g. $5 per 5 hours and $30 per week for Workers. A used-up window answers 429 with `Retry-After` before any provider is asked. Bots' monthly budgets still apply.
 - **Usage log**: every call, with the provider and model that actually answered, tokens, estimated cost (from the prices you enter, or Anthropic's list prices for Claude models) and latency.
 - **Masking** (off by default): keys, passwords and email addresses in prompts are replaced with placeholders before they leave the machine and put back in the replies. Best effort, not a security boundary.
-- Keys stay in `~/.crew/settings.json`; agents' environments hold only a credential for the gateway, scoped to their role. Turning the gateway off goes back to the connection above at the next turn. Design: [ADR 009](docs/adr/009-model-routing.md).
+- Keys stay in `~/.crew/settings.json` and its copies in `~/.crew/backups`; agents' environments hold only a credential for the gateway, scoped to their role. Turning the gateway off goes back to the connection above at the next turn. Design: [ADR 009](docs/adr/009-model-routing.md).
 
 ## Install and run
 
