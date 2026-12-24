@@ -4,7 +4,7 @@ import { Worker } from 'node:worker_threads';
 import type { Project } from '../shared/types';
 import { readFileIn, realInProject } from './confinedRead';
 import { secretFile, secretPath } from './hardening/paths';
-import { HEAVY_DIRS, HttpError, isBinary } from './projects';
+import { HEAVY_DIRS, HttpError, isBinary, isToolFolder } from './projects';
 import { gitText, locateRepo } from './safeGit';
 
 // Quick open and project search for the workbench: every file a project keeps (what git tracks or
@@ -49,10 +49,21 @@ async function gitFiles(root: string): Promise<string[] | null> {
     // Tracked (H, S, M…) and untracked (?) in one listing: each git call costs a config listing too.
     const entries = (await gitRun(['ls-files', '-z', '-t', '--cached', '--others', '--exclude-standard', '--deduplicate'], root, 64 * 1024 * 1024)).stdout.split('\0');
     const out: string[] = [];
+    // Each folder of an untracked file asked about once per listing.
+    const tool = new Map<string, boolean>();
+    const inToolFolder = (f: string) => {
+      const parts = f.split('/');
+      for (let i = 1; i < parts.length; i++) {
+        const dir = parts.slice(0, i).join('/');
+        if (!tool.has(dir)) tool.set(dir, isToolFolder(path.join(root, dir)));
+        if (tool.get(dir)) return true;
+      }
+      return false;
+    };
     for (const entry of entries) {
       const f = entry.slice(2);
-      // Untracked: not in an installed-packages or build folder the project forgot to ignore.
-      if (entry.startsWith('? ') && f.split('/').some((part) => HEAVY_DIRS.has(part))) continue;
+      // Untracked: not in an installed-packages or build folder, or a tool's own, the project forgot to ignore.
+      if (entry.startsWith('? ') && (f.split('/').some((part) => HEAVY_DIRS.has(part)) || inToolFolder(f))) continue;
       // Git's answer comes from files a bot can write: only plain paths inside the project.
       if (!f || path.isAbsolute(f) || f.split('/').includes('..')) continue;
       // Tracked but deleted from the folder: not there to open.
@@ -66,7 +77,7 @@ async function gitFiles(root: string): Promise<string[] | null> {
   }
 }
 
-/** Not a repository: every file, skipping installed packages, builds and links to folders. */
+/** Not a repository: every file, skipping installed packages, builds, tools' own folders and links to folders. */
 function walk(root: string): string[] {
   const out: string[] = [];
   const dirs = [''];
@@ -82,7 +93,7 @@ function walk(root: string): string[] {
     for (const e of entries) {
       const child = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) {
-        if (!HEAVY_DIRS.has(e.name)) dirs.push(child);
+        if (!HEAVY_DIRS.has(e.name) && !isToolFolder(path.join(root, child))) dirs.push(child);
       } else if (e.isFile() || e.isSymbolicLink()) out.push(child);
     }
   }

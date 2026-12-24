@@ -7,7 +7,7 @@ import { isLogoId } from '../shared/logos';
 import { WORKER_ACTIVE } from '../shared/status';
 import type { Attachment, AuditEntry, Bootstrap, FilteredSource, GatewayProvider, GatewaySettings, RecordedStep, SourceRule } from '../shared/types';
 import { memoryFile, readMemory } from './agents/prompts';
-import { forgetDocBackups, listTurns, loadTurn, revertNotice, revertTurn, turnFileDiff } from './agents/recorder';
+import { forgetDocBackups, listTurns, revertNotice, revertTurn, turnFileDiff, turnSummary } from './agents/recorder';
 import { sendRequest } from './apiRequest';
 import { auditEntries } from './audit';
 import { hasBrowser, screenshot } from './browser';
@@ -195,7 +195,7 @@ function connectionPatch(b: Record<string, unknown>, cur: Settings): Partial<Set
  * another folder: restoring a workspace's snapshots over the project folder would clobber it.
  */
 function turnProject(chatId: string, turnId: string) {
-  return projects.get(loadTurn(chatId, turnId)?.projectId);
+  return projects.get(turnSummary(chatId, turnId)?.projectId);
 }
 
 export function apiRouter() {
