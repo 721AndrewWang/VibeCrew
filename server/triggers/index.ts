@@ -38,7 +38,7 @@ import { receivers, subscriptionsOn } from '../layers/subscriptions';
 import { logger } from '../log';
 import { systemMessage } from '../orchestrator/chatLog';
 import { chatProjectId } from '../projects';
-import { bots, chats, messages, projects, routines, settings, TRIGGER_LIMITS, threads, triggerLog, triggerPayloadFile, uid, workers } from '../store';
+import { bots, chats, entriesMayBeMissing, messages, projects, routines, settings, TRIGGER_LIMITS, threads, triggerLog, triggerPayloadFile, uid, workers } from '../store';
 import { clip } from '../text';
 import { HOUR } from '../time';
 import { type FastInput, FILTERED_SOURCES, fastPath, fingerprintOf, reachedSlowPath } from './fastPath';
@@ -606,6 +606,8 @@ export function triggerDetail(id: string): TriggerDetail | null {
 /** Drops triggers past the limits, and threads none of the remaining triggers belong to and no Worker subscribes to. */
 function pruneTriggers(now = Date.now()) {
   triggerLog.prune(now);
+  // The Worker subscribed to a thread may only be lost with a damaged file.
+  if (entriesMayBeMissing()) return;
   const live = new Set(triggerLog.all().map((t) => t.threadId));
   for (const w of workers.all()) if (!w.dismissedAt) for (const id of w.threads || []) live.add(id);
   for (const th of threads.all()) if (!live.has(th.id) && th.lastAt < now - 60_000) threads.delete(th.id);

@@ -1,8 +1,10 @@
 // Shadow routing: for untargeted group messages a cheap model's guess is recorded beside what the
 // lead actually did; nothing about where the message goes changes.
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { actingTools, type MockProvider, mcpTools, startMockProvider } from '../helpers/mockProvider';
-import { type CrewServer, claudeCli, startServer, waitFor } from '../helpers/server';
+import { type CrewServer, claudeCli, startServer, tempDir, waitFor } from '../helpers/server';
 
 async function sayInGroup(crew: CrewServer, groupId: string, text: string) {
   const sent = await crew.api('POST', `/chats/${groupId}/messages`, { text });
@@ -26,8 +28,15 @@ describe('in demo mode', () => {
   });
   afterAll(() => crew?.stop());
 
-  it('is on by default and records a guess without changing who answers', async () => {
-    expect((await crew.api('GET', '/bootstrap')).settings.routing.mode).toBe('shadow');
+  it('is off by default: no guess is paid for until the user turns it on', async () => {
+    expect((await crew.api('GET', '/bootstrap')).settings.routing.mode).toBe('off');
+    await sayInGroup(crew, group.id, 'Hi');
+    expect((await crew.api('GET', '/routing')).recent).toEqual([]);
+  });
+
+  it('once on, records a guess without changing who answers', async () => {
+    const r0 = await crew.api('PATCH', '/settings', { routing: { mode: 'shadow' } });
+    expect(r0.settings.routing).toEqual({ mode: 'shadow' });
     await sayInGroup(crew, group.id, 'Hello');
     const r = await waitFor(async () => (await crew.api('GET', '/routing')).recent[0]);
     expect(r.backend).toBe('fake');
@@ -63,6 +72,28 @@ describe('in demo mode', () => {
   });
 });
 
+describe('settings saved when it was on by default', () => {
+  it('turn off, and stay on once the user chooses it', async () => {
+    const dir = tempDir();
+    const home = path.join(dir, 'home');
+    fs.mkdirSync(home, { recursive: true });
+    // What Crew 0.3.0 wrote for everyone, asked or not.
+    fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ schemaVersion: 1, routing: { mode: 'shadow' } }));
+    const mode = async (c: CrewServer) => (await c.api('GET', '/bootstrap')).settings.routing.mode;
+    let crew = await startServer({ dir });
+    try {
+      expect(await mode(crew)).toBe('off');
+      await crew.api('PATCH', '/settings', { routing: { mode: 'shadow' } });
+      await crew.stop();
+      crew = await startServer({ dir });
+      expect(await mode(crew)).toBe('shadow');
+    } finally {
+      await crew.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe.skipIf(!claudeCli())('with a model', () => {
   const TOKEN = 'mock-secret-token';
   let mock: MockProvider;
@@ -82,7 +113,12 @@ describe.skipIf(!claudeCli())('with a model', () => {
       },
     });
     crew = await startServer({ fakeAgent: false });
-    await crew.api('PATCH', '/settings', { authMode: 'provider', provider: { preset: 'custom', baseUrl: mock.url, model: 'mock-model', fastModel: 'mock-fast' }, providerToken: TOKEN });
+    await crew.api('PATCH', '/settings', {
+      authMode: 'provider',
+      provider: { preset: 'custom', baseUrl: mock.url, model: 'mock-model', fastModel: 'mock-fast' },
+      providerToken: TOKEN,
+      routing: { mode: 'shadow' },
+    });
   });
   afterAll(async () => {
     await crew?.stop();

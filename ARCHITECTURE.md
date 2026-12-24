@@ -399,7 +399,7 @@ The model follows the default (Opus 5.5). In the research, "models cannot fix th
 
 ## Group chat routing (shadow mode)
 
-In a group chat, every message without an @ goes to the lead first (usually the most expensive model), even if it is just a small change. Following JEV-as-a-Judge (Li et al., 2026), `server/router.ts` prepares a cheap first pass that "accepts when confident, escalates when not", but for now it only records and does not act:
+In a group chat, every message without an @ goes to the lead first (usually the most expensive model), even if it is just a small change. Following JEV-as-a-Judge (Li et al., 2026), `server/router.ts` prepares a cheap first pass that "accepts when confident, escalates when not", but for now it only records and does not act. It is off by default, because each guess costs two Haiku calls; `settings.routing.chosen` marks that the user turned it on or off (0.3.0 saved it as on for everyone):
 
 - **Cheap judgments are used only where the answer can be read off the text**: "who should take this" can be judged from the request itself; "is the code correct" requires reasoning, and in the paper cheap judges lose 7-28 points on that kind of question, so the router never judges code.
 - **Average over two orders**: list the candidates once forwards and once backwards, align, and average the probabilities to cancel the position bias of "preferring the first one".
@@ -440,6 +440,9 @@ skills/        Custom skills
 worktrees/     git worktrees of isolated workspaces
 uploads/       Uploaded images and attachments
 logs/          Server log of the desktop app (server.log)
+backups/       last-good/: a good copy of each JSON file (from the last start, or before the last save;
+               the settings' is current); damaged/: files found damaged, or the copies of ones gone; schema-*/: copies from
+               before a migration. The sandbox hides them from agents, as it does settings.json
 triggers/      Only once the Super-agent is on: triggers.jsonl (append-only, at most
                2,000 triggers / 14 days), threads.json, payloads/
 workers.json   Only once a Router has dispatched a Worker (with its thread subscriptions, inbox
@@ -463,7 +466,8 @@ github/        Only once a project polls GitHub: cursors.json (per repository: w
 
 A project's webhook URL lives in `settings.json` (`webhooks`), which the guard keeps from every agent; the bench writes only to its own `bench-results/` folder.
 
-- All writes in `store.ts` are "write a temp file, then rename", and are batched and deferred; on exit `flushAll()` finishes any pending writes.
+- A damaged `settings.json` or list of entries (every `Collection`) is never taken for an empty one (`server/dataFiles.ts`; the index of document backups has its own way, `readIndex` in `agents/recorder.ts`: every copy is kept until its time comes): when it is loaded, it is copied to `backups/damaged/`, the entries that are still whole or else its good copy take its place (or an empty one, when there is neither), and the browser is told. One that is gone while its good copy is there starts empty (deleting it may have been meant), with that copy moved to `backups/damaged/`. As long as a `chats.json`, `projects.json` or `workers.json` set aside there exists, every start says so, and `reconcileWorkspaces`, the hourly sweep of speculative runs and the pruning of threads remove nothing for want of a chat, project or Worker (`entriesMayBeMissing`; anything new that cleans up asks it too): the entry may be missing only because of what happened to the file. The settings, bots, chats, projects or Workers existing but unreadable stops the start; any other list is moved aside like a damaged one.
+- These JSON files are always written as "write a temp file, flush it to disk, then rename", and are batched and deferred; on exit `flushAll()` finishes any pending writes.
 - `schemaVersion` in `settings.json` records the data format version. When the storage format changes, add a migration to `server/migrations.ts`; on startup missing migrations run in order, and the JSON files are backed up to `backups/` first. If the data is newer than the running Crew, it refuses to start rather than silently corrupting it.
 - `migrateFromVibeCrew` in `config.ts` moves data under the old name (`~/.vibecrew`, `~/VibeCrewProjects`) over; it determines where the data directory is, so it runs before version migrations.
 - An agent's progress in each turn is flushed to disk every 3 seconds. When Crew is restarted after being killed, that turn is marked "interrupted" and the half-written content is kept; uncommitted changes in an isolated workspace are committed to the branch first.

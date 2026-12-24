@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { TurnFile, TurnRecord, TurnSummary } from '../../shared/types';
 import { DATA } from '../config';
+import { replaceFile } from '../dataFiles';
 import { type DocSnapshot, type DocText, isTextDoc, isUncovered, readDocInfo, snapshotDocs } from '../docText';
 import { isBinary } from '../projects';
 import { untrusted } from '../untrusted';
@@ -49,23 +50,24 @@ type BackupIndex = { turns: { id: string; hashes: string[] }[]; latest: string[]
 
 const hashes = (v: unknown): string[] => (Array.isArray(v) ? v.filter((h): h is string => typeof h === 'string' && HASH.test(h)) : []);
 
-/** The index, keeping only well-formed entries; empty if there is none or it can't be read. */
+/**
+ * The index, keeping only well-formed entries; empty if there is none. One that is damaged no longer
+ * says which turn needs which copy: every copy is noted as the oldest turn's, to go when its time comes.
+ */
 function readIndex(dir: string): BackupIndex {
   try {
     const raw = JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8'));
-    const turns = Array.isArray(raw?.turns) ? raw.turns.filter((t: unknown) => typeof (t as { id?: unknown })?.id === 'string') : [];
+    if (!Array.isArray(raw?.turns)) throw new Error('not an index');
+    const turns = raw.turns.filter((t: unknown) => typeof (t as { id?: unknown })?.id === 'string');
     return { turns: turns.map((t: { id: string; hashes?: unknown }) => ({ id: t.id, hashes: hashes(t.hashes) })), latest: hashes(raw?.latest) };
-  } catch {
-    return { turns: [], latest: [] };
+  } catch (e) {
+    const none = (e as NodeJS.ErrnoException).code === 'ENOENT';
+    return { turns: none ? [] : [{ id: 'recovered', hashes: hashes(fs.readdirSync(dir)) }], latest: [] };
   }
 }
 
-/** Written whole or not at all: a half-written index would cost every older turn its copies. */
 function writeIndex(dir: string, index: BackupIndex) {
-  const file = path.join(dir, 'index.json');
-  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(index));
-  fs.renameSync(tmp, file);
+  replaceFile(path.join(dir, 'index.json'), JSON.stringify(index));
 }
 
 /**

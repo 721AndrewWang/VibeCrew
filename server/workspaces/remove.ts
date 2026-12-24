@@ -3,13 +3,14 @@ import type { Chat, WorkspaceInfo } from '../../shared/types';
 import { forgetDocBackups, sweepDocBackups } from '../agents/recorder';
 import { bus, notify } from '../bus';
 import { disposeCheckRun } from '../checkRunner';
+import { DATA } from '../config';
 import { disposeDevServer } from '../devserver';
 import { autoCommit, gitError, statusLines } from '../gitops';
 import { logger } from '../log';
 import { systemMessage } from '../orchestrator';
 import { closePreview } from '../preview';
 import { gitIn, HttpError } from '../projects';
-import { chats, projects } from '../store';
+import { chats, entriesMayBeMissing, projects } from '../store';
 import { closeProjectTerminals } from '../terminal';
 import { disposeTestRun } from '../testRunner';
 import { stopWatch } from '../watcher';
@@ -128,12 +129,17 @@ export async function retireWorkerWorkspace(ws: Workspace) {
  * hand. `liveWorkers` are the Workers whose workspaces stay.
  */
 export async function reconcileWorkspaces(liveWorkers: Set<string> = new Set()) {
+  // A chat, project or Worker missing because its file was damaged or gone is not one the user deleted:
+  // nothing is removed on its account while what was set aside is still there to recover it from.
+  const uncertain = entriesMayBeMissing();
+  if (uncertain) log.warn(`a data file was damaged or missing: workspaces without a chat are kept until ${DATA.backups}/damaged is deleted`);
   for (const p of projects.all()) {
     if (!p.workspace) continue;
     const ws = p as Workspace;
     if (ws.workspace.workerId) {
-      if (!liveWorkers.has(ws.workspace.workerId) || !chats.get(ws.workspace.chatId)) await retire(ws).catch((e) => log.warn('cleanup:', gitError(e)));
-      else if (!fs.existsSync(ws.workspace.worktree)) {
+      if (!liveWorkers.has(ws.workspace.workerId) || !chats.get(ws.workspace.chatId)) {
+        if (!uncertain) await retire(ws).catch((e) => log.warn('cleanup:', gitError(e)));
+      } else if (!fs.existsSync(ws.workspace.worktree)) {
         projects.delete(ws.id);
         forgetDocBackups(ws.id);
       }
@@ -143,7 +149,7 @@ export async function reconcileWorkspaces(liveWorkers: Set<string> = new Set()) 
     }
     const chat = chats.get(ws.workspace.chatId);
     if (!chat || chat.workspaceId !== ws.id) {
-      await retire(ws).catch((e) => log.warn('cleanup:', gitError(e)));
+      if (!uncertain) await retire(ws).catch((e) => log.warn('cleanup:', gitError(e)));
       continue;
     }
     if (!fs.existsSync(ws.workspace.worktree)) {
@@ -160,6 +166,7 @@ export async function reconcileWorkspaces(liveWorkers: Set<string> = new Set()) 
       if (commit) systemMessage(chat, 'There were uncommitted changes here when Crew last quit. They have been committed to the branch.');
     }
   }
+  if (uncertain) return;
   for (const c of chats.all()) {
     if (c.workspaceId && !projects.get(c.workspaceId)?.workspace) {
       c.workspaceId = null;

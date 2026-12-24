@@ -95,8 +95,8 @@ export function projectSecretFiles(root: string): string[] {
 
 /** The filesystem and credential rules for a session's sandbox. Pure. */
 export function sandboxHardening(p: PolicyInput): SandboxHardening {
-  // The page images of previewed documents: any project's pages, so no agent reads them.
-  const denyRead = [...p.credentialPaths.map((rel) => path.join(p.home, rel)), p.settingsFile, path.join(p.crewHome, 'doc-previews')];
+  // The page images of previewed documents: any project's pages, so no agent reads them. The backups hold copies of the settings.
+  const denyRead = [...p.credentialPaths.map((rel) => path.join(p.home, rel)), p.settingsFile, path.join(p.crewHome, 'doc-previews'), path.join(p.crewHome, 'backups')];
   const denyWrite = new Set<string>();
   // Crew's data: every file and folder in it but the worktrees.
   for (const name of crewEntries(p.crewHome)) {
