@@ -34,6 +34,7 @@ import type {
   Thread,
   Trigger,
   TurnSummary,
+  UpdateStatus,
   UsageSummary,
   WatchdogInfo,
   Worker,
@@ -123,6 +124,8 @@ export interface AppState {
   connected: boolean;
   bootError?: string;
   version: string;
+  /** What the server's update check knows; null until the first load. */
+  update: UpdateStatus | null;
   settings: PublicSettings;
   auth: AuthStatus;
   features: { pty: boolean; browser: boolean; sandbox: SandboxStatus };
@@ -234,6 +237,7 @@ export const useStore = create<AppState>(() => ({
   booted: false,
   connected: false,
   version: '',
+  update: null,
   settings: {
     defaultModel: '',
     authMode: 'claude-code',
@@ -253,6 +257,7 @@ export const useStore = create<AppState>(() => ({
     rotateAtTokens: 60_000,
     wrapUpAtTokens: 120_000,
     push: { configured: false, afterMinutes: 10 },
+    updateCheck: true,
     gateway: { enabled: false, port: 0, providers: [], groups: [], defaultTarget: '', fastTarget: '', roles: {}, windows: [], masking: false },
     safety: DEFAULT_SAFETY,
     // The policy box stays empty until the server sends the real settings.
@@ -407,6 +412,7 @@ export async function boot() {
       booted: true,
       bootError: undefined,
       version: b.version,
+      update: b.update ?? null,
       settings: b.settings,
       auth: b.auth,
       features: b.features,
@@ -613,6 +619,9 @@ export function applyEvent(ev: ServerEvent) {
     }
     case 'settings':
       set({ settings: ev.settings });
+      break;
+    case 'update':
+      set({ update: ev.update });
       break;
     case 'trigger': {
       const cur = s.triggers;

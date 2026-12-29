@@ -18,7 +18,8 @@ test.skip(!fs.existsSync(EXE), 'run `npm run desktop:pack` first');
 function envFor(home: string, port: number, extra: Record<string, string> = {}) {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(CLAUDE|ANTHROPIC_|CREW_|VIBECREW_|XDG_CONFIG_HOME$|XDG_DATA_HOME$)/.test(k)) env[k] = v;
-  return { ...env, HOME: home, CREW_PORT: String(port), CREW_FAKE_AGENT: '1', ...extra };
+  // No update check: the packaged app's server asks GitHub nothing while under test.
+  return { ...env, HOME: home, CREW_PORT: String(port), CREW_FAKE_AGENT: '1', CREW_UPDATE_CHECK: '0', ...extra };
 }
 
 async function launch(env: Record<string, string>, args: string[] = []) {

@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Crew tells you when a newer version is out** (Settings → About → **Check for newer versions**, on by default). Until now nothing said so: a release that closed a security hole reached only those who looked at the releases page. Crew asks GitHub for the project's list of releases once a day (at start when the last answer is a day old, and then a day after each answer); when yours is behind, the Settings button gets a dot and About names the newest release, how many releases you are behind and whether any of them fixes security, with a link to its notes and download. Crew only tells: nothing is downloaded or installed. The request names neither you nor your version (GitHub sees your network address, as with any request) and goes through the proxy in `HTTPS_PROXY` when one is set; a SOCKS proxy is not used. A check that fails (offline, GitHub's rate limit, a proxy that stalls) says so, is never shown as "up to date" and is tried again every hour; **Check now** asks at once. `CREW_UPDATE_CHECK=0` in the environment Crew is started with turns the check off, whatever the setting says (the desktop app does not read it from a shell profile).
+
 ## [0.3.1] - 2026-12-24
 
 ### Added

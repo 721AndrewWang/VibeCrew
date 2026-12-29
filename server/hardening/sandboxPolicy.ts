@@ -144,6 +144,7 @@ function crewEntries(crewHome: string): string[] {
     'improvements.json',
     'routing.json',
     'friction.jsonl',
+    'update.json',
     'backups',
     'logs',
     'doc-previews',

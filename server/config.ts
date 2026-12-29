@@ -37,6 +37,8 @@ export const DATA = {
   improvements: path.join(HOME_DIR, 'improvements.json'),
   /** Shadow routing decisions. */
   routing: path.join(HOME_DIR, 'routing.json'),
+  /** The update check's last answer (server/update): a cache, written on the first answer. */
+  update: path.join(HOME_DIR, 'update.json'),
   /** Moments Crew got in the way, one JSON line each (server/friction.ts). */
   friction: path.join(HOME_DIR, 'friction.jsonl'),
   /** The Trigger bus (server/triggers): created on its first write, so only once the feature is on. */

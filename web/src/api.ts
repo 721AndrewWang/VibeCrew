@@ -42,6 +42,7 @@ import type {
   TriggerList,
   TurnSummary,
   TurnTrace,
+  UpdateStatus,
   WatchdogOverview,
   WatchdogProposal,
   WatchdogTick,
@@ -178,6 +179,8 @@ export const api = {
   /** Adds the current model connection (key included, server side) as a gateway provider. */
   importConnection: () => post<{ provider: GatewayProvider; settings: PublicSettings }>('/api/gateway/import-connection'),
   friction: (days = 7) => get<FrictionReport>(`/api/friction?days=${days}`),
+  /** Has the server ask GitHub for the release list now. */
+  checkUpdate: () => post<{ update: UpdateStatus }>('/api/update/check'),
   /** Sends a test push to the saved Bark address. */
   testPush: () => post<{ ok: boolean }>('/api/settings/push-test'),
   lan: () => get<{ url?: string; qr: string | null; tailscaleUrl?: string; tailscaleQr: string | null; pluginSecretKeys: string[] }>('/api/lan'),

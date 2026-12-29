@@ -201,6 +201,7 @@ export const SettingsPatch = z
     rotateAtTokens: z.number().int().min(0).max(2_000_000),
     wrapUpAtTokens: z.number().int().min(0).max(2_000_000),
     push: z.object({ barkUrl: text(500).optional(), afterMinutes: z.number().int().min(1).max(240).optional() }),
+    updateCheck: z.boolean(),
     pluginSecrets: z.record(z.string(), z.unknown()),
     authMode: z.enum(['claude-code', 'api-key', 'provider']),
     apiKey: text(500),
