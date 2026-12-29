@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Crew tells you when a newer version is out** (Settings → About → **Check for newer versions**, on by default). Until now nothing said so: a release that closed a security hole reached only those who looked at the releases page. Crew asks GitHub for the project's list of releases once a day (at start when the last answer is a day old, and then a day after each answer); when yours is behind, the Settings button gets a dot and About names the newest release, how many releases you are behind and whether any of them fixes security, with a link to its notes and download. Crew only tells: nothing is downloaded or installed. The request names neither you nor your version (GitHub sees your network address, as with any request) and goes through the proxy in `HTTPS_PROXY` when one is set; a SOCKS proxy is not used. A check that fails (offline, GitHub's rate limit, a proxy that stalls) says so, is never shown as "up to date" and is tried again every hour; **Check now** asks at once. `CREW_UPDATE_CHECK=0` in the environment Crew is started with turns the check off, whatever the setting says (the desktop app does not read it from a shell profile).
 
+### Changed
+
+- **A long reply slows the chat down far less while it is being written.** Every piece of text that arrived had the whole message drawn again: each code block highlighted anew (guessing the language where the block named none) and every paragraph replaced. Measured on a 20 KB reply with code blocks: 22 s of the page's time on the way and 21 ms per piece near its end before, 7 s and 6 ms now. A code block's highlighting is kept once it is worked out, and the paragraphs that have not changed stay as they are, so text you select in the finished part of a reply stays selected while the rest arrives. The cost of a piece still grows with the reply (the text is parsed whole each time), at under a third of the rate.
+
 ## [0.3.1] - 2026-12-24
 
 ### Added

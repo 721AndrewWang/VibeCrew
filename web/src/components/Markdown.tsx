@@ -1,17 +1,13 @@
 import DOMPurify from 'dompurify';
-import hljs from 'highlight.js/lib/common';
 import { Marked, type Tokens } from 'marked';
 import { type KeyboardEvent, type MouseEvent, memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { escapeHtml, highlightCode } from '../highlight';
 import { type FileRef, parseFileHref, parseFileRef } from '../peek';
 import { useKnownFiles } from '../projectFiles';
 import { openFileInEditor } from '../store';
 import { copyText } from '../utils';
 import { CodePeek } from './CodePeek';
-
-function escapeHtml(s: string) {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
 
 const md = new Marked({
   gfm: true,
@@ -19,12 +15,7 @@ const md = new Marked({
   renderer: {
     code(token: Tokens.Code) {
       const lang = (token.lang || '').trim().split(/\s+/)[0];
-      let html: string;
-      try {
-        html = lang && hljs.getLanguage(lang) ? hljs.highlight(token.text, { language: lang }).value : hljs.highlightAuto(token.text).value;
-      } catch {
-        html = escapeHtml(token.text);
-      }
+      const html = highlightCode(token.text, lang);
       return `<div class="code-block"><div class="code-head"><span>${escapeHtml(lang || 'code')}</span><button class="code-copy" type="button">Copy</button></div><pre><code class="hljs">${html}</code></pre></div>`;
     },
     link(token: Tokens.Link) {
@@ -53,6 +44,34 @@ function alike(within: ParentNode, ref: FileRef, root?: string): Element[] {
     const r = refOf(el, root);
     return !!r && sameRef(r, ref);
   });
+}
+
+/**
+ * Makes `want` the children of `el`, keeping from the start every child that is already what is
+ * wanted in its place, and replacing from the first one that differs. A reply being written mostly
+ * changes at its end: the blocks before that are not taken out and drawn again with every piece of
+ * text (a quarter of a draw's cost, growing with the message; the text is still parsed and compared
+ * whole each time), and a selection or the keyboard in them stays. `host` is never taken out of
+ * the page while it is wanted.
+ */
+function place(el: HTMLElement, want: Node[], host: HTMLElement) {
+  let kept = 0;
+  let cur = el.firstChild;
+  while (cur && kept < want.length && (cur === want[kept] || (cur !== host && want[kept] !== host && cur.isEqualNode(want[kept])))) {
+    cur = cur.nextSibling;
+    kept++;
+  }
+  const rest = want.slice(kept);
+  const at = rest.indexOf(host);
+  for (let n = cur; n; ) {
+    const next = n.nextSibling;
+    if (at < 0 || n !== host) n.remove();
+    n = next;
+  }
+  if (at < 0) return el.append(...rest);
+  if (host.parentNode !== el) el.append(host);
+  host.before(...rest.slice(0, at));
+  host.after(...rest.slice(at + 1));
 }
 
 /** Marks an element as a reference to a file: something to press, which opens a peek. */
@@ -156,7 +175,8 @@ export const Markdown = memo(function Markdown({
 
   // The message's nodes, put in place by hand rather than as innerHTML: its text changes while a
   // reply is being written, and an open peek must stay in the page through that (taken out and put
-  // back, it would lose its scroll position and the keyboard). The new blocks go around the host.
+  // back, it would lose its scroll position and the keyboard). The new blocks go around the host,
+  // and the blocks that have not changed stay where they are (place).
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -171,13 +191,9 @@ export const Markdown = memo(function Markdown({
         for (block = ref; block.parentElement; block = block.parentElement);
       } else setPeek(null); // The reference is gone from the text: so is its peek.
     }
-    const nodes = [...tpl.content.childNodes];
-    if (!block) return el.replaceChildren(...nodes);
-    for (const child of [...el.childNodes]) if (child !== host) child.remove();
-    if (host.parentNode !== el) el.append(host);
-    const at = nodes.indexOf(block) + 1;
-    host.before(...nodes.slice(0, at));
-    host.after(...nodes.slice(at));
+    const nodes: Node[] = [...tpl.content.childNodes];
+    if (block) nodes.splice(nodes.indexOf(block) + 1, 0, host);
+    place(el, nodes, host);
   }, [html, peek, host, root]);
 
   const closePeek = () => {
