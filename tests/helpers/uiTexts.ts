@@ -216,7 +216,7 @@ export function serverTexts(): Found[] {
     }
     const add = (n: Node | undefined): void => {
       if (!n) return;
-      if (n.type === 'Identifier' && ['Literal', 'TemplateLiteral', 'BinaryExpression'].includes(constants.get(n.name)?.type ?? '')) return add(constants.get(n.name));
+      if (n.type === 'Identifier' && ['Literal', 'TemplateLiteral', 'BinaryExpression'].includes(constants.get(n.name)?.type ?? '')) add(constants.get(n.name));
       if (n.type === 'ConditionalExpression') for (const x of [n.consequent, n.alternate]) add(x);
       if (n.type === 'LogicalExpression') for (const x of [n.left, n.right]) add(x);
       // Lines put together: [a, b && c].filter(Boolean).join('\\n')
