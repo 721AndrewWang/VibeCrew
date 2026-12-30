@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-30
+
 ### Fixed
 
 - **Quitting the desktop app no longer ends in an error box.** When the app icon changed in the last moment before Crew closed (at the end of a very short first start, or right after another icon was chosen), Crew tried to update the tray icon it had just removed: "Tray is destroyed" appeared, and Crew stayed open until the box was closed.
@@ -175,7 +177,8 @@ The first official release. Renamed to Crew, with isolated workspaces, a sandbox
 
 The first version (then called VibeCrew): an agent team, group chats and @ handoffs, live preview, files, terminal, change history and undo, routines, skills, demo recording, plugins and MCP, mobile access, desktop app.
 
-[Unreleased]: https://github.com/721AndrewWang/VibeCrew/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/721AndrewWang/VibeCrew/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/721AndrewWang/VibeCrew/releases/tag/v0.4.2
 [0.4.1]: https://github.com/721AndrewWang/VibeCrew/releases/tag/v0.4.1
 [0.4.0]: https://github.com/721AndrewWang/VibeCrew/releases/tag/v0.4.0
 [0.3.1]: https://github.com/721AndrewWang/VibeCrew/releases/tag/v0.3.1
