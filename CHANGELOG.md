@@ -4,10 +4,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
 ### Added
 
 - **Crew tells you when a newer version is out** (Settings → About → **Check for newer versions**, on by default). Until now nothing said so: a release that closed a security hole reached only those who looked at the releases page. Crew asks GitHub for the project's list of releases once a day (at start when the last answer is a day old, and then a day after each answer); when yours is behind, the Settings button gets a dot and About names the newest release, how many releases you are behind and whether any of them fixes security, with a link to its notes and download. Crew only tells: nothing is downloaded or installed. The request names neither you nor your version (GitHub sees your network address, as with any request) and goes through the proxy in `HTTPS_PROXY` when one is set; a SOCKS proxy is not used. A check that fails (offline, GitHub's rate limit, a proxy that stalls) says so, is never shown as "up to date" and is tried again every hour; **Check now** asks at once. `CREW_UPDATE_CHECK=0` in the environment Crew is started with turns the check off, whatever the setting says (the desktop app does not read it from a shell profile).
-
 - **Crew in Chinese** (Settings → Appearance → **Language**: Automatic, English or 中文). Automatic follows the browser, so on a Chinese system Crew is in Chinese from now on. Translated are the interface, the server's messages, approvals and what the command guard says about a command, the built-in bots, skills and templates as they are shown, and the desktop app's menus; phone pushes are in Chinese once 中文 is chosen (while it is automatic they stay in English). A few of the server's rarer messages may still show in English. What you and the bots write is shown as it is, and what bots are told stays in English; they answer in the language you write to them in. The page loads again for another language: a message being typed and unsaved edits of files are kept, settings not saved yet are not (Crew asks first). The choice is shared by all your devices; a page open on another one takes it over the next time it is opened.
 - **A guide for the first use.** A new installation opens with it: choose a language, connect a model, choose a project, and a short look around the page. It steps aside while you sign in in the terminal, can be skipped at any point, and can be shown again from Settings → About. It does not appear for those who already use Crew.
 
@@ -164,7 +165,8 @@ The first official release. Renamed to Crew, with isolated workspaces, a sandbox
 
 The first version (then called VibeCrew): an agent team, group chats and @ handoffs, live preview, files, terminal, change history and undo, routines, skills, demo recording, plugins and MCP, mobile access, desktop app.
 
-[Unreleased]: https://github.com/721AndrewWang/VibeCrew/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/721AndrewWang/VibeCrew/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/721AndrewWang/VibeCrew/releases/tag/v0.4.0
 [0.3.1]: https://github.com/721AndrewWang/VibeCrew/releases/tag/v0.3.1
 [0.3.0]: https://github.com/721AndrewWang/VibeCrew/releases/tag/v0.3.0
 [0.2.0]: https://github.com/721AndrewWang/VibeCrew/releases/tag/v0.2.0
