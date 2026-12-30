@@ -417,6 +417,10 @@ export const server: Dictionary = {
   "{1} ({2}) is not an absolute path to an executable file. Point it at {3}, or unset it to use the system's.": '{1}（{2}）不是可执行文件的绝对路径。把它指向 {3}，或取消设置以使用系统自带的。',
   'Missing {1} in {2} (PATH is not searched: a copy there could be planted). On Ubuntu, run: sudo apt install {3}':
     '在 {2} 里缺少 {1}（不会到 PATH 里找，那里的可能是别人放的）。Ubuntu 上请运行：sudo apt install {3}',
+  "bubblewrap can't create a sandbox on this machine (user namespaces may be restricted). On Ubuntu, try: sudo apt install bubblewrap, and check that /etc/apparmor.d/bwrap-userns-restrict exists.":
+    'bubblewrap 在这台电脑上创建不了沙箱（用户命名空间可能受到限制）。Ubuntu 上可以试试：sudo apt install bubblewrap，并检查 /etc/apparmor.d/bwrap-userns-restrict 是否存在。',
+  "bubblewrap starts, but cannot set up the nested user namespace Claude Code's sandbox needs, so every sandboxed command would fail. On Ubuntu 24.04 this is AppArmor's restriction on unprivileged user namespaces: run sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 (or give bwrap an AppArmor profile that allows it), then check again.":
+    'bubblewrap 能启动，但建不了 Claude Code 的沙箱所需的嵌套用户命名空间，所以沙箱里的命令都会失败。在 Ubuntu 24.04 上，这是 AppArmor 对非特权用户命名空间的限制：请运行 sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0（或给 bwrap 一个允许它的 AppArmor 配置），然后重新检查。',
   'The sandbox only supports Linux and macOS.': '沙箱只支持 Linux 和 macOS。',
 
   // ---------------------------------------------------------------- the model and its connection

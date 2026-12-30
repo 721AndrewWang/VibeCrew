@@ -208,8 +208,15 @@ export function serverTexts(): Found[] {
     const file = path.join('server', f);
     const source = fs.readFileSync(path.join(ROOT, file), 'utf8');
     const { program } = parseSync(file, source);
+    // Texts kept in a constant of the file.
+    const constants = new Map<string, Node>();
+    for (const s of program.body as Node[]) {
+      const d = s.type === 'ExportNamedDeclaration' ? s.declaration : s;
+      if (d?.type === 'VariableDeclaration') for (const v of d.declarations) if (v.id.type === 'Identifier' && v.init) constants.set(v.id.name, v.init);
+    }
     const add = (n: Node | undefined): void => {
       if (!n) return;
+      if (n.type === 'Identifier' && ['Literal', 'TemplateLiteral', 'BinaryExpression'].includes(constants.get(n.name)?.type ?? '')) return add(constants.get(n.name));
       if (n.type === 'ConditionalExpression') for (const x of [n.consequent, n.alternate]) add(x);
       if (n.type === 'LogicalExpression') for (const x of [n.left, n.right]) add(x);
       // Lines put together: [a, b && c].filter(Boolean).join('\\n')
@@ -249,7 +256,7 @@ export function serverTexts(): Found[] {
         if (f === 'agents/permissions.ts') add(prop('title'));
         if (prop('behavior')?.value === 'ask') add(prop('because'));
         if (prop('ok')?.value === false) add(prop('why'));
-        if (prop('available')?.value === false) add(prop('reason'));
+        if (prop('available')?.value === false) for (const why of [prop('reason'), prop('hint')]) add(why);
       }
       for (const k of Object.keys(n)) if (k !== 'type' && typeof n[k] === 'object') visit(n[k]);
     };

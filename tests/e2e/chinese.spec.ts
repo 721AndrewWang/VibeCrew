@@ -6,18 +6,21 @@ import { allowFailedRequest, expect, openChat, test } from './fixtures';
 async function english(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const out = new Set<string>();
+    // A command in a Chinese sentence ("请运行：sudo apt install socat") is no English.
+    const words = (text: string) => (/\p{Script=Han}/u.test(text) ? text.replace(/\b(sudo|npm|git|claude|codex) [^\p{Script=Han}（），。：]*/gu, '') : text);
+    const sentence = (text: string) => /[A-Za-z]{2,} [a-z]{2,} [a-z]{2,}/.test(words(text));
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const el = walker.currentNode.parentElement;
       // Code, what is typed or shown as it is, and the page of the user's own project.
       if (!el || el.closest('code, pre, kbd, .mono, textarea, input, option, script, style, .cm-editor, .xterm, iframe')) continue;
       const text = (walker.currentNode.textContent || '').trim();
-      if (/[A-Za-z]{2,} [a-z]{2,} [a-z]{2,}/.test(text) && el.getClientRects().length) out.add(text);
+      if (sentence(text) && el.getClientRects().length) out.add(text);
     }
     for (const el of document.querySelectorAll('[title], [placeholder], [aria-label]'))
       for (const a of ['title', 'placeholder', 'aria-label']) {
         const text = el.getAttribute(a) || '';
-        if (/[A-Za-z]{2,} [a-z]{2,} [a-z]{2,}/.test(text) && !/[\\/{}]/.test(text)) out.add(`${a}: ${text}`);
+        if (sentence(text) && !/[\\/{}]/.test(text)) out.add(`${a}: ${text}`);
       }
     return [...out];
   });
@@ -25,6 +28,17 @@ async function english(page: Page): Promise<string[]> {
 
 test('every page is in Chinese, with no English sentence left', async ({ page, crew }) => {
   await crew.api('PATCH', '/settings', { language: 'zh', superAgent: { enabled: true, router: { enabled: true }, watchdog: { enabled: true } } });
+  // As on a computer that lacks a part of the sandbox, whatever this one has.
+  await page.route('**/api/bootstrap', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.features.sandbox = {
+      available: false,
+      missing: ['socat'],
+      hint: 'Missing socat in /usr/bin, /bin, /usr/local/bin (PATH is not searched: a copy there could be planted). On Ubuntu, run: sudo apt install socat',
+    };
+    await route.fulfill({ response, json });
+  });
   await page.goto(crew.base);
   await page.waitForSelector('.composer');
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
