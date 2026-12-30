@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Quitting the desktop app no longer ends in an error box.** When the app icon changed in the last moment before Crew closed (at the end of a very short first start, or right after another icon was chosen), Crew tried to update the tray icon it had just removed: "Tray is destroyed" appeared, and Crew stayed open until the box was closed.
+
 ## [0.4.1] - 2026-12-30
 
 ### Fixed
