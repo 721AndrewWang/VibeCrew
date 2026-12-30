@@ -420,11 +420,12 @@ export class FakeSession implements AgentSession {
       return !!text;
     };
     if (this.cfg.role === 'worker') take(prompt);
-    const streamText = async (text: string) => {
+    // `piece`: how many characters arrive at a time.
+    const streamText = async (text: string, piece = 6) => {
       const msgId = `msg_fake_${++fakeCounter}`;
       emit({ type: 'stream_event', ...this.base(), event: { type: 'message_start', message: { id: msgId, content: [] } } });
       emit({ type: 'stream_event', ...this.base(), event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } });
-      for (const chunk of text.match(/.{1,6}/gsu) || []) {
+      for (const chunk of text.match(new RegExp(`.{1,${piece}}`, 'gsu')) || []) {
         if (this.stopped) break;
         emit({ type: 'stream_event', ...this.base(), event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: chunk } } });
         await sleep(25);
@@ -540,6 +541,10 @@ export class FakeSession implements AgentSession {
         await streamText(
           `The title is set at \`index.html:6\`, the button is in [index.html:14](index.html#L14), \`styles.css\` holds the look (no \`console.log\` anywhere), and \`no-such-file.ts:3\` is where tests would go.${asked.length ? `\n\nYou also asked about ${asked.join(', ')}.` : ''}`,
         );
+      } else if (/\brepeat the code\b/i.test(ask)) {
+        // The demo bot writes code: the fenced blocks of the request, as they came. In large pieces, so that a long block is soon written.
+        const blocks = ask.match(/^```[^\n]*\n[\s\S]*?\n```$/gm) || [];
+        await streamText(`Here it is again (the page's title is at \`index.html:6\`).\n\n${blocks.join('\n\n')}\n\nThat is all of it.`, 200);
       } else if (prompt.includes('## Changes to review')) {
         // A blind review: a table and the verdict line. REFUTE_ME in the change makes it refute one claim.
         const refute = prompt.includes('REFUTE_ME');
