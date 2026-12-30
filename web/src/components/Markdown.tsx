@@ -1,13 +1,25 @@
 import DOMPurify from 'dompurify';
 import { Marked, type Tokens } from 'marked';
-import { type KeyboardEvent, type MouseEvent, memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, type MouseEvent, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { escapeHtml, highlightCode } from '../highlight';
+import { type CodeBlock, escapeHtml, Highlights } from '../highlight';
 import { type FileRef, parseFileHref, parseFileRef } from '../peek';
 import { useKnownFiles } from '../projectFiles';
 import { openFileInEditor } from '../store';
 import { copyText } from '../utils';
 import { CodePeek } from './CodePeek';
+
+/**
+ * The attribute that marks a code block whose colours are not final yet, with the block's place
+ * among the code blocks of its draw. A message is drawn with its code plain, and the colours are
+ * put into the marked blocks afterwards (colour, below): they come from a worker, some of them
+ * later, and then only the block they belong to changes. The name is made up anew with every page,
+ * so that a message cannot write the mark itself and have another block's colours put into it.
+ */
+const MARK = `data-code-${Array.from(crypto.getRandomValues(new Uint32Array(2)), (n) => n.toString(36)).join('')}`;
+
+/** The code blocks of the message being rendered, in order (set by render for the time of one parse). */
+let drawing: CodeBlock[] | null = null;
 
 const md = new Marked({
   gfm: true,
@@ -15,8 +27,8 @@ const md = new Marked({
   renderer: {
     code(token: Tokens.Code) {
       const lang = (token.lang || '').trim().split(/\s+/)[0];
-      const html = highlightCode(token.text, lang);
-      return `<div class="code-block"><div class="code-head"><span>${escapeHtml(lang || 'code')}</span><button class="code-copy" type="button">Copy</button></div><pre><code class="hljs">${html}</code></pre></div>`;
+      const mark = drawing ? ` ${MARK}="${drawing.push({ text: token.text, lang }) - 1}"` : '';
+      return `<div class="code-block"><div class="code-head"><span>${escapeHtml(lang || 'code')}</span><button class="code-copy" type="button">Copy</button></div><pre><code class="hljs"${mark}>${escapeHtml(token.text)}</code></pre></div>`;
     },
     link(token: Tokens.Link) {
       const text = this.parser.parseInline(token.tokens);
@@ -74,6 +86,22 @@ function place(el: HTMLElement, want: Node[], host: HTMLElement) {
   host.after(...rest.slice(at + 1));
 }
 
+/**
+ * Puts the colours into the marked code blocks under `root`, as far as they are known by now: all
+ * of them, or just `only`. A block whose colours are final loses its mark.
+ */
+function colour(root: ParentNode, blocks: CodeBlock[], code: Highlights, only?: CodeBlock) {
+  for (const el of root.querySelectorAll(`code[${MARK}]`)) {
+    const block = blocks[Number(el.getAttribute(MARK))];
+    if (!block || (only && block !== only)) continue;
+    const { html, settled } = code.html(block.text, block.lang);
+    if (html !== null) el.innerHTML = html;
+    // Plain for good: also where it was coloured in part until now.
+    else if (settled && el.firstElementChild) el.textContent = block.text;
+    if (settled) el.removeAttribute(MARK);
+  }
+}
+
 /** Marks an element as a reference to a file: something to press, which opens a peek. */
 function markRef(el: Element, cls: string) {
   el.classList.add(cls);
@@ -90,12 +118,19 @@ interface Files {
   known: Set<string> | null;
 }
 
-/** `files`: set when the message belongs to a project, whose files it may then name. */
-function render(text: string, names: string[], files: Files | null): string {
-  const raw = md.parse(text, { async: false }) as string;
+/** A message as HTML, its code plain and marked, and its code blocks in order. `files`: set when the message belongs to a project, whose files it may then name. */
+function render(text: string, names: string[], files: Files | null): { html: string; blocks: CodeBlock[] } {
+  const blocks: CodeBlock[] = [];
+  let raw: string;
+  drawing = blocks;
+  try {
+    raw = md.parse(text, { async: false }) as string;
+  } finally {
+    drawing = null;
+  }
   const clean = DOMPurify.sanitize(raw, { ADD_ATTR: ['target'] });
   // (A message's own HTML may carry the classes that mark a reference: then it is gone through as well, and they are taken off.)
-  if (!names.length && !/<code|<a |code-path|file-link|peeking/.test(clean)) return clean;
+  if (!names.length && !/<code|<a |code-path|file-link|peeking/.test(clean)) return { html: clean, blocks };
   const tpl = document.createElement('template');
   tpl.innerHTML = clean;
   for (const el of tpl.content.querySelectorAll('.code-path, .file-link, .peeking')) el.classList.remove('code-path', 'file-link', 'peeking');
@@ -141,7 +176,7 @@ function render(text: string, names: string[], files: Files | null): string {
       n.replaceWith(frag);
     }
   }
-  return tpl.innerHTML;
+  return { html: tpl.innerHTML, blocks };
 }
 
 export const Markdown = memo(function Markdown({
@@ -161,8 +196,18 @@ export const Markdown = memo(function Markdown({
 }) {
   const known = useKnownFiles(projectId);
   // biome-ignore lint/correctness/useExhaustiveDependencies: names is a fresh array each render; its contents are the key
-  const html = useMemo(() => render(text, names, projectId ? { root, known } : null), [text, names.join('|'), projectId, root, known]);
+  const drawn = useMemo(() => render(text, names, projectId ? { root, known } : null), [text, names.join('|'), projectId, root, known]);
   const box = useRef<HTMLDivElement>(null);
+  // The code blocks of the draw that is in the page, and their colours: one that arrives later is put into its block there and then.
+  const shown = useRef<CodeBlock[]>([]);
+  const [code] = useState(
+    () =>
+      new Highlights(
+        (block) => box.current && colour(box.current, shown.current, code, block),
+        (html) => DOMPurify.sanitize(html),
+      ),
+  );
+  useEffect(() => () => code.dispose(), [code]);
   // The open peek: what it names, and which of the message's references to just that it hangs below
   // (a count among equals, since references before it may come and go as the project's files do).
   const [peek, setPeek] = useState<{ nth: number; ref: FileRef } | null>(null);
@@ -181,7 +226,8 @@ export const Markdown = memo(function Markdown({
     const el = box.current;
     if (!el) return;
     const tpl = document.createElement('template');
-    tpl.innerHTML = html;
+    tpl.innerHTML = drawn.html;
+    colour(tpl.content, drawn.blocks, code);
     let block: Element | null = null;
     if (peek) {
       const ref = alike(tpl.content, peek.ref, root)[peek.nth];
@@ -194,7 +240,9 @@ export const Markdown = memo(function Markdown({
     const nodes: Node[] = [...tpl.content.childNodes];
     if (block) nodes.splice(nodes.indexOf(block) + 1, 0, host);
     place(el, nodes, host);
-  }, [html, peek, host, root]);
+    shown.current = drawn.blocks;
+    code.show(drawn.blocks);
+  }, [drawn, peek, host, root, code]);
 
   const closePeek = () => {
     setPeek(null);

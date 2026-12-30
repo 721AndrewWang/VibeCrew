@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **A long reply slows the chat down far less while it is being written.** Every piece of text that arrived had the whole message drawn again: each code block highlighted anew (guessing the language where the block named none) and every paragraph replaced. Measured on a 20 KB reply with code blocks: 22 s of the page's time on the way and 21 ms per piece near its end before, 7 s and 6 ms now. A code block's highlighting is kept once it is worked out, and the paragraphs that have not changed stay as they are, so text you select in the finished part of a reply stays selected while the rest arrives. The cost of a piece still grows with the reply (the text is parsed whole each time), at under a third of the rate.
 
+### Fixed
+
+- **A code block no longer freezes the chat.** The library that colours code blocks takes as long as the text makes it take and cannot be stopped once it has begun: seconds on a long run of letters and digits (base64, a list of hashes, minified code), and it ran where the page is drawn, again with every piece of a reply that arrived. A reply with a block of 30,000 such characters left the page not responding for over a minute. It now runs in a worker, apart from the page: however long the colouring takes, the page goes on responding. A block shows as plain text for a moment before its colours arrive, and then only that block changes; while it is being written it is coloured as far as that is worked out, with the newest text plain. A block that takes more than 3 seconds is left plain. Replies with much code are also written with far less work: the blocks that are done no longer have their colours worked out and checked again with every piece. Measured with the demo bot, 200 characters at a time, as the page's long tasks (over 50 ms) added up: a reply with one 19 KB block that names no language held the page up for 5.7 s while it was written, now 0.3 s; one with 80 blocks (117 KB) for 58 s, now 2 s. (A piece still costs more the longer the reply and the block being written are.)
+
 ## [0.3.1] - 2026-12-24
 
 ### Added
