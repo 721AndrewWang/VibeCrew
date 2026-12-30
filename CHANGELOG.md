@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-30
+
 ### Fixed
 
 - **The terminal of the downloaded app works on Ubuntu 24.04.** The AppImage of 0.4.0 was compiled on a newer system than that, so its terminal component didn't load there and Crew fell back to a simplified terminal. It is now compiled on Ubuntu 24.04, and the release stops if a compiled part needs anything newer.
@@ -169,7 +171,8 @@ The first official release. Renamed to Crew, with isolated workspaces, a sandbox
 
 The first version (then called VibeCrew): an agent team, group chats and @ handoffs, live preview, files, terminal, change history and undo, routines, skills, demo recording, plugins and MCP, mobile access, desktop app.
 
-[Unreleased]: https://github.com/721AndrewWang/VibeCrew/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/721AndrewWang/VibeCrew/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/721AndrewWang/VibeCrew/releases/tag/v0.4.1
 [0.4.0]: https://github.com/721AndrewWang/VibeCrew/releases/tag/v0.4.0
 [0.3.1]: https://github.com/721AndrewWang/VibeCrew/releases/tag/v0.3.1
 [0.3.0]: https://github.com/721AndrewWang/VibeCrew/releases/tag/v0.3.0
