@@ -878,10 +878,13 @@ async function quitApp() {
   if (quitting) return;
   quitting = true;
   log('quitting');
+  // app.exit() below returns before the app is gone; a settings change seen after it would still be applied.
+  fs.unwatchFile(SETTINGS_FILE);
   if (win && !win.isDestroyed()) win.hide();
   saveState();
   if (!attached) await stopServer();
   if (tray) tray.destroy();
+  tray = null;
   // Someone reopened Crew while it was shutting down: start again once we are gone.
   if (relaunchRequested) {
     app.relaunch({

@@ -131,6 +131,53 @@ test('window, tray and installed Dock icons follow the logo setting', async () =
   }
 });
 
+test('quits cleanly when the logo changes at the very end, with the tray icon already gone', async () => {
+  const root = tempDir('crew-desktop-quit');
+  const vchome = path.join(root, 'crewhome');
+  const port = await freePort();
+  seedSettings(vchome, { guideDone: true, language: 'en', logo: 'c' });
+  fs.mkdirSync(path.join(root, 'home'), { recursive: true });
+  const files = { settings: path.join(vchome, 'settings.json'), polled: path.join(root, 'polled'), error: path.join(root, 'error') };
+  let kill = () => {};
+  try {
+    const { app } = await launch(envFor(path.join(root, 'home'), port, { CREW_HOME: vchome, CREW_PROJECTS: path.join(root, 'projects') }), [`--user-data-dir=${path.join(root, 'ud')}`]);
+    const proc = app.process();
+    kill = () => void proc.kill('SIGKILL');
+    const listeners = await app.evaluate(({ app, Tray }, files) => {
+      const fs = process.getBuiltinModule('node:fs');
+      // Reported here instead of in Electron's error box, which would keep the app open until someone clicks it.
+      process.on('uncaughtException', (e) => {
+        fs.writeFileSync(files.error, String(e.stack));
+        app.exit(1);
+      });
+      // Node shares one watcher per file, so this is the one the app follows its settings with.
+      const watcher = fs.watchFile(files.settings, { interval: 1500 }, () => {});
+      const destroy = Tray.prototype.destroy;
+      Tray.prototype.destroy = function () {
+        destroy.call(this);
+        // app.exit() returns before the app is gone: the watcher's next look at the file can still come.
+        setImmediate(() => {
+          fs.writeFileSync(files.settings, JSON.stringify({ ...JSON.parse(fs.readFileSync(files.settings, 'utf8')), logo: 'orbit' }));
+          const stat = fs.statSync(files.settings);
+          watcher.emit('change', stat, stat);
+          fs.writeFileSync(files.polled, '');
+        });
+      };
+      return watcher.listenerCount('change');
+    }, files);
+    expect(listeners).toBe(2);
+    // Not app.close(): it would wait for as long as an app that hangs does. The reply is lost when the app goes first.
+    void app.evaluate(({ app }) => app.quit()).catch(() => {});
+    await expect.poll(() => proc.exitCode, { timeout: 20_000 }).not.toBeNull();
+    expect(fs.existsSync(files.error) ? fs.readFileSync(files.error, 'utf8') : '').toBe('');
+    expect(proc.exitCode).toBe(0);
+    expect(fs.existsSync(files.polled)).toBe(true);
+  } finally {
+    kill();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 /** A home folder as VibeCrew (the old name) left it. */
 function oldHome(home: string) {
   fs.mkdirSync(path.join(home, '.config', 'VibeCrew'), { recursive: true });
