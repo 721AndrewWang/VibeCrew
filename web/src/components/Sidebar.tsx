@@ -24,6 +24,7 @@ import { useMemo, useState } from 'react';
 import type { Chat } from '../../../shared/types';
 import { api } from '../api';
 import { openChat, openModal, setView, toast, useStore, type View } from '../store';
+import { updateAvailable } from '../updateNotice';
 import { cx, fmtShort, statusLabel } from '../utils';
 import { Avatar, confirmDialog, GroupAvatar, Logo, Menu, MenuButton, type MenuItem, useNow } from './ui';
 import { ActivityStrip } from './views/ActivityView';
@@ -165,6 +166,7 @@ export function Sidebar() {
 
   const unreadTotal = Object.values(chats).reduce((n, c) => n + (c.id === activeChatId ? 0 : c.unread || 0), 0);
   const superAgent = useStore((s) => s.settings.superAgent.enabled);
+  const newer = useStore((s) => updateAvailable(s.update));
   const watchdog = useStore((s) => s.settings.superAgent.watchdog.enabled);
 
   return (
@@ -203,6 +205,7 @@ export function Sidebar() {
             <n.icon size={18} aria-hidden />
             <span>{n.label}</span>
             {n.view === 'chat' && unreadTotal > 0 && view !== 'chat' && <i className="nav-dot" />}
+            {n.view === 'settings' && newer && <i className="nav-dot" role="img" aria-label="A newer Crew is out" title="A newer Crew is out: see Settings → About" />}
           </button>
         ))}
       </nav>

@@ -38,6 +38,7 @@ import { entriesMayBeMissing, flushAll, projects as projectsStore, settings } fr
 import { closeAllTerminals, closeTerminal, detachTerminals, openTerminal, terminalInput, terminalResize } from './terminal';
 import { stopAllTestRuns } from './testRunner';
 import { startTriggers } from './triggers';
+import { startUpdateCheck } from './update';
 import { closeWatchdog, startWatchdog } from './watchdog';
 import { fallbackNotice, stopAllWatches } from './watcher';
 import { reconcileWorkspaces } from './workspaces';
@@ -192,6 +193,7 @@ async function main() {
   startOutsideEditNotes();
   startWatchdog();
   startGithub();
+  startUpdateCheck();
   void checkAuth(true).then((a) => {
     if (!a.cliFound) console.warn('⚠️  Claude Code CLI (claude) not found. Install it first: npm i -g @anthropic-ai/claude-code');
     else if (!a.ready && a.method === 'provider') console.warn("⚠️  The model provider isn't set up yet: fill in the URL, key and model in Crew under Settings → Model connection.");

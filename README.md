@@ -172,6 +172,7 @@ After that the menu launches `/opt/Crew/crew`, and "Settings → Desktop app" sh
 | `CREW_CHROME_PATH` | Path to the Chrome/Chromium executable |
 | `CREW_BWRAP`, `CREW_SOCAT` | Absolute paths to `bwrap` and `socat` for the sandbox, when they are not in `/usr/bin`, `/bin` or `/usr/local/bin` (PATH is not searched) |
 | `CREW_FAKE_AGENT=1` | Demo mode: no model calls, agents are simulated by a script (for UI development) |
+| `CREW_UPDATE_CHECK=0` | No check for newer versions, whatever "Settings → About" says. Like every `CREW_` variable, the desktop app takes it only from the environment it is launched with, not from your shell profile: there, use the switch in Settings |
 
 On first run or when packaging, the desktop build downloads Electron (about 110 MB) and the AppImage tools from their official sources. To use a mirror instead, set the `ELECTRON_MIRROR` and `ELECTRON_BUILDER_BINARIES_MIRROR` environment variables.
 
@@ -188,6 +189,7 @@ If you would rather use the SDK's bundled binary, remove `overrides` from `packa
 - "Settings → Safety" (on by default): a **command guard** checks every tool call before it runs, in every permission mode, Full auto included. Bots cannot read credential files (`~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.netrc`, Crew's own settings…), cannot push, publish or post in your name (they draft it instead), and cannot reach hosts outside the sandbox's allowed domains with `curl`, `wget`, `ssh` and the like. Commands that only read never ask; a command that changes something asks once and lists what it changes. Tokens and keys from Crew's environment (`GITHUB_TOKEN`, AWS keys, `NPM_TOKEN`, the SSH agent…) are kept out of bot sessions; a project can pass one through by name. An optional **audit log** records every drafted action, your decision, what ran and how to undo it, and every refusal. Design: `docs/adr/007-lifecycle-skills.md`.
 - Prompt injection is assumed to succeed sometimes, so the gates do not depend on the model: processes Crew starts (agents, their commands, background jobs, dev servers) cannot call Crew's own API, so they cannot change settings, approve their own drafts or answer approval cards (on Linux); a model key or provider token you saved in Crew is never put into an agent's environment (a local key broker adds it to each request); the guard also refuses writes to git hooks and config, `.claude/`, `.vscode/`, Crew's own data and shell start-up files, and the sandbox enforces the same paths for every command; your dev server and workspace setup commands run without your credentials; a drafted push re-checks where it pushes and runs without the repository's hooks; and secrets from Crew's settings are redacted from logs, the audit log, triggers and the UI. Design and remaining risks: `docs/adr/104-injection-hardening.md`.
 - The preview server never serves hidden files in the project (such as `.env`).
+- Once a day Crew asks GitHub (`api.github.com`) for this project's list of releases, so that "Settings → About" can say when a newer version is out and whether it fixes security. The request names neither you nor your version; GitHub sees your network address, as with any request (the proxy's, with `HTTPS_PROXY` set; a SOCKS proxy is not used). Nothing is downloaded or installed. Turn it off under "Settings → About", or with `CREW_UPDATE_CHECK=0` in the environment Crew is started with (see Configuration).
 - The model gateway, when on, always listens on `127.0.0.1` (whatever "Mobile access" says) and refuses calls without a credential Crew gave one of its own sessions.
 
 ## Directory structure
@@ -208,6 +210,7 @@ server/            Node server (Express + WebSocket)
   layers/          Super-agent two-layer mode: a resident Router per group chat, isolated Workers
   recall/          Super-agent chain of recall: Inline & Spill budgets, ids -> objects, the recall tool
   watchdog/        Super-agent Watchdog: a timer-driven control loop over Workers and errors
+  update/          The update check: asks GitHub for the release list and tells the UI when a newer version is out
   speculative/     Super-agent speculative execution: silent reproduce-and-fix runs, verified by the project's checks
   github/          Super-agent GitHub channel: polling with gh, per-issue threads, drafts for GitHub
   channels/        Output per surface: the chat profile, draft profiles, the Router's webhook

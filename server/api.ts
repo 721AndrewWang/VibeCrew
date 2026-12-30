@@ -104,6 +104,7 @@ import { testRun } from './testRunner';
 import { turnTrace, turnTraceRaw } from './trace';
 import { listTriggers, publishConsole, threadsOf, triggerDetail } from './triggers';
 import { normalizeSuperAgent } from './triggers/fastPath';
+import { checkNow, syncUpdateCheck, updateStatus } from './update';
 import { IMAGE_MIMES, saveUpload, uploadFile } from './uploads';
 import { usageOf } from './usage';
 import { acceptProposal, askWatchdog, dismissWatch, invalidateWatchdog, rejectProposal, syncWatchdog, tick, watchdogOverview } from './watchdog';
@@ -141,6 +142,7 @@ export function tailscaleUrl(): string | undefined {
 function bootstrap(): Bootstrap {
   return {
     version: APP_VERSION,
+    update: updateStatus(),
     settings: settings.public(),
     bots: bots.all().sort((a, b) => a.createdAt - b.createdAt),
     chats: chats.all(),
@@ -236,6 +238,7 @@ export function apiRouter() {
     if (b.routing) patch.routing = { mode: b.routing.mode, chosen: true };
     if (b.rotateAtTokens !== undefined) patch.rotateAtTokens = b.rotateAtTokens;
     if (b.wrapUpAtTokens !== undefined) patch.wrapUpAtTokens = b.wrapUpAtTokens;
+    if (typeof b.updateCheck === 'boolean') patch.updateCheck = b.updateCheck;
     if (b.push) {
       const prev = cur.push || { barkUrl: '', afterMinutes: 10 };
       const barkUrl = b.push.barkUrl === undefined ? prev.barkUrl : b.push.barkUrl.trim();
@@ -296,6 +299,7 @@ export function apiRouter() {
       void checkAuth(true);
     }
     bus.emit({ t: 'settings', settings: settings.public() });
+    if (patch.updateCheck !== undefined && patch.updateCheck !== (cur.updateCheck !== false)) syncUpdateCheck();
     // Claude Code gets the deny list when a session starts.
     // Recall's tool (and the system prompt that names it) is fixed when a session starts.
     const recallChanged = recallOn() !== recallBefore || (recallBefore && !!b.superAgent?.recall);
@@ -323,6 +327,9 @@ export function apiRouter() {
     }
     res.json({ settings: settings.public(), lanUrl: lanUrl() });
   });
+
+  /** Asks GitHub now, whatever the day's schedule says; answers with what is known then. */
+  r.post('/update/check', async (_req, res) => res.json({ update: await checkNow() }));
 
   // Tries the connection as entered on the Settings page (not saved yet): one tiny prompt.
   r.post('/settings/test-connection', async (req, res) => {

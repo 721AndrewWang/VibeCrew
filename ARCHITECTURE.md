@@ -440,6 +440,7 @@ skills/        Custom skills
 worktrees/     git worktrees of isolated workspaces
 uploads/       Uploaded images and attachments
 logs/          Server log of the desktop app (server.log)
+update.json    The update check's last answer (server/update): a cache, asked again after a day
 backups/       last-good/: a good copy of each JSON file (from the last start, or before the last save;
                the settings' is current); damaged/: files found damaged, or the copies of ones gone; schema-*/: copies from
                before a migration. The sandbox hides them from agents, as it does settings.json
@@ -472,6 +473,10 @@ A project's webhook URL lives in `settings.json` (`webhooks`), which the guard k
 - `migrateFromVibeCrew` in `config.ts` moves data under the old name (`~/.vibecrew`, `~/VibeCrewProjects`) over; it determines where the data directory is, so it runs before version migrations.
 - An agent's progress in each turn is flushed to disk every 3 seconds. When Crew is restarted after being killed, that turn is marked "interrupted" and the half-written content is kept; uncommitted changes in an isolated workspace are committed to the branch first.
 - Tests must point `CREW_HOME` and `CREW_PROJECTS` at temp directories and must never touch real data (`tests/helpers/server.ts` already does this).
+
+## Update check
+
+`server/update/` asks GitHub for the project's releases once a day (at start when a check is due, then a day after each answer) and tells the UI when the running version is behind (`UpdateStatus` in the bootstrap, and an `update` event); it never downloads or installs. `releases.ts` holds the pure parts and the one request, which goes through the proxy in `HTTPS_PROXY` like the gateway's (`gateway/upstream.ts`), under a deadline of its own since a proxy tunnel that opens and then stalls is out of that request's reach. The answer is untrusted: only versions, a count and whether a newer release has a Security heading come out of it, the link to a release is built from its version, and a failure is one of a few fixed sentences (`UpdateError`), with what went wrong underneath kept for the log. A request that fails in any way (status, deadline, a body cut short or too large, a redirect off the site) is a state of its own next to the last answer, never an empty list, so the UI cannot read it as "up to date". `index.ts` keeps the last answer in `update.json` (restarts within its day don't ask again; the file is checked like the network's answer), tries a failed check again every hour (that a check failed is kept with the saved answer, so a restart shows it and asks at once; no count or time of failures is kept), looks at the wall clock at least hourly so that sleep doesn't stretch the day, and is off with the `updateCheck` setting or `CREW_UPDATE_CHECK=0`, which test servers set.
 
 ## Isolated workspaces
 

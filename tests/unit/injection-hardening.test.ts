@@ -174,6 +174,8 @@ describe("the sandbox's filesystem and credential rules", () => {
         // Links to the bwrap and socat Claude Code runs, first on its PATH: a bot that could swap
         // one would run its own program outside the sandbox.
         '/nonexistent/.crew/sandbox-bin',
+        // The update check's saved answer, written on the first one: a bot that made it first could have About say "up to date".
+        '/nonexistent/.crew/update.json',
         '/home/u/.bashrc',
         // Variables for the next login, so for the next Crew launch too (PATH, LD_PRELOAD, CREW_BWRAP).
         '/home/u/.config/environment.d',

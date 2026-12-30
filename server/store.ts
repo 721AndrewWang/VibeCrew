@@ -234,6 +234,8 @@ export interface Settings {
   pluginSecrets: Record<string, string>;
   /** Phone push (Bark) when an approval stays open this many minutes; the URL holds the device key. */
   push: { barkUrl: string; afterMinutes: number };
+  /** Ask GitHub once a day whether a newer Crew is out (server/update). */
+  updateCheck: boolean;
   superAgent: SuperAgentSettings;
   /** The local model gateway (ADR 009). */
   gateway: GatewaySettings;
@@ -268,6 +270,7 @@ const DEFAULT_SETTINGS: Settings = {
   token: '',
   pluginSecrets: {},
   push: { barkUrl: '', afterMinutes: 10 },
+  updateCheck: true,
   superAgent: DEFAULT_SUPER_AGENT,
   gateway: DEFAULT_GATEWAY,
   gatewayTokens: {},
@@ -326,6 +329,7 @@ class SettingsStore {
       rotateAtTokens: s.rotateAtTokens ?? 60_000,
       wrapUpAtTokens: s.wrapUpAtTokens ?? 120_000,
       push: { configured: !!s.push?.barkUrl, afterMinutes: s.push?.afterMinutes ?? 10 },
+      updateCheck: s.updateCheck !== false,
       superAgent: s.superAgent,
       gateway: { ...s.gateway, providers: s.gateway.providers.map((p) => ({ ...p, hasToken: !!s.gatewayTokens[p.id] })) },
       safety: s.safety,

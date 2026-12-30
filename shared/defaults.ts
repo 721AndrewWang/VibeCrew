@@ -110,3 +110,6 @@ export const TEST_LIMIT = { message: 4000, stack: 4000, frames: 20, name: 20, ti
 
 /** The dev server errors Crew keeps per project, and how much of each (server/logErrors). */
 export const SERVER_ERROR_LIMIT = { errors: 50, text: 4000, lines: 60, title: 300 } as const;
+
+/** How many of the newest releases the update check reads (server/update): from there on, "N releases behind" is a lower bound. */
+export const UPDATE_RELEASES_LISTED = 20;

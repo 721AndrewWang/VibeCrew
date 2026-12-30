@@ -824,6 +824,8 @@ export interface PublicSettings {
   wrapUpAtTokens: number;
   /** Phone push through Bark for approvals left open; the URL itself stays on the server. */
   push: { configured: boolean; afterMinutes: number };
+  /** Ask GitHub once a day whether a newer Crew is out; what came back is in UpdateStatus. */
+  updateCheck: boolean;
   /** The event-driven core (Trigger bus, threads, two-stage filter); off = Crew as before. */
   superAgent: SuperAgentSettings;
   /** The local model gateway (ADR 009); keys are never included, only whether each provider has one. */
@@ -1799,8 +1801,31 @@ export interface UsageSummary {
   month: BotUsage;
 }
 
+/** What the update check knows (server/update). It only tells: Crew never downloads or installs a version. */
+export interface UpdateStatus {
+  /** Crew asks GitHub for the release list once a day (Settings → About). */
+  enabled: boolean;
+  /** Off by CREW_UPDATE_CHECK=0: the switch in Settings cannot turn it on. */
+  locked?: boolean;
+  /** The running version. */
+  current: string;
+  /** The newest release, once a check has answered and there is one. */
+  latest?: string;
+  /** Once a check has answered: how many releases are newer than `current` (of the newest 20); 0 = up to date. */
+  behind?: number;
+  /** One of those newer releases lists security fixes. */
+  security?: boolean;
+  /** The newest release's page, when `behind` > 0. */
+  url?: string;
+  /** When a check last answered. */
+  checkedAt?: number;
+  /** Why the latest check failed. What is above is then from the last one that answered, if any did: no error and `behind` 0 is the only "up to date". */
+  error?: string;
+}
+
 export interface Bootstrap {
   version: string;
+  update: UpdateStatus;
   settings: PublicSettings;
   bots: Bot[];
   chats: Chat[];
@@ -1874,6 +1899,7 @@ export type ServerEvent =
   | { t: 'skill_deleted'; name: string }
   | { t: 'turn'; turn: TurnSummary }
   | { t: 'settings'; settings: PublicSettings }
+  | { t: 'update'; update: UpdateStatus }
   | { t: 'auth'; auth: AuthStatus }
   | { t: 'trigger'; trigger: Trigger; thread: Thread }
   | { t: 'worker'; worker: Worker }
