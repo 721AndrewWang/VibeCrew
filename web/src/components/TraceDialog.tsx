@@ -2,6 +2,7 @@ import { Bot, Download, FileText, Paperclip, Route, Terminal } from 'lucide-reac
 import { useEffect, useState } from 'react';
 import type { TraceStep, TraceUsage, TurnTrace } from '../../../shared/types';
 import { api } from '../api';
+import { fromServer, tr, trx } from '../i18n';
 import { cx, fmtDuration, modelLabel } from '../utils';
 import { Modal } from './ui';
 
@@ -28,26 +29,26 @@ export function TraceDialog({ chatId, msgId, onClose }: { chatId: string; msgId:
         <div className="spinner" />
       </div>
     ) : error ? (
-      <div className="muted">{error}</div>
+      <div className="muted">{fromServer(error)}</div>
     ) : !trace?.available ? (
-      <div className="muted">{(trace as { reason: string }).reason}</div>
+      <div className="muted">{fromServer((trace as { reason: string }).reason)}</div>
     ) : (
       <TraceBody trace={trace} />
     );
 
   return (
     <Modal
-      title="Turn trace"
+      title={tr('Turn trace')}
       icon={<Route size={18} />}
       onClose={onClose}
       wide
       footer={
         trace?.available ? (
           <>
-            <span className="hint">From Claude Code's session log. Crew doesn't keep its own copy.</span>
+            <span className="hint">{tr("From Claude Code's session log. Crew doesn't keep its own copy.")}</span>
             <span className="spacer" />
             <a className="btn sm" href={api.traceRawUrl(chatId, msgId)} download>
-              <Download size={14} /> Download raw log (JSONL)
+              <Download size={14} /> {tr('Download raw log (JSONL)')}
             </a>
           </>
         ) : undefined
@@ -66,20 +67,13 @@ function TraceBody({ trace }: { trace: Extract<TurnTrace, { available: true }> }
   return (
     <div className="trace">
       <div className="trace-totals">
+        <span>{trx(t.calls === 1 ? '{n} model call' : '{n} model calls', { n: <b>{t.calls}</b> })}</span>
+        <span>{trx(t.tools === 1 ? '{n} tool call' : '{n} tool calls', { n: <b>{t.tools}</b> })}</span>
+        <span>{trx('Read {tokens} (cache hit {hit}%)', { tokens: <b>{fmtK(read)}</b>, hit })}</span>
         <span>
-          <b>{t.calls}</b> model call{t.calls === 1 ? '' : 's'}
+          {t.thinking ? trx('Wrote {tokens} (thinking {thinking})', { tokens: <b>{fmtK(t.output)}</b>, thinking: fmtK(t.thinking) }) : trx('Wrote {tokens}', { tokens: <b>{fmtK(t.output)}</b> })}
         </span>
-        <span>
-          <b>{t.tools}</b> tool call{t.tools === 1 ? '' : 's'}
-        </span>
-        <span>
-          Read <b>{fmtK(read)}</b> (cache hit {hit}%)
-        </span>
-        <span>
-          Wrote <b>{fmtK(t.output)}</b>
-          {t.thinking ? ` (thinking ${fmtK(t.thinking)})` : ''}
-        </span>
-        <span>Took {fmtDuration(t.durationMs)}</span>
+        <span>{tr('Took {duration}', { duration: fmtDuration(t.durationMs) })}</span>
       </div>
       <div className="trace-steps">
         {trace.steps.map((s, i) => (
@@ -103,21 +97,21 @@ function TraceRow({ step, open, onToggle, maxRead }: { step: TraceStep; open: bo
   let bar = 0;
   if (step.kind === 'model') {
     const tools = step.blocks.filter((b) => b.type === 'tool_use').map((b) => (b.type === 'tool_use' ? b.name : ''));
-    const kinds = tools.length ? `Called ${tools.join(', ')}` : step.blocks.some((b) => b.type === 'text') ? 'Reply' : 'Thinking';
-    title = `${modelLabel(step.model) || step.model}${step.effort ? ` · ${step.effort}` : ''}${step.sidechain ? ' · subagent' : ''} · ${kinds}`;
+    const kinds = tools.length ? tr('Called {tools}', { tools: tools.join(', ') }) : step.blocks.some((b) => b.type === 'text') ? tr('Reply') : tr('Thinking');
+    title = `${modelLabel(step.model) || step.model}${step.effort ? ` · ${step.effort}` : ''}${step.sidechain ? ` · ${tr('subagent')}` : ''} · ${kinds}`;
     detail = step.blocks
-      .map((b) => (b.type === 'thinking' ? `[Thinking]\n${b.text}` : b.type === 'tool_use' ? `[${b.name}]\n${b.input}` : b.text))
+      .map((b) => (b.type === 'thinking' ? `[${tr('Thinking')}]\n${b.text}` : b.type === 'tool_use' ? `[${b.name}]\n${b.input}` : b.text))
       .filter(Boolean)
       .join('\n\n');
     bar = readTokens(step.usage) / maxRead;
   } else if (step.kind === 'tool_result') {
-    title = step.isError ? 'Tool error' : 'Tool result';
+    title = step.isError ? tr('Tool error') : tr('Tool result');
     detail = step.text;
   } else if (step.kind === 'prompt') {
-    title = step.sidechain ? 'Task given to the subagent' : 'What Crew sent it';
+    title = step.sidechain ? tr('Task given to the subagent') : tr('What Crew sent it');
     detail = step.text;
   } else {
-    title = `Added by Claude Code: ${step.type}`;
+    title = tr('Added by Claude Code: {type}', { type: step.type });
   }
   return (
     <div className={cx('trace-row', step.kind, step.kind === 'tool_result' && step.isError && 'error', open && 'open')}>
@@ -126,7 +120,7 @@ function TraceRow({ step, open, onToggle, maxRead }: { step: TraceStep; open: bo
         <span className="trace-icon">{icon}</span>
         <span className="trace-title">{title}</span>
         {step.kind === 'model' && (
-          <span className="trace-tokens mono" title="Read (cache hits) / written">
+          <span className="trace-tokens mono" title={tr('Read (cache hits) / written')}>
             {fmtK(readTokens(step.usage))}
             {step.usage.cacheRead ? ` (${Math.round((step.usage.cacheRead / readTokens(step.usage)) * 100)}%)` : ''} / {fmtK(step.usage.output)}
           </span>

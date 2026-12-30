@@ -1,6 +1,7 @@
 import { Paperclip } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type ChartSpec, type ChartType, chartData, chartSvg, columnKinds, columnNames, MAX_SERIES, statsLines, suggestChart } from '../../../../shared/chart';
+import { tr } from '../../i18n';
 import { useDarkMode } from './theme';
 
 /** What attaching a chart hands to the Files tab: the attachment's fields, less id and kind. */
@@ -60,7 +61,7 @@ export function ChartView({ rows, partial, held, onAttach }: { rows: string[][];
   if (!spec)
     return (
       <div className="chart-view" ref={host}>
-        <div className="muted pad">There is no column of numbers here to chart.</div>
+        <div className="muted pad">{tr('There is no column of numbers here to chart.')}</div>
       </div>
     );
 
@@ -84,17 +85,17 @@ export function ChartView({ rows, partial, held, onAttach }: { rows: string[][];
   return (
     <div className="chart-view" ref={host}>
       <div className="chart-controls">
-        <select aria-label="Chart type" value={spec.type} onChange={(e) => choose({ type: e.target.value as ChartType })}>
-          <option value="line">Line</option>
-          <option value="bar">Bar</option>
-          <option value="scatter" disabled={!xIsNumber} title={xIsNumber ? undefined : 'A scatter needs a column of numbers as its x axis'}>
-            Scatter
+        <select aria-label={tr('Chart type')} value={spec.type} onChange={(e) => choose({ type: e.target.value as ChartType })}>
+          <option value="line">{tr('Line')}</option>
+          <option value="bar">{tr('Bar')}</option>
+          <option value="scatter" disabled={!xIsNumber} title={xIsNumber ? undefined : tr('A scatter needs a column of numbers as its x axis')}>
+            {tr('Scatter')}
           </option>
         </select>
         <label className="chart-x">
-          <span>by</span>
-          <select aria-label="X axis" value={String(spec.x)} onChange={(e) => choose({ x: Number(e.target.value) })}>
-            <option value="-1">Row number</option>
+          <span>{tr('by')}</span>
+          <select aria-label={tr('X axis')} value={String(spec.x)} onChange={(e) => choose({ x: Number(e.target.value) })}>
+            <option value="-1">{tr('Row number')}</option>
             {names.map((n, i) => (
               <option key={i} value={String(i)}>
                 {n}
@@ -113,7 +114,7 @@ export function ChartView({ rows, partial, held, onAttach }: { rows: string[][];
         <span className="spacer" />
         {onAttach && data && (
           <button type="button" className="btn sm" disabled={!!held} title={held} onClick={attach}>
-            <Paperclip size={13} /> Attach to message
+            <Paperclip size={13} /> {tr('Attach to message')}
           </button>
         )}
       </div>
@@ -121,16 +122,16 @@ export function ChartView({ rows, partial, held, onAttach }: { rows: string[][];
         <div
           className="chart-svg"
           role="img"
-          aria-label={`${spec.type} chart of ${data.series.map((s) => s.name).join(', ')} by ${data.xLabel}`}
+          aria-label={described(spec.type, { ys: data.series.map((s) => s.name).join(', '), x: data.xLabel })}
           // biome-ignore lint/security/noDangerouslySetInnerHtml: chartSvg escapes every text from the file; the rest is numbers it computed
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       ) : (
-        <div className="muted pad">Pick a column of numbers to draw.</div>
+        <div className="muted pad">{tr('Pick a column of numbers to draw.')}</div>
       )}
       {(data?.sampled || partial || held) && (
         <div className="muted chart-note">
-          {[partial && `Drawn from the first ${rows.length} rows of the file.`, data?.sampled && 'Long series are drawn from evenly chosen points.', held].filter(Boolean).join(' ')}
+          {[partial && tr('Drawn from the first {n} rows of the file.', { n: rows.length }), data?.sampled && tr('Long series are drawn from evenly chosen points.'), held].filter(Boolean).join(' ')}
         </div>
       )}
     </div>
@@ -138,3 +139,7 @@ export function ChartView({ rows, partial, held, onAttach }: { rows: string[][];
 }
 
 const ROW = '\u0000row';
+
+/** The chart in words, for a screen reader. */
+const described = (type: ChartType, names: { ys: string; x: string }) =>
+  type === 'line' ? tr('line chart of {ys} by {x}', names) : type === 'bar' ? tr('bar chart of {ys} by {x}', names) : tr('scatter chart of {ys} by {x}', names);

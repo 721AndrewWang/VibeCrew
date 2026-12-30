@@ -3,12 +3,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { notAFile } from '../../../../shared/defaults';
 import type { Chat, CheckTool, Problem, ProblemFile, ProblemSeverity, Project } from '../../../../shared/types';
 import { api } from '../../api';
+import { fromServer, tr, trn } from '../../i18n';
 import { addAttachment, applyCheckRun, attachmentId, openFileInEditor, toast, useStore } from '../../store';
 import { cx } from '../../utils';
 import { Glyph } from '../ui';
 
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
-const TOOL_LABEL: Record<CheckTool, string> = { tsc: 'TypeScript', eslint: 'ESLint', ruff: 'Ruff', custom: 'The check command' };
+const TOOL_LABEL: Record<CheckTool, string> = { tsc: 'TypeScript', eslint: 'ESLint', ruff: 'Ruff', custom: tr('The check command') };
 /** A key per group: two parts can each have a group with no file of the same name (class: x). */
 const groupKeys = (keys: string[]) => {
   const seen = new Map<string, number>();
@@ -20,16 +21,16 @@ const groupKeys = (keys: string[]) => {
 };
 
 const RANK: Record<ProblemSeverity, number> = { error: 0, warning: 1, note: 2 };
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const SEVERITY_LABEL: Record<ProblemSeverity, string> = { error: tr('error'), warning: tr('warning'), note: tr('note') };
 
 function SeverityIcon({ severity }: { severity: ProblemSeverity }) {
-  if (severity === 'error') return <CircleX size={14} className="p-icon error" aria-label="Error" />;
-  if (severity === 'warning') return <TriangleAlert size={14} className="p-icon warning" aria-label="Warning" />;
-  return <Info size={14} className="p-icon note" aria-label="Note" />;
+  if (severity === 'error') return <CircleX size={14} className="p-icon error" aria-label={tr('Error')} />;
+  if (severity === 'warning') return <TriangleAlert size={14} className="p-icon warning" aria-label={tr('Warning')} />;
+  return <Info size={14} className="p-icon note" aria-label={tr('Note')} />;
 }
 
 /** The group's name as the user reads it: a file, or the checker that named none. */
-const groupName = (f: ProblemFile) => (notAFile(f.file) ? `${TOOL_LABEL[f.tool]} (no file)` : f.file);
+const groupName = (f: ProblemFile) => (notAFile(f.file) ? tr('{tool} (no file)', { tool: TOOL_LABEL[f.tool] }) : f.file);
 
 function ProblemRow({ chat, projectId, file, problem }: { chat: Chat; projectId: string; file: ProblemFile; problem: Problem }) {
   const [open, setOpen] = useState(false);
@@ -47,7 +48,7 @@ function ProblemRow({ chat, projectId, file, problem }: { chat: Chat; projectId:
       ...(problem.rule && { rule: problem.rule }),
       message: problem.message,
     });
-    toast('Problem attached', `${groupName(file)}${problem.line ? `:${problem.line}` : ''} · ${problem.rule || problem.severity}`, 'success');
+    toast(tr('Problem attached'), `${groupName(file)}${problem.line ? `:${problem.line}` : ''} · ${problem.rule || SEVERITY_LABEL[problem.severity]}`, 'success');
   };
   return (
     <div className={cx('p-problem', problem.severity)}>
@@ -68,19 +69,19 @@ function ProblemRow({ chat, projectId, file, problem }: { chat: Chat; projectId:
       {open && (
         <div className="t-failure">
           <pre className="t-message">{problem.message}</pre>
-          {problem.source && <div className="muted">Found by {problem.source}</div>}
+          {problem.source && <div className="muted">{tr('Found by {source}', { source: problem.source })}</div>}
           <div className="row">
             {isFile && problem.line && (
               <button className="btn sm" onClick={() => openFileInEditor(projectId, file.file, problem.line)}>
-                <FileCode2 size={13} /> Go to line {problem.line}
+                <FileCode2 size={13} /> {tr('Go to line {line}', { line: problem.line })}
               </button>
             )}
             <button className="btn sm" onClick={attach}>
-              <Paperclip size={13} /> Attach to message
+              <Paperclip size={13} /> {tr('Attach to message')}
             </button>
             {problem.ruleUrl && (
               <a className="btn sm ghost" href={problem.ruleUrl} target="_blank" rel="noreferrer">
-                About {problem.rule || 'this rule'}
+                {problem.rule ? tr('About {rule}', { rule: problem.rule }) : tr('About this rule')}
               </a>
             )}
           </div>
@@ -107,7 +108,7 @@ function FileGroup({ chat, projectId, file }: { chat: Chat; projectId: string; f
           <span className="muted t-count">{file.problems.length}</span>
         </button>
         {isFile && (
-          <button className="icon-btn sm" title={`Open ${file.file}`} onClick={() => openFileInEditor(projectId, file.file)}>
+          <button className="icon-btn sm" title={tr('Open {file}', { file: file.file })} onClick={() => openFileInEditor(projectId, file.file)}>
             <FileCode2 size={13} />
           </button>
         )}
@@ -156,12 +157,12 @@ export function ProblemsTab({ chat, project, active }: { chat: Chat; project: Pr
       const { run: r } = await api.runChecks(project.id);
       applyCheckRun(r, 'start');
     } catch (e) {
-      toast("Couldn't run the checks", (e as Error).message, 'error');
+      toast(tr("Couldn't run the checks"), (e as Error).message, 'error');
     } finally {
       setBusy(false);
     }
   };
-  const stop = () => api.stopChecks(project.id).catch((e) => toast("Couldn't stop the checks", e.message, 'error'));
+  const stop = () => api.stopChecks(project.id).catch((e) => toast(tr("Couldn't stop the checks"), e.message, 'error'));
 
   // Files with errors first, then by name; a group with no file last.
   const files = useMemo(() => {
@@ -171,28 +172,35 @@ export function ProblemsTab({ chat, project, active }: { chat: Chat; project: Pr
   const plainLog = useMemo(() => log.replace(ANSI, '').replace(/\r\n?/g, '\n'), [log]);
   const keys = useMemo(() => groupKeys(files.map((f) => `${f.tool}:${f.file}`)), [files]);
 
-  if (!run) return <div className="empty">{loadError ? <p>Couldn't load the problems: {loadError}</p> : active && <span className="spinner" />}</div>;
+  if (!run) return <div className="empty">{loadError ? <p>{tr("Couldn't load the problems: {error}", { error: fromServer(loadError) })}</p> : active && <span className="spinner" />}</div>;
   if (!run.tools.length && run.status === 'idle')
     return (
       <div className="empty">
         <div className="big">
           <Glyph emoji="🔎" size={26} />
         </div>
-        <h3>No checkers to run yet</h3>
+        <h3>{tr('No checkers to run yet')}</h3>
         <p>
-          Crew runs the TypeScript compiler, ESLint and Ruff when the project, or one of its folders with its own package.json or pyproject.toml, uses them. For other checkers, set the project's check
-          command and the SARIF file it writes, in the project's settings.
+          {tr(
+            "Crew runs the TypeScript compiler, ESLint and Ruff when the project, or one of its folders with its own package.json or pyproject.toml, uses them. For other checkers, set the project's check command and the SARIF file it writes, in the project's settings.",
+          )}
         </p>
       </div>
     );
 
   const c = run.counts;
-  const tools = (run.targets ?? run.tools.map((tool) => ({ tool, dir: '' }))).map((t) => `${TOOL_LABEL[t.tool]}${t.dir ? ` in ${t.dir}` : ''}`).join(', ');
-  const found = [c.errors && plural(c.errors, 'error'), c.warnings && plural(c.warnings, 'warning'), c.notes && plural(c.notes, 'note')].filter(Boolean).join(' · ');
+  const tools = (run.targets ?? run.tools.map((tool) => ({ tool, dir: '' }))).map((t) => (t.dir ? tr('{tool} in {dir}', { tool: TOOL_LABEL[t.tool], dir: t.dir }) : TOOL_LABEL[t.tool])).join(', ');
+  const found = [c.errors && trn(c.errors, '1 error', '{n} errors'), c.warnings && trn(c.warnings, '1 warning', '{n} warnings'), c.notes && trn(c.notes, '1 note', '{n} notes')]
+    .filter(Boolean)
+    .join(' · ');
   const summary =
     run.status === 'idle'
-      ? `${tools} · not run yet`
-      : [!running && run.by && `Run by ${run.by}`, found || (!running && 'No problems'), run.finishedAt && run.startedAt && `${((run.finishedAt - run.startedAt) / 1000).toFixed(1)} s`]
+      ? tr('{tools} · not run yet', { tools })
+      : [
+          !running && run.by && tr('Run by {by}', { by: run.by }),
+          found || (!running && tr('No problems')),
+          run.finishedAt && run.startedAt && `${((run.finishedAt - run.startedAt) / 1000).toFixed(1)} s`,
+        ]
           .filter(Boolean)
           .join(' · ');
   return (
@@ -200,42 +208,42 @@ export function ProblemsTab({ chat, project, active }: { chat: Chat; project: Pr
       <div className="tests-bar">
         {running ? (
           <button className="btn sm" onClick={stop}>
-            <Square size={12} /> Stop
+            <Square size={12} /> {tr('Stop')}
           </button>
         ) : (
           <button className="btn sm primary" disabled={busy} onClick={start}>
-            <Play size={13} /> Run checks
+            <Play size={13} /> {tr('Run checks')}
           </button>
         )}
         <span className={cx('tests-status', run.status === 'problems' ? (c.errors ? 'failed' : 'warned') : run.status === 'clean' ? 'passed' : run.status)}>
           {running && <span className="spinner tiny" />}
-          {running ? `${run.by ? `${run.by} is checking` : 'Checking'}… ${found}` : run.status === 'stopped' ? `Stopped · ${summary}` : summary}
+          {running ? `${run.by ? tr('{by} is checking…', { by: run.by }) : tr('Checking…')} ${found}` : run.status === 'stopped' ? `${tr('Stopped')} · ${summary}` : summary}
         </span>
         <span className="spacer" />
-        <button className={cx('icon-btn sm', showLog && 'on')} title={showLog ? 'Show problems' : 'Show output'} aria-pressed={showLog} onClick={() => setShowLog(!showLog)}>
+        <button className={cx('icon-btn sm', showLog && 'on')} title={showLog ? tr('Show problems') : tr('Show output')} aria-pressed={showLog} onClick={() => setShowLog(!showLog)}>
           <SquareTerminal size={14} />
         </button>
       </div>
       {run.error && (
         <div className="ws-alert" role="alert">
-          {run.error}
+          {fromServer(run.error)}
           {!showLog && (
             <div className="row">
               <button className="btn sm" onClick={() => setShowLog(true)}>
-                Show output
+                {tr('Show output')}
               </button>
             </div>
           )}
         </div>
       )}
       {showLog ? (
-        <pre className="tests-log">{plainLog || 'No output yet.'}</pre>
+        <pre className="tests-log">{plainLog || tr('No output yet.')}</pre>
       ) : (
         <div className="tests-list">
-          {!files.length && run.status === 'clean' && <div className="muted pad">{tools} found no problems.</div>}
+          {!files.length && run.status === 'clean' && <div className="muted pad">{tr('{tools} found no problems.', { tools })}</div>}
           {!files.length && run.status === 'idle' && (
             <div className="muted pad">
-              <CircleAlert size={13} /> Run the checks to list type errors and lint problems by file. Click one to see it, go to its line, or attach it to a message for a bot to fix.
+              <CircleAlert size={13} /> {tr('Run the checks to list type errors and lint problems by file. Click one to see it, go to its line, or attach it to a message for a bot to fix.')}
             </div>
           )}
           {files.map((f, i) => (

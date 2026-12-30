@@ -105,7 +105,7 @@ async function retire(ws: Workspace) {
   } catch (e) {
     await stopServices(ws);
     unregister(ws);
-    const body = `${(e as Error).message} The folder was kept at ${ws.workspace.worktree} (branch ${ws.workspace.branch}).`;
+    const body = `${(e as Error).message}\nThe folder was kept at ${ws.workspace.worktree} (branch ${ws.workspace.branch}).`;
     log.warn(body);
     notify('Separate workspace not deleted', body, { level: 'warn' });
   }

@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const { resolveLang, translate } = require('./texts.cjs');
 
 const APP_ROOT = path.join(__dirname, '..');
 const SERVER_ENTRY = path.join(APP_ROOT, 'dist-server', 'server.mjs');
@@ -76,6 +77,11 @@ function chosenLogo() {
   const id = readJson(SETTINGS_FILE, {}).logo;
   return typeof id === 'string' && /^[a-z]+$/.test(id) && fs.existsSync(path.join(LOGOS_DIR, id)) ? id : null;
 }
+
+/** The language chosen in Settings → Appearance, else the system's. */
+const chosenLang = () => resolveLang(readJson(SETTINGS_FILE, {}).language, app.isReady() ? app.getLocale() : process.env.LANG);
+let lang = chosenLang();
+const tr = (text, vars) => translate(lang, text, vars);
 
 const iconPath = (name) => (logo ? path.join(LOGOS_DIR, logo, name) : path.join(__dirname, 'icons', name));
 
@@ -427,10 +433,10 @@ async function onServerLost() {
   while (crashes.length && now - crashes[0] > 60_000) crashes.shift();
   crashes.push(now);
   if (crashes.length > 3) {
-    showError('The Crew server keeps exiting unexpectedly', logTail());
+    showError(tr('The Crew server keeps exiting unexpectedly'), logTail());
     return;
   }
-  showLoading('The server exited unexpectedly. Restarting...');
+  showLoading(tr('The server exited unexpectedly. Restarting...'));
   await boot();
 }
 
@@ -485,14 +491,14 @@ async function boot() {
       if (found.kind === 'other' || found.kind === 'foreign' || portRejected) {
         const free = await findFreePort(port + 1);
         if (!free) {
-          showError(`Port ${port} is used by another program, and no free port was found`, '');
+          showError(tr('Port {port} is used by another program, and no free port was found', { port }), '');
           return;
         }
         log(`port ${port} is used by another program, using ${free}`);
         port = free;
       }
       if (!fs.existsSync(SERVER_ENTRY)) {
-        showError('Crew server files not found', `Missing ${SERVER_ENTRY}\nRun npm run build:desktop first.`);
+        showError(tr('Crew server files not found'), `Missing ${SERVER_ENTRY}\nRun npm run build:desktop first.`);
         return;
       }
       portRejected = false;
@@ -507,22 +513,22 @@ async function boot() {
       }
       if (result === 'timeout') {
         await stopServer();
-        showError('The Crew server took too long to start', logTail());
+        showError(tr('The Crew server took too long to start'), logTail());
         return;
       }
       // It exited. Code 3 means the port could not be bound: look again, and if nothing
       // answers there, move on to another port.
       lostDuringBoot = false;
       if (proc.exitCode !== 3) {
-        showError('The Crew server failed to start', logTail());
+        showError(tr('The Crew server failed to start'), logTail());
         return;
       }
       portRejected = true;
     }
-    if (!quitting) showError('The Crew server failed to start', logTail());
+    if (!quitting) showError(tr('The Crew server failed to start'), logTail());
   } catch (e) {
     log(`boot failed: ${e?.stack}`);
-    if (!quitting) showError('The Crew server failed to start', String(e?.message || e));
+    if (!quitting) showError(tr('The Crew server failed to start'), String(e?.message || e));
   } finally {
     booting = false;
     if (lostDuringBoot && !quitting && !attached && !childAlive()) {
@@ -556,13 +562,13 @@ function isAppUrl(url) {
 
 function showLoading(message) {
   if (!win || win.isDestroyed()) return;
-  void win.loadFile(LOADING_PAGE, { query: { state: 'loading', msg: message, logo: logo || '' } }).catch(() => {});
+  void win.loadFile(LOADING_PAGE, { query: { state: 'loading', msg: message, logo: logo || '', lang } }).catch(() => {});
 }
 
 function showError(title, detail) {
   log(`error: ${title}`);
   if (!win || win.isDestroyed()) return;
-  void win.loadFile(LOADING_PAGE, { query: { state: 'error', msg: title, detail: detail || '', logo: logo || '' } }).catch(() => {});
+  void win.loadFile(LOADING_PAGE, { query: { state: 'error', msg: title, detail: detail || '', logo: logo || '', lang } }).catch(() => {});
   showWindow();
 }
 
@@ -647,8 +653,8 @@ function createWindow() {
       state.trayNoticeShown = true;
       saveState();
       new Notification({
-        title: 'Crew is still running in the background',
-        body: attached ? 'The window is hidden. Reopen it from the tray icon.' : 'Bots and scheduled tasks keep working. Reopen or quit from the tray icon.',
+        title: tr('Crew is still running in the background'),
+        body: attached ? tr('The window is hidden. Reopen it from the tray icon.') : tr('Bots and scheduled tasks keep working. Reopen or quit from the tray icon.'),
         icon: iconPath('512x512.png'),
       }).show();
     }
@@ -747,7 +753,7 @@ function setAutostart(on) {
       fs.rmSync(AUTOSTART_FILE, { force: true });
     }
   } catch (e) {
-    dialog.showErrorBox('Could not change the login item', String(e?.message));
+    dialog.showErrorBox(tr('Could not change the login item'), String(e?.message));
   }
   updateTray();
   return autostartEnabled();
@@ -756,13 +762,13 @@ function setAutostart(on) {
 function updateTray() {
   if (!tray) return;
   const menu = Menu.buildFromTemplate([
-    { label: 'Open Crew', click: showWindow },
-    { label: 'Open in Browser', enabled: !!serverPort, click: () => void shell.openExternal(browserUrl()) },
+    { label: tr('Open Crew'), click: showWindow },
+    { label: tr('Open in Browser'), enabled: !!serverPort, click: () => void shell.openExternal(browserUrl()) },
     { type: 'separator' },
-    { label: 'Start at Login (in Background)', type: 'checkbox', checked: autostartEnabled(), click: (item) => setAutostart(item.checked) },
-    { label: 'View Server Log', click: () => void shell.openPath(LOG_FILE) },
+    { label: tr('Start at Login (in Background)'), type: 'checkbox', checked: autostartEnabled(), click: (item) => setAutostart(item.checked) },
+    { label: tr('View Server Log'), click: () => void shell.openPath(LOG_FILE) },
     { type: 'separator' },
-    { label: attached ? 'Quit (the server runs in another process and keeps working)' : 'Quit Crew (stops all bots)', click: () => void quitApp() },
+    { label: attached ? tr('Quit (the server runs in another process and keeps working)') : tr('Quit Crew (stops all bots)'), click: () => void quitApp() },
   ]);
   tray.setContextMenu(menu);
 }
@@ -816,41 +822,50 @@ function applyLogo() {
   syncDockIcons();
 }
 
+/** Follows Settings → Appearance → Language: the menus (the page changes by itself). */
+function applyLang() {
+  const next = chosenLang();
+  if (next === lang) return;
+  lang = next;
+  createMenu();
+  updateTray();
+}
+
 function createMenu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
         label: 'Crew',
         submenu: [
-          { label: 'Hide Window', accelerator: 'CmdOrCtrl+W', click: () => win?.hide() },
-          { label: 'Open in Browser', click: () => serverPort && void shell.openExternal(browserUrl()) },
+          { label: tr('Hide Window'), accelerator: 'CmdOrCtrl+W', click: () => win?.hide() },
+          { label: tr('Open in Browser'), click: () => serverPort && void shell.openExternal(browserUrl()) },
           { type: 'separator' },
-          { label: 'Quit', accelerator: 'CmdOrCtrl+Q', click: () => void quitApp() },
+          { label: tr('Quit'), accelerator: 'CmdOrCtrl+Q', click: () => void quitApp() },
         ],
       },
       {
-        label: 'Edit',
+        label: tr('Edit'),
         submenu: [
-          { role: 'undo', label: 'Undo' },
-          { role: 'redo', label: 'Redo' },
+          { role: 'undo', label: tr('Undo') },
+          { role: 'redo', label: tr('Redo') },
           { type: 'separator' },
-          { role: 'cut', label: 'Cut' },
-          { role: 'copy', label: 'Copy' },
-          { role: 'paste', label: 'Paste' },
-          { role: 'selectAll', label: 'Select All' },
+          { role: 'cut', label: tr('Cut') },
+          { role: 'copy', label: tr('Copy') },
+          { role: 'paste', label: tr('Paste') },
+          { role: 'selectAll', label: tr('Select All') },
         ],
       },
       {
-        label: 'View',
+        label: tr('View'),
         submenu: [
-          { role: 'reload', label: 'Reload' },
-          { role: 'toggleDevTools', label: 'Developer Tools' },
+          { role: 'reload', label: tr('Reload') },
+          { role: 'toggleDevTools', label: tr('Developer Tools') },
           { type: 'separator' },
-          { role: 'resetZoom', label: 'Actual Size' },
-          { role: 'zoomIn', label: 'Zoom In' },
-          { role: 'zoomOut', label: 'Zoom Out' },
+          { role: 'resetZoom', label: tr('Actual Size') },
+          { role: 'zoomIn', label: tr('Zoom In') },
+          { role: 'zoomOut', label: tr('Zoom Out') },
           { type: 'separator' },
-          { role: 'togglefullscreen', label: 'Toggle Full Screen' },
+          { role: 'togglefullscreen', label: tr('Toggle Full Screen') },
         ],
       },
     ]),
@@ -946,7 +961,7 @@ if (wantsQuit) {
   app.exit(0);
 } else if (legacyInstance()) {
   // The old VibeCrew holds the port and the data; running both would mix them up.
-  dialog.showErrorBox('The old VibeCrew is still running', 'VibeCrew has been renamed to Crew. Quit the old VibeCrew from its tray menu first, then open Crew.');
+  dialog.showErrorBox(tr('The old VibeCrew is still running'), tr('VibeCrew has been renamed to Crew. Quit the old VibeCrew from its tray menu first, then open Crew.'));
   app.exit(0);
 } else if (!app.requestSingleInstanceLock({ quit: false })) {
   app.exit(0);
@@ -970,16 +985,18 @@ if (wantsQuit) {
   app.whenReady().then(() => {
     registerPermissions();
     registerIpc();
+    lang = chosenLang();
     createMenu();
     createWindow();
     createTray();
-    showLoading('Starting Crew...');
+    showLoading(tr('Starting Crew...'));
     void boot();
     syncDockIcons();
-    // The server writes settings.json (atomically) when the logo is changed on any device.
+    // The server writes settings.json (atomically) when the logo or the language is changed on any device.
     fs.watchFile(SETTINGS_FILE, { interval: 1500 }, () => {
       token = '';
       applyLogo();
+      applyLang();
     });
   });
 }

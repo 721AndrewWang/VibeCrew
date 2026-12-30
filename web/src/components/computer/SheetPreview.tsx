@@ -2,6 +2,7 @@ import { type KeyboardEvent, type MouseEvent, memo, useEffect, useMemo, useRef, 
 import { parseCsv } from '../../../../shared/csv';
 import type { Workbook } from '../../../../shared/types';
 import { api } from '../../api';
+import { fromServer, tr, trn } from '../../i18n';
 import { cx } from '../../utils';
 import { ChartView, type PickedChart } from './ChartView';
 import { asTsv, boundsOf, type Cell, cellsIn, columnName, type PickedCells, rangeName } from './sheetSelection';
@@ -66,7 +67,7 @@ export function SheetPreview({
   return (
     <div className="sheet-preview">
       {wb && wb.sheets.length > 1 && (
-        <div className="sheet-tabs" role="tablist" aria-label="Sheets">
+        <div className="sheet-tabs" role="tablist" aria-label={tr('Sheets')}>
           {wb.sheets.map((s, i) => (
             <button
               key={i}
@@ -74,23 +75,22 @@ export function SheetPreview({
               role="tab"
               aria-selected={i === shown?.index}
               className={cx('sheet-tab', i === shown?.index && 'active', s.hidden && 'hidden-sheet')}
-              title={s.hidden ? 'Hidden in Excel' : undefined}
+              title={s.hidden ? tr('Hidden in Excel') : undefined}
               onClick={() => setSheet(i)}
             >
-              {s.name}
-              {s.hidden && ' (hidden)'}
+              {s.hidden ? tr('{name} (hidden)', { name: s.name }) : s.name}
             </button>
           ))}
         </div>
       )}
       {loading && (
         <div className="doc-preview-status" role="status">
-          <span className="spinner" aria-hidden /> {wb ? 'Updating…' : 'Reading the file…'}
+          <span className="spinner" aria-hidden /> {wb ? tr('Updating…') : tr('Reading the file…')}
         </div>
       )}
       {error && !loading && (
         <div className="doc-preview-error" role="alert">
-          {error}
+          {fromServer(error)}
         </div>
       )}
       {wb && shown && chart && (
@@ -134,7 +134,7 @@ export function CsvTable({
         <ChartView
           rows={shown.rows}
           partial={shown.truncated}
-          held={unsaved ? 'Save the file to attach the chart: the bot reads the file, not these unsaved edits.' : undefined}
+          held={unsaved ? tr('Save the file to attach the chart: the bot reads the file, not these unsaved edits.') : undefined}
           onAttach={chart.onAttach}
         />
       ) : (
@@ -142,8 +142,8 @@ export function CsvTable({
           shown={shown}
           name={name}
           onPick={onPick}
-          empty="This file is empty."
-          held={unsaved ? 'Save the file to attach its cells: the bot reads the file, not these unsaved edits.' : undefined}
+          empty={tr('This file is empty.')}
+          held={unsaved ? tr('Save the file to attach its cells: the bot reads the file, not these unsaved edits.') : undefined}
         />
       )}
     </div>
@@ -159,7 +159,7 @@ function SheetGrid({
   shown,
   name,
   onPick,
-  empty = 'This sheet is empty.',
+  empty = tr('This sheet is empty.'),
   held,
 }: {
   shown: Workbook['shown'];
@@ -242,27 +242,29 @@ function SheetGrid({
       {shown.truncated && shown.rows.length > 0 && (
         <p className="doc-preview-note">
           {shown.more
-            ? `Showing the first ${shown.rows.length} rows${cols < shown.colCount ? ` and ${cols} of ${shown.colCount} columns` : ''}; the file has more.`
-            : `Showing the first ${shown.rows.length} rows and ${cols} columns of ${shown.rowCount} × ${shown.colCount}.`}
+            ? cols < shown.colCount
+              ? tr('Showing the first {rows} rows and {cols} of {colCount} columns; the file has more.', { rows: rowCount, cols, colCount: shown.colCount })
+              : tr('Showing the first {rows} rows; the file has more.', { rows: rowCount })
+            : tr('Showing the first {rows} rows and {cols} columns of {rowCount} × {colCount}.', { rows: rowCount, cols, rowCount: shown.rowCount, colCount: shown.colCount })}
         </p>
       )}
-      {!shown.rows.length && <p className="doc-preview-note">{shown.more ? 'The first row is too long to show here.' : empty}</p>}
+      {!shown.rows.length && <p className="doc-preview-note">{shown.more ? tr('The first row is too long to show here.') : empty}</p>}
       {shown.rows.length > 0 && onPick && (
         <div className="sheet-selbar">
           {live ? (
             <>
               <span className="sheet-range">{rangeName(live)}</span>
-              <span className="sheet-count">{count === 1 ? '1 cell' : `${count} cells`}</span>
+              <span className="sheet-count">{trn(count, '1 cell', '{n} cells')}</span>
               <button type="button" className="btn sm" onClick={attach} disabled={!!held} title={held}>
-                Attach to message
+                {tr('Attach to message')}
               </button>
               <button type="button" className="btn sm ghost" onClick={() => setSel(null)}>
-                Clear
+                {tr('Clear')}
               </button>
               {held && <span className="sheet-hint">{held}</span>}
             </>
           ) : (
-            <span className="sheet-hint">Select cells to attach them to your message.</span>
+            <span className="sheet-hint">{tr('Select cells to attach them to your message.')}</span>
           )}
         </div>
       )}
@@ -278,7 +280,7 @@ function SheetGrid({
           >
             <thead>
               <tr>
-                <th className="corner" data-r={-1} data-c={-1} title={onPick ? 'Select the whole sheet' : undefined} />
+                <th className="corner" data-r={-1} data-c={-1} title={onPick ? tr('Select the whole sheet') : undefined} />
                 {Array.from({ length: cols }, (_, c) => (
                   <th key={c} scope="col" data-r={-1} data-c={c} className={cx(live && c >= live.c0 && c <= live.c1 && 'in-sel')}>
                     {columnName(c + 1)}

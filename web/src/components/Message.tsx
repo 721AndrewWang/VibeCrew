@@ -28,9 +28,10 @@ import { type CSSProperties, Fragment, memo, type ReactNode, useMemo, useState }
 import { notAFile } from '../../../shared/defaults';
 import type { ApprovalPart, Attachment, Bot, Chat, ChatMessage, MessagePart, ToolPart } from '../../../shared/types';
 import { api } from '../api';
+import { fromServer, tr, trn, trx } from '../i18n';
 import { locateTool, toolFile } from '../peek';
 import { chatProjectId, focusTurn, openFileInEditor, openModal, setView, toast, useStore } from '../store';
-import { cx, fmtClock, fmtDuration, modelLabel, plural, toolDuration, toolInfo, withoutUntrustedTags } from '../utils';
+import { aroundUntrusted, cx, fmtClock, fmtDuration, modelLabel, plural, skillText, toolDuration, toolInfo, withoutUntrustedTags } from '../utils';
 import { CodePeek } from './CodePeek';
 import { Markdown } from './Markdown';
 import { ReplyKindLabel, ReportDetails } from './ReportDetails';
@@ -56,7 +57,7 @@ export function AttachmentChips({ items, onRemove, projectId }: { items: Attachm
                   <img src={a.url} alt={a.name} />
                 </a>
                 {onRemove && (
-                  <button className="att-x" onClick={() => onRemove(a.id)} aria-label="Remove">
+                  <button className="att-x" onClick={() => onRemove(a.id)} aria-label={tr('Remove')}>
                     <X size={11} />
                   </button>
                 )}
@@ -74,7 +75,7 @@ export function AttachmentChips({ items, onRemove, projectId }: { items: Attachm
             break;
           case 'console':
             icon = <AlertTriangle size={13} />;
-            label = `Console · ${plural(a.entries.length, 'entry', 'entries')}`;
+            label = tr('Console · {entries}', { entries: plural(a.entries.length, 'entry', 'entries') });
             title = a.entries
               .map((e) => `[${e.level}] ${e.text}`)
               .join('\n')
@@ -88,14 +89,14 @@ export function AttachmentChips({ items, onRemove, projectId }: { items: Attachm
             break;
           case 'docpage':
             icon = <FileText size={13} />;
-            label = `${a.path.split('/').pop()} · p.${a.page}`;
-            title = `${a.path}, page ${a.page} of ${a.pages}`;
+            label = tr('{file} · p.{page}', { file: a.path.split('/').pop() ?? '', page: a.page });
+            title = tr('{path}, page {page} of {pages}', { path: a.path, page: a.page, pages: a.pages });
             if (projectId) onClick = () => openFileInEditor(projectId, a.path);
             break;
           case 'cells':
             icon = <Table2 size={13} />;
             label = `${a.path.split('/').pop()} · ${a.sheet}!${a.range}`;
-            title = `${a.path}, ${a.sheet}!${a.range}${a.cut ? ' (first part only)' : ''}`;
+            title = a.cut ? tr('{path}, {range} (first part only)', { path: a.path, range: `${a.sheet}!${a.range}` }) : `${a.path}, ${a.sheet}!${a.range}`;
             if (projectId) onClick = () => openFileInEditor(projectId, a.path);
             break;
           case 'test':
@@ -122,13 +123,13 @@ export function AttachmentChips({ items, onRemove, projectId }: { items: Attachm
             break;
           case 'chart':
             icon = <ChartLine size={13} />;
-            label = `${a.path.split('/').pop()} · ${a.ys.join(', ')} by ${a.x}`;
+            label = tr('{file} · {ys} by {x}', { file: a.path.split('/').pop() ?? '', ys: a.ys.join(', '), x: a.x });
             title = a.summary;
             if (projectId) onClick = () => openFileInEditor(projectId, a.path);
             break;
           case 'recording':
             icon = <Film size={13} />;
-            label = `Recorded ${plural(a.steps.length, 'step')}`;
+            label = trn(a.steps.length, 'Recorded 1 step', 'Recorded {n} steps');
             title = a.steps.map((s, i) => `${i + 1}. ${s.type} ${s.text || s.selector || s.url || ''}`).join('\n');
             break;
         }
@@ -143,7 +144,7 @@ export function AttachmentChips({ items, onRemove, projectId }: { items: Attachm
                   e.stopPropagation();
                   onRemove(a.id);
                 }}
-                aria-label="Remove"
+                aria-label={tr('Remove')}
               >
                 <X size={11} />
               </button>
@@ -198,7 +199,7 @@ function ToolDetail({ part, root, projectId }: { part: ToolPart } & Where) {
     body = (
       <pre className="tool-code">
         {lines.slice(0, 40).join('\n')}
-        {lines.length > 40 ? `\n… (${lines.length} lines total)` : ''}
+        {lines.length > 40 ? `\n${tr('… ({n} lines total)', { n: lines.length })}` : ''}
       </pre>
     );
   } else if (part.name === 'TodoWrite') {
@@ -215,11 +216,11 @@ function ToolDetail({ part, root, projectId }: { part: ToolPart } & Where) {
     <div className="tool-detail">
       {file && projectId && (
         <div className="tool-file">
-          <button className={cx('btn sm ghost', peeking && 'on')} aria-expanded={peeking} onClick={() => setPeeking(!peeking)} title="Show the file as it is on disk now, here">
-            <Eye size={13} /> Peek
+          <button className={cx('btn sm ghost', peeking && 'on')} aria-expanded={peeking} onClick={() => setPeeking(!peeking)} title={tr('Show the file as it is on disk now, here')}>
+            <Eye size={13} /> {tr('Peek')}
           </button>
           <button className="btn sm ghost" onClick={() => openFileInEditor(projectId, file)}>
-            <FileCode2 size={13} /> Open in editor
+            <FileCode2 size={13} /> {tr('Open in editor')}
           </button>
         </div>
       )}
@@ -227,7 +228,7 @@ function ToolDetail({ part, root, projectId }: { part: ToolPart } & Where) {
       {body}
       {part.result !== undefined && part.result !== '' && (
         <>
-          <div className="tool-sub">{part.status === 'error' ? 'Error' : 'Result'}</div>
+          <div className="tool-sub">{part.status === 'error' ? tr('Error') : tr('Result')}</div>
           <pre className={cx('tool-code', part.status === 'error' && 'err')}>{part.result}</pre>
         </>
       )}
@@ -235,7 +236,7 @@ function ToolDetail({ part, root, projectId }: { part: ToolPart } & Where) {
         <div className="tool-images">
           {part.images.map((u) => (
             <a key={u} href={u} target="_blank" rel="noreferrer">
-              <img src={u} alt="Screenshot" />
+              <img src={u} alt={tr('Screenshot')} />
             </a>
           ))}
         </div>
@@ -269,7 +270,7 @@ function ToolRow({ part, root, projectId }: { part: ToolPart } & Where) {
           <span className="tool-icon">
             <Glyph emoji="✅" size={13} />
           </span>
-          <span className="tool-verb">Todo list</span>
+          <span className="tool-verb">{tr('Todo list')}</span>
         </div>
         <TodoList todos={part.input.todos} />
       </div>
@@ -297,12 +298,17 @@ function ToolRow({ part, root, projectId }: { part: ToolPart } & Where) {
 function ToolGroup({ parts, live, root, projectId }: { parts: ToolPart[]; live: boolean } & Where) {
   const [open, setOpen] = useState<boolean | null>(null);
   const expanded = open ?? live;
-  const edits = new Set(parts.filter((p) => ['Edit', 'Write', 'MultiEdit'].includes(p.name)).map((p) => p.input?.file_path)).size;
+  const edits = new Set(parts.filter((p) => p.name === 'Edit' || p.name === 'Write' || p.name === 'MultiEdit').map((p) => p.input?.file_path)).size;
   const commands = parts.filter((p) => p.name === 'Bash').length;
   const running = parts.filter((p) => p.status === 'running').length;
   const errors = parts.filter((p) => p.status === 'error').length;
   const shots = parts.flatMap((p) => p.images || []).slice(-3);
-  const summary = [plural(parts.length, 'action'), edits ? `edited ${plural(edits, 'file')}` : '', commands ? `ran ${plural(commands, 'command')}` : '', errors ? `${errors} failed` : '']
+  const summary = [
+    plural(parts.length, 'action'),
+    edits ? trn(edits, 'edited 1 file', 'edited {n} files') : '',
+    commands ? trn(commands, 'ran 1 command', 'ran {n} commands') : '',
+    errors ? tr('{n} failed', { n: errors }) : '',
+  ]
     .filter(Boolean)
     .join(' · ');
   const visible = expanded ? parts : [];
@@ -323,8 +329,8 @@ function ToolGroup({ parts, live, root, projectId }: { parts: ToolPart[]; live: 
       {!expanded && shots.length > 0 && (
         <div className="tool-images compact">
           {shots.map((u) => (
-            <a key={u} href={u} target="_blank" rel="noreferrer" title="Page screenshot the bot saw">
-              <img src={u} alt="Screenshot" />
+            <a key={u} href={u} target="_blank" rel="noreferrer" title={tr('Page screenshot the bot saw')}>
+              <img src={u} alt={tr('Screenshot')} />
             </a>
           ))}
         </div>
@@ -338,7 +344,7 @@ function ToolGroup({ parts, live, root, projectId }: { parts: ToolPart[]; live: 
 /** "Bash(git log*)" → "git log"; several joined for the "always allow" button. */
 function ruleNames(rules: string[]): string {
   const names = rules.map((r) => r.replace(/^Bash\((.*?)(:?\*)?\)$/, '$1'));
-  return names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', ');
+  return names.length > 4 ? tr('{names} and {n} more', { names: names.slice(0, 4).join(', '), n: names.length - 4 }) : names.join(', ');
 }
 
 function ApprovalCard({ part }: { part: ApprovalPart }) {
@@ -350,7 +356,7 @@ function ApprovalCard({ part }: { part: ApprovalPart }) {
     try {
       await api.approve(part.id, d, d === 'deny' ? reason.trim() || undefined : undefined);
     } catch (e) {
-      toast('Action failed', (e as Error).message, 'error');
+      toast(tr('Action failed'), (e as Error).message, 'error');
     } finally {
       setBusy(false);
     }
@@ -360,35 +366,35 @@ function ApprovalCard({ part }: { part: ApprovalPart }) {
     <div className={cx('approval', part.status)}>
       <div className="approval-head">
         <ShieldCheck size={16} />
-        <span className="approval-title">{part.title}</span>
+        <span className="approval-title">{fromServer(part.title)}</span>
         {!pending && (
           <span className={cx('badge', part.status === 'allowed' ? 'green' : part.status === 'denied' ? 'red' : '')}>
-            {part.status === 'allowed' ? 'Allowed' : part.status === 'denied' ? 'Denied' : 'Expired'}
+            {part.status === 'allowed' ? tr('Allowed') : part.status === 'denied' ? tr('Denied') : tr('Expired')}
           </span>
         )}
       </div>
       {part.effects?.length ? (
-        <ul className="approval-effects" title="What this changes, as Crew's command guard reads it">
+        <ul className="approval-effects" title={tr("What this changes, as Crew's command guard reads it")}>
           {part.effects.map((e) => (
-            <li key={e}>{e}</li>
+            <li key={e}>{fromServer(e)}</li>
           ))}
         </ul>
       ) : null}
       {part.detail && <pre className="approval-detail">{part.detail}</pre>}
-      {part.because && <div className="approval-reason">Why approval is needed: {part.because}</div>}
-      {part.reason && pending && <div className="approval-reason">{part.reason}</div>}
+      {part.because && <div className="approval-reason">{tr('Why approval is needed: {because}', { because: fromServer(part.because) })}</div>}
+      {part.reason && pending && <div className="approval-reason">{fromServer(part.reason)}</div>}
       {pending && !denying && (
         <div className="approval-actions">
           <button className="btn primary sm" disabled={busy} onClick={() => decide('allow')}>
-            Allow
+            {tr('Allow')}
           </button>
           {(part.rules?.length || part.rule) && (
-            <button className="btn sm" disabled={busy} onClick={() => decide('always')} title={`Auto-allow from now on: ${(part.rules || [part.rule]).join(', ')}`}>
-              Always allow <code>{ruleNames(part.rules || [part.rule!])}</code>
+            <button className="btn sm" disabled={busy} onClick={() => decide('always')} title={tr('Auto-allow from now on: {rules}', { rules: (part.rules || [part.rule]).join(', ') })}>
+              {trx('Always allow {rules}', { rules: <code>{ruleNames(part.rules || [part.rule!])}</code> })}
             </button>
           )}
           <button className="btn sm danger" disabled={busy} onClick={() => setDenying(true)}>
-            Deny
+            {tr('Deny')}
           </button>
         </div>
       )}
@@ -397,16 +403,16 @@ function ApprovalCard({ part }: { part: ApprovalPart }) {
           <input
             className="input"
             autoFocus
-            placeholder="Tell it why, or what to do instead (optional)"
+            placeholder={tr('Tell it why, or what to do instead (optional)')}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && decide('deny')}
           />
           <button className="btn sm danger solid" disabled={busy} onClick={() => decide('deny')}>
-            Deny
+            {tr('Deny')}
           </button>
           <button className="btn sm" onClick={() => setDenying(false)}>
-            Back
+            {tr('Back')}
           </button>
         </div>
       )}
@@ -437,9 +443,11 @@ function ChangesBar({ msg, chat }: { msg: ChatMessage; chat: Chat }) {
   const revert = async () => {
     if (
       !(await confirmDialog({
-        title: 'Undo the changes from this turn?',
-        body: `Restores ${plural(files.length, 'file')} to how they were before ${useStore.getState().bots[msg.botId || '']?.name || 'the bot'} changed them.`,
-        ok: 'Undo',
+        title: tr('Undo the changes from this turn?'),
+        body: trn(files.length, 'Restores 1 file to how they were before {bot} changed them.', 'Restores {n} files to how they were before {bot} changed them.', {
+          bot: useStore.getState().bots[msg.botId || '']?.name || tr('the bot'),
+        }),
+        ok: tr('Undo'),
         danger: true,
       }))
     )
@@ -449,25 +457,23 @@ function ChangesBar({ msg, chat }: { msg: ChatMessage; chat: Chat }) {
       let r = await api.revertTurn(chat.id, msg.turnId!);
       if (r.conflicts.length) {
         const force = await confirmDialog({
-          title: 'Some files were changed again later',
-          body: (
-            <>
-              These files were modified again after this turn: <code>{r.conflicts.join(', ')}</code>. Forcing the undo will overwrite those later changes.
-            </>
-          ),
-          ok: 'Force undo',
+          title: tr('Some files were changed again later'),
+          body: trx('These files were modified again after this turn: {files}. Forcing the undo will overwrite those later changes.', { files: <code>{r.conflicts.join(', ')}</code> }),
+          ok: tr('Force undo'),
           danger: true,
         });
         if (!force) return;
         r = await api.revertTurn(chat.id, msg.turnId!, true);
       }
-      toast(
-        'Undone',
-        `Restored ${plural(r.reverted.length, 'file')}${r.skipped.length ? `; ${plural(r.skipped.length, 'file')} couldn't be restored automatically (changed by a command, or no copy from before was kept)` : ''}`,
-        'success',
+      const restored = trn(r.reverted.length, 'Restored 1 file', 'Restored {n} files');
+      const skipped = trn(
+        r.skipped.length,
+        "1 file couldn't be restored automatically (changed by a command, or no copy from before was kept)",
+        "{n} files couldn't be restored automatically (changed by a command, or no copy from before was kept)",
       );
+      toast(tr('Undone'), r.skipped.length ? tr('{restored}; {skipped}', { restored, skipped }) : restored, 'success');
     } catch (e) {
-      toast('Undo failed', (e as Error).message, 'error');
+      toast(tr('Undo failed'), (e as Error).message, 'error');
     } finally {
       setBusy(false);
     }
@@ -476,7 +482,7 @@ function ChangesBar({ msg, chat }: { msg: ChatMessage; chat: Chat }) {
     <div className="changes-bar">
       <FileCode2 size={13} />
       <button className="link" onClick={() => focusTurn(chat.id, msg.turnId!)}>
-        Changed {plural(files.length, 'file')}
+        {trn(files.length, 'Changed 1 file', 'Changed {n} files')}
       </button>
       <span className="files">
         {files
@@ -487,10 +493,10 @@ function ChangesBar({ msg, chat }: { msg: ChatMessage; chat: Chat }) {
       </span>
       <span className="spacer" />
       {msg.changes?.reverted ? (
-        <span className="badge">Undone</span>
+        <span className="badge">{tr('Undone')}</span>
       ) : (
-        <button className="btn sm ghost" disabled={busy || msg.status === 'streaming'} onClick={revert} title="Undo this turn">
-          <Undo2 size={13} /> Undo
+        <button className="btn sm ghost" disabled={busy || msg.status === 'streaming'} onClick={revert} title={tr('Undo this turn')}>
+          <Undo2 size={13} /> {tr('Undo')}
         </button>
       )}
     </div>
@@ -532,18 +538,18 @@ export const BotMessage = memo(function BotMessage({
         {showHead && (
           <div className="msg-head">
             <span className="msg-name" style={{ '--bot-color': bot?.color } as CSSProperties}>
-              {bot?.name || label || 'Deleted bot'}
+              {bot?.name || label || tr('Deleted bot')}
             </span>
-            {by && <span className="msg-meta">replying to @{by}</span>}
+            {by && <span className="msg-meta">{tr('replying to @{name}', { name: by })}</span>}
             {msg.router && (
-              <span className="msg-meta" title="Posted by the chat's Router, which dispatches Workers and reports what they did">
-                <Network size={11} /> Router
+              <span className="msg-meta" title={tr("Posted by the chat's Router, which dispatches Workers and reports what they did")}>
+                <Network size={11} /> {tr('Router')}
               </span>
             )}
             <ReplyKindLabel channel={msg.channel} />
             {msg.trigger?.type === 'routine' && (
               <span className="msg-meta">
-                <Clock size={11} /> Routine
+                <Clock size={11} /> {tr('Routine')}
               </span>
             )}
             <span className="msg-time">{fmtClock(msg.ts)}</span>
@@ -562,7 +568,7 @@ export const BotMessage = memo(function BotMessage({
             b.part.text.trim() ? (
               <details key={b.index} className="thinking">
                 <summary>
-                  <Glyph emoji="💭" size={13} /> Thinking
+                  <Glyph emoji="💭" size={13} /> {tr('Thinking')}
                 </summary>
                 <div className="thinking-text">{b.part.text}</div>
               </details>
@@ -595,23 +601,23 @@ export const BotMessage = memo(function BotMessage({
         {msg.status === 'error' && (
           <div className="msg-error">
             <AlertTriangle size={14} />
-            <Markdown text={msg.error || 'Something went wrong'} />
+            <Markdown text={fromServer(msg.error) || tr('Something went wrong')} />
           </div>
         )}
         {msg.status === 'stopped' && (
           <div className="msg-stopped">
-            <CircleSlash size={12} /> {msg.interrupted ? 'Crew restarted mid-turn; the partial reply was kept' : 'Stopped'}
+            <CircleSlash size={12} /> {msg.interrupted ? tr('Crew restarted mid-turn; the partial reply was kept') : tr('Stopped')}
           </div>
         )}
         <ChangesBar msg={msg} chat={chat} />
         {!live && msg.meta?.durationMs !== undefined && msg.status === 'done' && (
           <div className="msg-foot">
-            Took {fmtDuration(msg.meta.durationMs)}
+            {tr('Took {duration}', { duration: fmtDuration(msg.meta.durationMs) })}
             {msg.meta.model ? ` · ${modelLabel(msg.meta.model)}` : ''}
             {msg.meta.costUsd ? ` · $${msg.meta.costUsd.toFixed(3)}` : ''}
             {msg.meta.trace && (
-              <button className="link-btn" onClick={() => openModal({ kind: 'trace', chatId: msg.chatId, msgId: msg.id })} title="Tokens and content of each model call">
-                <Route size={11} /> Trace
+              <button className="link-btn" onClick={() => openModal({ kind: 'trace', chatId: msg.chatId, msgId: msg.id })} title={tr('Tokens and content of each model call')}>
+                <Route size={11} /> {tr('Trace')}
               </button>
             )}
           </div>
@@ -645,12 +651,12 @@ export const UserMessage = memo(function UserMessage({ msg, chat, names, showTim
           <div className="msg-tags">
             {msg.trigger?.type === 'routine' && (
               <span className="badge accent">
-                <Clock size={11} /> Routine
+                <Clock size={11} /> {tr('Routine')}
               </span>
             )}
             {skill && (
-              <span className="badge accent" title={skill.description}>
-                <Glyph emoji={skill.icon} size={11} /> {skill.title}
+              <span className="badge accent" title={skillText(skill, 'description')}>
+                <Glyph emoji={skill.icon} size={11} /> {skillText(skill, 'title')}
               </span>
             )}
           </div>
@@ -669,9 +675,9 @@ export function SystemMessage({ msg }: { msg: ChatMessage }) {
     return (
       <div className="msg-system trigger-notice">
         <span>
-          <ShieldCheck size={12} /> {msg.text}{' '}
+          <ShieldCheck size={12} /> {fromServer(msg.text)}{' '}
           <button className="link-btn" onClick={() => setView('watchdog')}>
-            Watchdog
+            {tr('Watchdog')}
           </button>
         </span>
       </div>
@@ -681,9 +687,9 @@ export function SystemMessage({ msg }: { msg: ChatMessage }) {
     return (
       <div className="msg-system trigger-notice">
         <span>
-          <Radio size={12} /> {msg.text}{' '}
+          <Radio size={12} /> {fromServer(msg.text)}{' '}
           <button className="link-btn" onClick={() => setView('triggers')}>
-            Triggers
+            {tr('Triggers')}
           </button>
         </span>
       </div>
@@ -691,13 +697,39 @@ export function SystemMessage({ msg }: { msg: ChatMessage }) {
   }
   if (msg.notice === 'job') return <JobResult msg={msg} />;
   // A verified speculative fix (ADR 008): its card, kept live; the text stands in once the run is gone.
-  if (msg.notice === 'speculative' && msg.speculationId) return <SpeculationNotice id={msg.speculationId} fallback={msg.text} />;
+  if (msg.notice === 'speculative' && msg.speculationId) return <SpeculationNotice id={msg.speculationId} fallback={fromServer(msg.text)} />;
   return (
     <div className="msg-system">
       {/* Outside-edit and revert notes carry the agents' <untrusted> label (ADR 104); people read them without. */}
-      <span>{msg.notice === 'outside-edit' || msg.notice === 'revert' ? withoutUntrustedTags(msg.text) : msg.text}</span>
+      <span>{msg.notice === 'outside-edit' ? aroundUntrusted(msg.text) : msg.notice === 'revert' ? fromServer(withoutUntrustedTags(msg.text)) : fromServer(msg.text)}</span>
     </div>
   );
+}
+
+/** The words of a job's line (jobLine in server/jobs/spill.ts: "job_x · command · finished · exit 0 · 3s · 12 lines: title") in the interface's language. */
+function jobHead(line: string): string {
+  const words: Record<string, string> = {
+    command: tr('command'),
+    'sub-task': tr('sub-task'),
+    finished: tr('finished'),
+    failed: tr('failed'),
+    stopped: tr('stopped'),
+    sandboxed: tr('sandboxed'),
+  };
+  const end = line.indexOf(': ');
+  if (end < 0) return line;
+  const bits = line
+    .slice(0, end)
+    .split(' · ')
+    .map((bit) => {
+      const exit = bit.match(/^exit (-?\d+)$/);
+      if (exit) return tr('exit {code}', { code: exit[1] });
+      const size = bit.match(/^([\d,]+) lines?( \(log capped\))?$/);
+      if (!size) return words[bit] ?? bit;
+      const n = Number(size[1].replace(/,/g, ''));
+      return size[2] ? trn(n, '1 line (log capped)', '{n} lines (log capped)', { n: size[1] }) : trn(n, '1 line', '{n} lines', { n: size[1] });
+    });
+  return bits.join(' · ') + line.slice(end);
 }
 
 /** A background job's result as the bot got it (ADR 004): one line, the output on demand, the full log a click away. */
@@ -708,13 +740,13 @@ function JobResult({ msg }: { msg: ChatMessage }) {
     <div className={cx('msg-system job-result', failed && 'failed')} data-job={msg.jobId}>
       <details>
         <summary>
-          <Timer size={12} /> {first.replace(/^Background job /, '')}
+          <Timer size={12} /> {jobHead(first.replace(/^Background job /, ''))}
         </summary>
         <pre>{rest.join('\n')}</pre>
       </details>
       {msg.jobId && (
         <button className="link-btn" onClick={() => openModal({ kind: 'jobLog', jobId: msg.jobId! })}>
-          Full log
+          {tr('Full log')}
         </button>
       )}
     </div>

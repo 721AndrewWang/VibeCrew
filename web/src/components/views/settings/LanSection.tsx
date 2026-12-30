@@ -1,6 +1,7 @@
 import { Check, Copy, Smartphone } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../../../api';
+import { tr } from '../../../i18n';
 import { toast, useStore } from '../../../store';
 import { copyText } from '../../../utils';
 import { Toggle } from '../../ui';
@@ -20,7 +21,7 @@ export function LanSection() {
     api
       .lan()
       .then((r) => !cancelled && setLan(r))
-      .catch((e) => !cancelled && toast('Could not get phone access link', (e as Error).message, 'error'));
+      .catch((e) => !cancelled && toast(tr('Could not get phone access link'), (e as Error).message, 'error'));
     return () => {
       cancelled = true;
     };
@@ -32,20 +33,21 @@ export function LanSection() {
       const r = await api.updateSettings({ lanEnabled: v });
       useStore.setState({ settings: r.settings, lanUrl: r.lanUrl });
     } catch (e) {
-      toast('Could not switch', (e as Error).message, 'error');
+      toast(tr('Could not switch'), (e as Error).message, 'error');
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Section icon={<Smartphone size={18} />} title="Phone access">
+    <Section icon={<Smartphone size={18} />} title={tr('Phone access')}>
       <div className="setting-row">
         <div>
-          <div className="sr-title">Allow phone access</div>
+          <div className="sr-title">{tr('Allow phone access')}</div>
           <div className="hint">
-            Restart Crew after turning this on. Use the LAN link when the phone and computer are on the same network. With Tailscale installed, the phone can also use the Tailscale link when you're
-            out (only devices in your Tailscale can connect). The links contain an access token, so don't share them.
+            {tr(
+              "Restart Crew after turning this on. Use the LAN link when the phone and computer are on the same network. With Tailscale installed, the phone can also use the Tailscale link when you're out (only devices in your Tailscale can connect). The links contain an access token, so don't share them.",
+            )}
           </div>
         </div>
         <Toggle on={enabled} disabled={busy} onChange={toggle} />
@@ -54,17 +56,22 @@ export function LanSection() {
         <div className="lan-box">
           {!lan ? (
             <div className="row muted">
-              <span className="spinner" /> Generating QR code…
+              <span className="spinner" /> {tr('Generating QR code…')}
             </div>
           ) : lan.url || lan.tailscaleUrl ? (
             <>
-              {lan.url && <AccessLink title="LAN: scan with your phone camera" url={lan.url} qr={lan.qr} />}
+              {lan.url && <AccessLink title={tr('LAN: scan with your phone camera')} url={lan.url} qr={lan.qr} />}
               {lan.tailscaleUrl && (
-                <AccessLink title="Tailscale: works when you're out" url={lan.tailscaleUrl} qr={lan.tailscaleQr} hint="Install Tailscale on the phone too and sign in to the same account. " />
+                <AccessLink
+                  title={tr("Tailscale: works when you're out")}
+                  url={lan.tailscaleUrl}
+                  qr={lan.tailscaleQr}
+                  hint={tr('Install Tailscale on the phone too and sign in to the same account. Once open, use "Add to Home Screen" in the phone browser to use it like an app.')}
+                />
               )}
             </>
           ) : (
-            <div className="hint">No LAN or Tailscale address found. Make sure the computer is online (or Tailscale is connected), then restart Crew.</div>
+            <div className="hint">{tr('No LAN or Tailscale address found. Make sure the computer is online (or Tailscale is connected), then restart Crew.')}</div>
           )}
         </div>
       )}
@@ -84,7 +91,7 @@ function AccessLink({ title, url, qr, hint }: { title: string; url: string; qr: 
           <code className="ellipsis">{url}</code>
           <button
             className="icon-btn sm"
-            title="Copy link"
+            title={tr('Copy link')}
             onClick={() =>
               void copyText(url).then(() => {
                 setCopied(true);
@@ -95,7 +102,7 @@ function AccessLink({ title, url, qr, hint }: { title: string; url: string; qr: 
             {copied ? <Check size={14} /> : <Copy size={14} />}
           </button>
         </div>
-        <div className="hint">{hint ?? ''}Once open, use "Add to Home Screen" in the phone browser to use it like an app.</div>
+        <div className="hint">{hint ?? tr('Once open, use "Add to Home Screen" in the phone browser to use it like an app.')}</div>
       </div>
     </div>
   );

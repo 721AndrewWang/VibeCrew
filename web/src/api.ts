@@ -169,7 +169,8 @@ export const api = {
   bootstrap: () => get<Bootstrap>('/api/bootstrap'),
   trace: (chatId: string, msgId: string) => get<TurnTrace>(`/api/chats/${chatId}/messages/${msgId}/trace`),
   traceRawUrl: (chatId: string, msgId: string) => `/api/chats/${chatId}/messages/${msgId}/trace?raw=1`,
-  auth: (refresh = false) => get<AuthStatus>(`/api/auth${refresh ? '?refresh=1' : ''}`),
+  /** `refresh`: asks now; 'signed-in' only whether the Claude Code already found is signed in, which costs the server little. */
+  auth: (refresh: boolean | 'signed-in' = false) => get<AuthStatus>(`/api/auth${refresh ? `?refresh=${refresh === true ? 1 : refresh}` : ''}`),
   updateSettings: (p: Record<string, unknown>) => patch<{ settings: PublicSettings; lanUrl?: string }>('/api/settings', p),
   /** One tiny prompt through Claude Code with these (unsaved) connection settings. */
   testConnection: (p: Record<string, unknown>) => post<{ ok: boolean; text: string; models?: string[]; ms: number }>('/api/settings/test-connection', p),

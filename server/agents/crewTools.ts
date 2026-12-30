@@ -535,7 +535,7 @@ export function crewServer(ctx: CrewContext) {
               'Send the user a desktop or phone notification. Use it when a scheduled or long-running task finds something the user should look at.',
               { title: z.string(), body: z.string() },
               async ({ title, body }) => {
-                notify(`${ctx.botName}: ${title}`, body, { chatId: ctx.chatId, level: 'info' });
+                notify(`${ctx.botName}: ${title}`, body, { chatId: ctx.chatId, level: 'info', quoted: 'all' });
                 return text('Notification sent.');
               },
             ),

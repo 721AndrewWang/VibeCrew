@@ -3,8 +3,9 @@ import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useEffect, use
 import type { Bot, Chat, Skill } from '../../../shared/types';
 import { api, fileToBase64 } from '../api';
 import { desktop } from '../desktop';
+import { builtIn, lang, tr } from '../i18n';
 import { addAttachment, attachmentId, previewOf, removeAttachment, sendMessage, setComputer, setDraft, toast, updatePreview, useChatProject, useLayersBusy, useStore } from '../store';
-import { cx } from '../utils';
+import { cx, skillText } from '../utils';
 import { ContextRing, EffortSwitch, ModelSwitch, ModeSwitch } from './ChatSwitches';
 import { AttachmentChips } from './Message';
 import { Avatar, Glyph } from './ui';
@@ -16,14 +17,14 @@ const EMPTY = { text: '', attachments: [] };
 export async function uploadImages(chatId: string, files: File[]) {
   for (const f of files) {
     if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) {
-      toast('Unsupported file', `${f.name}: only PNG / JPEG / GIF / WebP images can be attached`, 'warn');
+      toast(tr('Unsupported file'), tr('{name}: only PNG / JPEG / GIF / WebP images can be attached', { name: f.name }), 'warn');
       continue;
     }
     try {
       const up = await api.upload({ name: f.name || 'image.png', mime: f.type, data: await fileToBase64(f) });
       addAttachment(chatId, { kind: 'image', id: attachmentId(), name: up.name, mime: up.mime, url: up.url });
     } catch (e) {
-      toast('Upload failed', (e as Error).message, 'error');
+      toast(tr('Upload failed'), (e as Error).message, 'error');
     }
   }
 }
@@ -36,7 +37,7 @@ function useSpeech(onText: (text: string, final: boolean) => void) {
   const start = () => {
     if (!SR) return;
     const r = new SR();
-    r.lang = 'en-US';
+    r.lang = lang() === 'zh' ? 'zh-CN' : 'en-US';
     r.interimResults = true;
     r.continuous = true;
     r.onresult = (e: any) => {
@@ -50,7 +51,7 @@ function useSpeech(onText: (text: string, final: boolean) => void) {
     };
     r.onerror = (e: any) => {
       if (e.error !== 'no-speech' && e.error !== 'aborted')
-        toast('Voice input unavailable', e.error === 'network' ? "Can't reach the browser's speech recognition service (it needs access to Google's speech service)" : e.error, 'warn');
+        toast(tr('Voice input unavailable'), e.error === 'network' ? tr("Can't reach the browser's speech recognition service (it needs access to Google's speech service)") : e.error, 'warn');
       setOn(false);
     };
     r.onend = () => setOn(false);
@@ -110,10 +111,10 @@ export function Composer({ chat }: { chat: Chat }) {
   const mentionItems = useMemo(() => {
     if (popup?.type !== 'mention') return [] as { bot?: Bot; all?: boolean; invite?: boolean }[];
     const q = popup.query.toLowerCase();
-    const inChat = members.filter((b) => b.name.toLowerCase().includes(q) || b.title.includes(popup.query));
+    const inChat = members.filter((b) => b.name.toLowerCase().includes(q) || b.title.includes(popup.query) || builtIn('bots', b.title).includes(popup.query));
     const others = Object.values(bots).filter((b) => !chat.botIds.includes(b.id) && b.name.toLowerCase().includes(q));
     const out: { bot?: Bot; all?: boolean; invite?: boolean }[] = inChat.map((bot) => ({ bot }));
-    if (members.length > 1 && ('all'.includes(q) || 'everyone'.includes(q))) out.push({ all: true });
+    if (members.length > 1 && ['all', 'everyone', '所有人', '全体', '大家'].some((w) => w.includes(q))) out.push({ all: true });
     out.push(...others.map((bot) => ({ bot, invite: true })));
     return out.slice(0, 8);
   }, [popup, bots, chat.botIds]);
@@ -122,7 +123,7 @@ export function Composer({ chat }: { chat: Chat }) {
     if (popup?.type !== 'skill') return [] as Skill[];
     const q = popup.query.toLowerCase();
     return skills
-      .filter((s) => s.name.includes(q) || s.title.toLowerCase().includes(q))
+      .filter((s) => s.name.includes(q) || s.title.toLowerCase().includes(q) || skillText(s, 'title').toLowerCase().includes(q))
       .sort((a, b) => (a.name.startsWith(q) ? 0 : 1) - (b.name.startsWith(q) ? 0 : 1) || a.name.localeCompare(b.name))
       .slice(0, 10);
   }, [popup, skills]);
@@ -220,14 +221,14 @@ export function Composer({ chat }: { chat: Chat }) {
   };
 
   const pickElement = () => {
-    if (!project) return toast('Link a project to this chat first', 'Use the project button in the top right to pick or create one', 'warn');
+    if (!project) return toast(tr('Link a project to this chat first'), tr('Use the project button in the top right to pick or create one'), 'warn');
     setComputer({ open: true, tab: 'browser' });
     useStore.setState({ mobilePane: 'computer' });
     updatePreview(project.id, { picking: true });
   };
 
   const screenshot = async () => {
-    if (!project) return toast('Link a project to this chat first', undefined, 'warn');
+    if (!project) return toast(tr('Link a project to this chat first'), undefined, 'warn');
     setShooting(true);
     try {
       const pv = previewOf(project.id);
@@ -235,7 +236,7 @@ export function Composer({ chat }: { chat: Chat }) {
       const up = await api.screenshot(project.id, pv.path || '/', device);
       addAttachment(chat.id, { kind: 'image', id: attachmentId(), name: up.name, mime: up.mime, url: up.url });
     } catch (e) {
-      toast('Screenshot failed', (e as Error).message, 'error');
+      toast(tr('Screenshot failed'), (e as Error).message, 'error');
     } finally {
       setShooting(false);
     }
@@ -243,10 +244,16 @@ export function Composer({ chat }: { chat: Chat }) {
 
   const narrow = window.innerWidth < 600;
   const placeholder = narrow
-    ? `Message${chat.kind === 'group' ? ', @ teammate' : ''}, / skill`
+    ? chat.kind === 'group'
+      ? tr('Message, @ teammate, / skill')
+      : tr('Message, / skill')
     : chat.kind === 'group'
-      ? `Message the group, @ a teammate, / for skills${auth.ready ? '' : ' (model not connected)'}`
-      : `Message ${members[0]?.name || ''}, / for skills${auth.ready ? '' : ' (model not connected)'}`;
+      ? auth.ready
+        ? tr('Message the group, @ a teammate, / for skills')
+        : tr('Message the group, @ a teammate, / for skills (model not connected)')
+      : auth.ready
+        ? tr('Message {name}, / for skills', { name: members[0]?.name || '' })
+        : tr('Message {name}, / for skills (model not connected)', { name: members[0]?.name || '' });
 
   return (
     <div
@@ -275,8 +282,8 @@ export function Composer({ chat }: { chat: Chat }) {
                     <Glyph emoji={s.icon} />
                   </span>
                   <span className="pi-main">
-                    <b>/{s.name}</b> {s.title}
-                    {s.argsHint && <span className="pi-hint"> · {s.argsHint}</span>}
+                    <b>/{s.name}</b> {skillText(s, 'title')}
+                    {s.argsHint && <span className="pi-hint"> · {skillText(s, 'argsHint')}</span>}
                   </span>
                 </button>
               ))
@@ -298,9 +305,9 @@ export function Composer({ chat }: { chat: Chat }) {
                     <Avatar bot={it.bot} size={22} />
                   )}
                   <span className="pi-main">
-                    <b>{it.all ? 'all' : it.bot!.name}</b> <span className="pi-hint">{it.all ? 'Every bot in the group replies' : it.bot!.title}</span>
+                    <b>{it.all ? 'all' : it.bot!.name}</b> <span className="pi-hint">{it.all ? tr('Every bot in the group replies') : builtIn('bots', it.bot!.title)}</span>
                   </span>
-                  {it.invite && <span className="badge">Invite</span>}
+                  {it.invite && <span className="badge">{tr('Invite')}</span>}
                 </button>
               ))}
         </div>
@@ -324,7 +331,7 @@ export function Composer({ chat }: { chat: Chat }) {
         <div className="composer-tools">
           <button
             className="icon-btn"
-            title="Use a skill (/)"
+            title={tr('Use a skill (/)')}
             onClick={() => {
               setDraft(chat.id, { text: '/' });
               setPopup({ type: 'skill', query: '', index: 0 });
@@ -333,19 +340,19 @@ export function Composer({ chat }: { chat: Chat }) {
           >
             <Slash size={17} />
           </button>
-          <button className="icon-btn" title="Attach image (or paste / drag it in)" onClick={() => fileInput.current?.click()}>
+          <button className="icon-btn" title={tr('Attach image (or paste / drag it in)')} onClick={() => fileInput.current?.click()}>
             <ImagePlus size={17} />
           </button>
-          <button className="icon-btn" title="Pick an element in the preview to send to the bot" onClick={pickElement}>
+          <button className="icon-btn" title={tr('Pick an element in the preview to send to the bot')} onClick={pickElement}>
             <MousePointerClick size={17} />
           </button>
-          <button className="icon-btn" title="Screenshot the current preview" onClick={screenshot} disabled={shooting}>
+          <button className="icon-btn" title={tr('Screenshot the current preview')} onClick={screenshot} disabled={shooting}>
             {shooting ? <span className="spinner" /> : <Camera size={17} />}
           </button>
           {speech.supported && (
             <button
               className={cx('icon-btn', speech.on && 'active rec')}
-              title={speech.on ? 'Stop voice input' : 'Voice input'}
+              title={speech.on ? tr('Stop voice input') : tr('Voice input')}
               onClick={() => {
                 if (speech.on) speech.stop();
                 else {
@@ -364,11 +371,11 @@ export function Composer({ chat }: { chat: Chat }) {
             <EffortSwitch chat={chat} />
             <ContextRing chat={chat} />
             {busy && !draft.text.trim() && !draft.attachments.length ? (
-              <button className="send-btn stop" title="Stop" onClick={() => void api.stop(chat.id)}>
+              <button className="send-btn stop" title={tr('Stop')} onClick={() => void api.stop(chat.id)}>
                 <Square size={13} fill="currentColor" />
               </button>
             ) : (
-              <button className="send-btn" title="Send" disabled={!draft.text.trim() && !draft.attachments.length} onClick={send}>
+              <button className="send-btn" title={tr('Send')} disabled={!draft.text.trim() && !draft.attachments.length} onClick={send}>
                 <ArrowUp size={18} />
               </button>
             )}

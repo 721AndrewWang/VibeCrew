@@ -8,9 +8,10 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { isJobRunning, SPECULATION_IN_FLIGHT, WORKER_ACTIVE } from '../../../../shared/status';
 import type { BackgroundJob, Chat, Speculation, Worker } from '../../../../shared/types';
 import { api } from '../../api';
+import { fromServer, tr, trn, trx } from '../../i18n';
 import { openChat, openModal, setView, toast, useStore } from '../../store';
 import { fmtCost, JOB_STATUS, PART, ROUTER_STATE, SPECULATION_STATUS, type StatusInfo, WATCHDOG_STATE, WORKER_STATUS } from '../../superagent';
-import { cx, fmtRelative } from '../../utils';
+import { chatTitle, cx, fmtRelative } from '../../utils';
 import { fmtElapsed } from '../JobsBar';
 import { SIGNAL_LABEL } from '../SpeculativeBar';
 import { Cost, EmptyState, goToPart, StatusBadge, SuperAgentPrimer, TriggerLink } from '../SuperAgentUi';
@@ -28,13 +29,16 @@ async function act(fn: () => Promise<unknown>, what: string, done?: string) {
 }
 
 function ChatLink({ chat }: { chat?: Chat }) {
-  if (!chat) return <span>a deleted chat</span>;
+  if (!chat) return <span>{tr('a deleted chat')}</span>;
   return (
-    <button className="link-btn" onClick={() => openChat(chat.id)} title="Open the chat">
-      in “{chat.title}”
+    <button className="link-btn" onClick={() => openChat(chat.id)} title={tr('Open the chat')}>
+      {tr('in “{title}”', { title: chatTitle(chat) })}
     </button>
   );
 }
+
+/** A Router's id, as its log has it. */
+const routerId = (chatId: string) => `rt_${chatId}`;
 
 /** One running thing: what (opens its log), why, how long, what it cost, its status, and Stop. */
 function Row({
@@ -93,7 +97,7 @@ function Row({
             Promise.resolve(onStop()).finally(() => setBusy(false));
           }}
         >
-          <Square size={12} aria-hidden /> Stop
+          <Square size={12} aria-hidden /> {tr('Stop')}
         </button>
       ) : (
         <span />
@@ -170,9 +174,13 @@ export function ActivityView() {
 
   const stopAll = async () => {
     const ok = await confirmDialog({
-      title: 'Stop everything running in the background?',
-      body: `${a.running} item${a.running === 1 ? '' : 's'} stop: Workers, background jobs and the chats' current turns end their current step, speculative fixes are discarded, and Routers drop their queued events. Drafts and fixes waiting for you are kept.`,
-      ok: 'Stop all',
+      title: tr('Stop everything running in the background?'),
+      body: trn(
+        a.running,
+        "1 item stop: Workers, background jobs and the chats' current turns end their current step, speculative fixes are discarded, and Routers drop their queued events. Drafts and fixes waiting for you are kept.",
+        "{n} items stop: Workers, background jobs and the chats' current turns end their current step, speculative fixes are discarded, and Routers drop their queued events. Drafts and fixes waiting for you are kept.",
+      ),
+      ok: tr('Stop all'),
       danger: true,
     });
     if (!ok) return;
@@ -185,8 +193,8 @@ export function ActivityView() {
           ...a.speculations.filter((s) => s.workerId).map((s) => api.stopWorker(s.workerId!)),
           ...a.jobs.map((j) => api.stopJob(j.id)),
         ]),
-      "Couldn't stop everything",
-      'Stopped',
+      tr("Couldn't stop everything"),
+      tr('Stopped'),
     );
   };
 
@@ -198,26 +206,20 @@ export function ActivityView() {
         testId={w.id}
         icon={<GitBranch size={14} aria-hidden />}
         title={w.title}
-        openLabel={`Open the transcript of Worker ${w.title}`}
+        openLabel={tr('Open the transcript of Worker {title}', { title: w.title })}
         onOpen={() => openModal({ kind: 'agentLog', chatId: w.chatId, workerId: w.id })}
         why={[
           <span key="who">
-            {bots[w.botId]?.name || 'a deleted bot'} <ChatLink chat={chats[w.chatId]} />
+            {bots[w.botId]?.name || tr('a deleted bot')} <ChatLink chat={chats[w.chatId]} />
           </span>,
-          tg ? (
-            <span key="tg">
-              dispatched for <TriggerLink id={tg} />
-            </span>
-          ) : (
-            'dispatched by the Router'
-          ),
-          `for ${fmtElapsed(now - w.createdAt)}`,
-          w.detail || '',
+          tg ? <span key="tg">{trx('dispatched for {trigger}', { trigger: <TriggerLink id={tg} /> })}</span> : tr('dispatched by the Router'),
+          tr('for {time}', { time: fmtElapsed(now - w.createdAt) }),
+          fromServer(w.detail) || '',
         ]}
         status={WORKER_STATUS[w.status]}
         cost={w.costUsd}
-        stopLabel={`Stop Worker ${w.title}`}
-        onStop={() => act(() => api.stopWorker(w.id), "Couldn't stop it")}
+        stopLabel={tr('Stop Worker {title}', { title: w.title })}
+        onStop={() => act(() => api.stopWorker(w.id), tr("Couldn't stop it"))}
       />
     );
   };
@@ -226,19 +228,17 @@ export function ActivityView() {
       key={sp.id}
       testId={sp.id}
       icon={<Sparkles size={14} aria-hidden />}
-      title={`${SIGNAL_LABEL[sp.signal]}: ${sp.summary}`}
+      title={tr('{signal}: {summary}', { signal: SIGNAL_LABEL[sp.signal], summary: sp.summary })}
       why={[
-        <span key="tg">
-          started by <TriggerLink id={sp.triggerId} />
-        </span>,
+        <span key="tg">{trx('started by {trigger}', { trigger: <TriggerLink id={sp.triggerId} /> })}</span>,
         sp.chatId ? <ChatLink key="chat" chat={chats[sp.chatId]} /> : '',
-        `for ${fmtElapsed(now - sp.at)}`,
-        sp.status === 'verifying' ? `running ${sp.checkCommand || 'the checks'}` : 'quiet until a fix is proven',
+        tr('for {time}', { time: fmtElapsed(now - sp.at) }),
+        sp.status !== 'verifying' ? tr('quiet until a fix is proven') : sp.checkCommand ? tr('running {command}', { command: sp.checkCommand }) : tr('running the checks'),
       ]}
       status={SPECULATION_STATUS[sp.status]}
       cost={sp.costUsd}
-      stopLabel={`Stop and discard the speculative fix for ${sp.summary}`}
-      onStop={sp.workerId ? () => act(() => api.stopWorker(sp.workerId!), "Couldn't stop it") : undefined}
+      stopLabel={tr('Stop and discard the speculative fix for {summary}', { summary: sp.summary })}
+      onStop={sp.workerId ? () => act(() => api.stopWorker(sp.workerId!), tr("Couldn't stop it")) : undefined}
     />
   );
   const jobRow = (j: BackgroundJob) => (
@@ -247,19 +247,17 @@ export function ActivityView() {
       testId={j.id}
       icon={<Timer size={14} aria-hidden />}
       title={j.title}
-      openLabel={`Open the log of job ${j.title}`}
+      openLabel={tr('Open the log of job {title}', { title: j.title })}
       onOpen={() => openModal({ kind: 'jobLog', jobId: j.id })}
       why={[
-        <span key="who">
-          started by {bots[j.botId]?.name || 'a deleted bot'} <ChatLink chat={chats[j.chatId]} />
-        </span>,
-        j.kind === 'command' ? <code key="cmd">{j.command}</code> : 'sub-task',
-        `for ${fmtElapsed(now - j.startedAt)}`,
+        <span key="who">{trx('started by {bot} {chat}', { bot: bots[j.botId]?.name || tr('a deleted bot'), chat: <ChatLink chat={chats[j.chatId]} /> })}</span>,
+        j.kind === 'command' ? <code key="cmd">{j.command}</code> : tr('sub-task'),
+        tr('for {time}', { time: fmtElapsed(now - j.startedAt) }),
       ]}
       status={JOB_STATUS[j.status]}
       cost={j.kind === 'task' ? j.costUsd || 0 : undefined}
-      stopLabel={`Stop job ${j.title}`}
-      onStop={() => act(() => api.stopJob(j.id), "Couldn't stop it")}
+      stopLabel={tr('Stop job {title}', { title: j.title })}
+      onStop={() => act(() => api.stopJob(j.id), tr("Couldn't stop it"))}
     />
   );
 
@@ -267,81 +265,79 @@ export function ActivityView() {
   return (
     <div className="page">
       <div className="page-inner">
-        <PageHead title="Activity" sub="What runs in the background right now, why it started, what it has cost so far, and how to stop it">
+        <PageHead title={tr('Activity')} sub={tr('What runs in the background right now, why it started, what it has cost so far, and how to stop it')}>
           {a.running > 0 && (
             <button className="btn danger" onClick={() => void stopAll()}>
-              <Square size={14} aria-hidden /> Stop all
+              <Square size={14} aria-hidden /> {tr('Stop all')}
             </button>
           )}
         </PageHead>
         <div className="sa-activity-totals" role="status" aria-live="polite" data-testid="activity-totals">
-          <span>
-            <b>{a.running}</b> running
-          </span>
-          <span>
-            <b>{a.needsYou}</b> waiting for you
-          </span>
-          {a.running > 0 && (
-            <span>
-              <b>{fmtCost(spent)}</b> spent so far by what is running
-            </span>
-          )}
+          <span>{trx('{n} running', { n: <b>{a.running}</b> })}</span>
+          <span>{trx('{n} waiting for you', { n: <b>{a.needsYou}</b> })}</span>
+          {a.running > 0 && <span>{trx('{cost} spent so far by what is running', { cost: <b>{fmtCost(spent)}</b> })}</span>}
         </div>
         {nothing && (
           <div className="card">
-            <EmptyState icon={<Activity size={18} />} title="Nothing runs in the background">
+            <EmptyState icon={<Activity size={18} />} title={tr('Nothing runs in the background')}>
               {enabled
-                ? 'When a Router dispatches a Worker, a bot starts a background job or Crew tries a speculative fix, it shows up here with the Trigger that started it, what it costs and a Stop button.'
-                : `${PART.triggers.name} are off, so nothing starts on its own. Turn Super-agent mode on part by part in Settings.`}
+                ? tr(
+                    'When a Router dispatches a Worker, a bot starts a background job or Crew tries a speculative fix, it shows up here with the Trigger that started it, what it costs and a Stop button.',
+                  )
+                : tr('{name} are off, so nothing starts on its own. Turn Super-agent mode on part by part in Settings.', { name: PART.triggers.name })}
             </EmptyState>
             {!enabled && (
               <div className="sa-activity-primer">
                 <SuperAgentPrimer />
                 <button className="btn primary sm" onClick={() => goToPart('triggers')}>
-                  Set up Super-agent mode
+                  {tr('Set up Super-agent mode')}
                 </button>
               </div>
             )}
           </div>
         )}
-        <Group title="Waiting for you" count={waitingChats.length} testId="activity-waiting">
+        <Group title={tr('Waiting for you')} count={waitingChats.length} testId="activity-waiting">
           {waitingChats.map(([chatId, n]) => (
             <li key={chatId} className="sa-row attention" data-activity={`waiting-${chatId}`}>
               <div className="sa-row-main">
                 <div className="sa-row-title">
                   <Send size={14} aria-hidden />
-                  <b>{chats[chatId]?.title || 'A deleted chat'}</b>
+                  <b>{chatTitle(chats[chatId]) || tr('A deleted chat')}</b>
                 </div>
                 <div className="sa-row-why">
-                  {n.drafts > 0 && <span>{`${n.drafts} drafted action${n.drafts === 1 ? '' : 's'} to approve or discard`}</span>}
-                  {n.fixes > 0 && <span>{`${n.fixes} speculative fix${n.fixes === 1 ? '' : 'es'} to merge or discard`}</span>}
+                  {n.drafts > 0 && <span>{trn(n.drafts, '1 drafted action to approve or discard', '{n} drafted actions to approve or discard')}</span>}
+                  {n.fixes > 0 && <span>{trn(n.fixes, '1 speculative fix to merge or discard', '{n} speculative fixes to merge or discard')}</span>}
                 </div>
               </div>
               <span />
-              <StatusBadge status={{ label: 'Needs you', tone: 'attention' }} />
+              <StatusBadge status={{ label: tr('Needs you'), tone: 'attention' }} />
               <button className="btn sm" onClick={() => openChat(chatId)}>
-                <MessageCircle size={12} aria-hidden /> Open chat
+                <MessageCircle size={12} aria-hidden /> {tr('Open chat')}
               </button>
             </li>
           ))}
         </Group>
-        <Group title="Routers" count={a.routers.length} testId="activity-routers">
+        <Group title={tr('Routers')} count={a.routers.length} testId="activity-routers">
           {a.routers.map((r) => (
             <Row
               key={r.chatId}
-              testId={`rt_${r.chatId}`}
+              testId={routerId(r.chatId)}
               icon={<Network size={14} aria-hidden />}
-              title={`Router of “${chats[r.chatId]?.title || 'a deleted chat'}”`}
-              openLabel="Open the Router log"
+              title={tr('Router of “{title}”', { title: chatTitle(chats[r.chatId]) || tr('a deleted chat') })}
+              openLabel={tr('Open the Router log')}
               onOpen={() => openModal({ kind: 'agentLog', chatId: r.chatId })}
-              why={[r.queued ? `${r.queued} event${r.queued === 1 ? '' : 's'} waiting` : 'deciding on a batch of events', `since ${fmtRelative(r.since)}`, r.detail?.replace(/_/g, ' ') || '']}
+              why={[
+                r.queued ? trn(r.queued, '1 event waiting', '{n} events waiting') : tr('deciding on a batch of events'),
+                tr('since {when}', { when: fmtRelative(r.since) }),
+                fromServer(r.detail?.replace(/_/g, ' ')) || '',
+              ]}
               status={ROUTER_STATE[r.state]}
-              stopLabel={`Stop all work in ${chats[r.chatId]?.title || 'this chat'}: its Router, Workers, background jobs and current turn`}
-              onStop={() => act(() => api.stop(r.chatId), "Couldn't stop it")}
+              stopLabel={tr('Stop all work in {chat}: its Router, Workers, background jobs and current turn', { chat: chatTitle(chats[r.chatId]) || tr('this chat') })}
+              onStop={() => act(() => api.stop(r.chatId), tr("Couldn't stop it"))}
             />
           ))}
         </Group>
-        <Group title="Workers" count={a.workers.length} testId="activity-workers">
+        <Group title={tr('Workers')} count={a.workers.length} testId="activity-workers">
           {a.workers.map(workerRow)}
         </Group>
         <Group title={PART.speculative.name} count={a.speculations.length} testId="activity-speculative">
@@ -351,38 +347,38 @@ export function ActivityView() {
           {a.jobs.map(jobRow)}
         </Group>
         {watchdogOn && watchdog && (
-          <section className="sa-group" aria-label="Watchdog" data-testid="activity-watchdog">
-            <h2 className="sa-section-title">Watchdog</h2>
+          <section className="sa-group" aria-label={tr('Watchdog')} data-testid="activity-watchdog">
+            <h2 className="sa-section-title">{tr('Watchdog')}</h2>
             <ul className="card sa-list">
               <li className="sa-row">
                 <div className="sa-row-main">
                   <div className="sa-row-title">
                     <ShieldCheck size={14} aria-hidden />
                     <button className="link-btn" onClick={() => setView('watchdog')}>
-                      <b>Watchdog</b>
+                      <b>{tr('Watchdog')}</b>
                     </button>
                   </div>
                   <div className="sa-row-why">
-                    {watchdog.nextTickAt && <span>next tick {fmtRelative(watchdog.nextTickAt)}</span>}
-                    <span>{`${watchdog.ticksLastHour} look${watchdog.ticksLastHour === 1 ? '' : 's'} this hour`}</span>
-                    <span>{`${fmtCost(watchdog.spentTodayUsd)} of ${fmtCost(settings.superAgent.watchdog.dailyBudgetUsd)} today`}</span>
+                    {watchdog.nextTickAt && <span>{tr('next tick {when}', { when: fmtRelative(watchdog.nextTickAt) })}</span>}
+                    <span>{trn(watchdog.ticksLastHour, '1 look this hour', '{n} looks this hour')}</span>
+                    <span>{tr('{used} of {max} today', { used: fmtCost(watchdog.spentTodayUsd), max: fmtCost(settings.superAgent.watchdog.dailyBudgetUsd) })}</span>
                   </div>
                 </div>
-                <Cost usd={watchdog.spentTodayUsd} label="today" />
+                <Cost usd={watchdog.spentTodayUsd} title={tr('Model spend today')} />
                 <StatusBadge status={WATCHDOG_STATE[watchdog.state]} />
                 <button
                   className="btn sm danger"
-                  aria-label="Turn the Watchdog off"
-                  title="Turns its switch in Settings → Super-agent off; turn it on there again"
+                  aria-label={tr('Turn the Watchdog off')}
+                  title={tr('Turns its switch in Settings → Super-agent off; turn it on there again')}
                   onClick={() =>
                     void act(
                       async () => useStore.setState({ settings: (await api.updateSettings({ superAgent: { watchdog: { ...settings.superAgent.watchdog, enabled: false } } })).settings }),
-                      "Couldn't turn it off",
-                      'Watchdog off',
+                      tr("Couldn't turn it off"),
+                      tr('Watchdog off'),
                     )
                   }
                 >
-                  <Square size={12} aria-hidden /> Turn off
+                  <Square size={12} aria-hidden /> {tr('Turn off')}
                 </button>
               </li>
             </ul>
@@ -405,14 +401,16 @@ export function ActivityStrip() {
   if (!on && !a.running && !a.needsYou) return null;
   const spent = [...a.workers, ...a.speculations, ...a.jobs].reduce((n, x) => n + (x.costUsd || 0), 0);
   const label =
-    a.running || a.needsYou ? [a.running ? `${a.running} running` : '', a.needsYou ? `${a.needsYou} waiting for you` : ''].filter(Boolean).join(' · ') : 'Nothing running in the background';
+    a.running || a.needsYou
+      ? [a.running ? tr('{n} running', { n: a.running }) : '', a.needsYou ? tr('{n} waiting for you', { n: a.needsYou }) : ''].filter(Boolean).join(' · ')
+      : tr('Nothing running in the background');
   return (
     <button
       className={cx('sb-activity', a.running > 0 && 'busy', a.needsYou > 0 && 'attention', view === 'activity' && 'on')}
       onClick={() => setView('activity')}
       aria-current={view === 'activity' ? 'page' : undefined}
       data-testid="activity-strip"
-      title="Open Activity: what runs in the background, why, what it costs, and Stop"
+      title={tr('Open Activity: what runs in the background, why, what it costs, and Stop')}
     >
       <Activity size={14} aria-hidden />
       <span className="sb-activity-text" aria-live="polite">

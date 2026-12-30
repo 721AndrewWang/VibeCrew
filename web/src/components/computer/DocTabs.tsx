@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { tr } from '../../i18n';
 import { closeDoc, openDoc, setComputer, useStore } from '../../store';
 import { cx } from '../../utils';
 import { confirmDialog } from '../ui';
@@ -34,7 +35,11 @@ export function DocTabs({ projectId, current, strip }: { projectId: string; curr
 
   if (!docs?.paths.length) return null;
   const close = async (path: string) => {
-    if (dirty.includes(path) && !(await confirmDialog({ title: `Close ${baseName(path)}?`, body: 'Its unsaved changes will be lost.', ok: 'Close without saving', danger: true }))) return;
+    if (
+      dirty.includes(path) &&
+      !(await confirmDialog({ title: tr('Close {name}?', { name: baseName(path) }), body: tr('Its unsaved changes will be lost.'), ok: tr('Close without saving'), danger: true }))
+    )
+      return;
     closeDoc(projectId, path);
   };
   return (
@@ -107,12 +112,12 @@ export function CloseableTab({
       }}
     >
       <span className={labelClass}>{children}</span>
-      {dirty && <span className="dirty-dot" title="Unsaved" />}
+      {dirty && <span className="dirty-dot" title={tr('Unsaved')} />}
       <button
         type="button"
         className="doc-tab-x"
-        aria-label={`Close ${name}`}
-        title="Close"
+        aria-label={tr('Close {name}', { name })}
+        title={tr('Close')}
         onClick={(e) => {
           e.stopPropagation();
           onClose();

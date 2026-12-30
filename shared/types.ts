@@ -826,6 +826,10 @@ export interface PublicSettings {
   push: { configured: boolean; afterMinutes: number };
   /** Ask GitHub once a day whether a newer Crew is out; what came back is in UpdateStatus. */
   updateCheck: boolean;
+  /** The interface's language; '' follows each browser's. */
+  language: '' | 'en' | 'zh';
+  /** The first-use guide was finished or skipped. */
+  guideDone: boolean;
   /** The event-driven core (Trigger bus, threads, two-stage filter); off = Crew as before. */
   superAgent: SuperAgentSettings;
   /** The local model gateway (ADR 009); keys are never included, only whether each provider has one. */
@@ -1916,8 +1920,11 @@ export type ServerEvent =
       title: string;
       body: string;
       chatId?: ID;
-      level?: 'info' | 'success' | 'warn' | 'error' /** Shown once per page: the server repeats some notices to every browser that connects. */;
+      level?: 'info' | 'success' | 'warn' | 'error';
+      /** Shown once per page: the server repeats some notices to every browser that connects. */
       key?: string;
+      /** What of it are not Crew's words but a bot's (or a person's): shown as they are in every language. */
+      quoted?: 'body' | 'all';
     };
 
 /** Client -> server websocket events. */

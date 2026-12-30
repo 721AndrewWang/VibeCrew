@@ -2,6 +2,7 @@ import { ChevronRight, Paperclip, Play, Plus, Rocket, RotateCw, Square, SquareTe
 import { useEffect, useState } from 'react';
 import type { Chat, Project, ServerError } from '../../../../shared/types';
 import { api } from '../../api';
+import { fromServer, tr } from '../../i18n';
 import { send } from '../../socket';
 import { addAttachment, attachmentId, openFileInEditor, toast, useStore } from '../../store';
 import { cx, fmtWhen } from '../../utils';
@@ -23,6 +24,9 @@ function loadTabs(projectId: string): TermTab[] {
   }
 }
 
+/** A shell without a command is kept as "Terminal 2" (add), and shown so in the interface's language. */
+const shownTitle = (t: TermTab) => (t.command ? t.title : t.title.replace(/^Terminal (\d+)$/, (_, n: string) => tr('Terminal {n}', { n })));
+
 function newId() {
   return `term_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -32,7 +36,7 @@ export function ServerErrorItem({ chat, project, error }: { chat: Chat; project:
   const [open, setOpen] = useState(false);
   const attach = () => {
     addAttachment(chat.id, { kind: 'server_error', id: attachmentId(), title: error.title, text: error.text, count: error.count });
-    toast('Error attached', error.title, 'success');
+    toast(tr('Error attached'), error.title, 'success');
   };
   return (
     <div className="srv-error">
@@ -48,7 +52,12 @@ export function ServerErrorItem({ chat, project, error }: { chat: Chat; project:
           {!!error.frames?.length && (
             <div className="t-frames">
               {error.frames.map((f, i) => (
-                <button key={`${f.file}:${f.line}:${i}`} className="t-frame" title={`Open ${f.file} at line ${f.line}`} onClick={() => openFileInEditor(project.id, f.file, f.line)}>
+                <button
+                  key={`${f.file}:${f.line}:${i}`}
+                  className="t-frame"
+                  title={tr('Open {file} at line {line}', { file: f.file, line: f.line })}
+                  onClick={() => openFileInEditor(project.id, f.file, f.line)}
+                >
                   {f.file}:{f.line}
                 </button>
               ))}
@@ -56,7 +65,7 @@ export function ServerErrorItem({ chat, project, error }: { chat: Chat; project:
           )}
           <div className="row">
             <button className="btn sm" onClick={attach}>
-              <Paperclip size={13} /> Attach to message
+              <Paperclip size={13} /> {tr('Attach to message')}
             </button>
           </div>
         </div>
@@ -67,7 +76,7 @@ export function ServerErrorItem({ chat, project, error }: { chat: Chat; project:
 
 function ServerErrors({ chat, project }: { chat: Chat; project: Project }) {
   const errors = useStore((s) => s.devErrors[project.id]) || [];
-  if (!errors.length) return <div className="muted pad">No errors in the dev server's output since it started. Errors and stack traces it prints show up here.</div>;
+  if (!errors.length) return <div className="muted pad">{tr("No errors in the dev server's output since it started. Errors and stack traces it prints show up here.")}</div>;
   return (
     <div className="srv-errors">
       {[...errors].reverse().map((e) => (
@@ -93,54 +102,55 @@ function DevServerPanel({ chat, project, active }: { chat: Chat; project: Projec
       .catch(() => {});
   }, [project.id]);
   const status = ds?.status || 'stopped';
-  const run = (a: 'start' | 'stop' | 'restart') => api.dev(project.id, a).catch((e) => toast('Action failed', e.message, 'error'));
+  const run = (a: 'start' | 'stop' | 'restart') => api.dev(project.id, a).catch((e) => toast(tr('Action failed'), e.message, 'error'));
   return (
     <div className="dev-panel">
       <div className="dev-panel-head">
         <span className={cx('dot', status === 'running' ? 'green' : status === 'error' ? 'red' : status === 'stopped' ? '' : 'orange pulse')} />
-        <code>{ds?.command || project.devDetected || '(No start command detected)'}</code>
+        <code>{ds?.command || project.devDetected || tr('(No start command detected)')}</code>
         {ds?.url && (
           <a href={ds.url} target="_blank" rel="noreferrer" className="muted">
             {ds.url}
           </a>
         )}
         <span className="spacer" />
-        <div className="segmented" role="group" aria-label="Dev server view">
+        <div className="segmented" role="group" aria-label={tr('Dev server view')}>
           <button className={cx(view === 'output' && 'on')} aria-pressed={view === 'output'} onClick={() => setView('output')}>
-            Output
+            {tr('Output')}
           </button>
           <button className={cx(view === 'errors' && 'on', errorCount > 0 && 'has-errors')} aria-pressed={view === 'errors'} onClick={() => setView('errors')}>
-            Errors{errorCount ? ` ${errorCount}` : ''}
+            {tr('Errors')}
+            {errorCount ? ` ${errorCount}` : ''}
           </button>
         </div>
         {view === 'errors' && errorCount > 0 && (
           <button
             className="btn sm ghost"
-            aria-label="Clear errors"
-            title="Clear the list (the dev server keeps running)"
-            onClick={() => api.clearDevErrors(project.id).catch((e) => toast("Couldn't clear the errors", e.message, 'error'))}
+            aria-label={tr('Clear errors')}
+            title={tr('Clear the list (the dev server keeps running)')}
+            onClick={() => api.clearDevErrors(project.id).catch((e) => toast(tr("Couldn't clear the errors"), e.message, 'error'))}
           >
-            Clear
+            {tr('Clear')}
           </button>
         )}
         {status === 'stopped' || status === 'error' ? (
           <button className="btn sm" onClick={() => run('start')} disabled={!project.devDetected}>
-            <Play size={13} /> Start
+            <Play size={13} /> {tr('Start')}
           </button>
         ) : (
           <>
             <button className="btn sm" onClick={() => run('restart')}>
-              <RotateCw size={13} /> Restart
+              <RotateCw size={13} /> {tr('Restart')}
             </button>
             <button className="btn sm" onClick={() => run('stop')}>
-              <Square size={11} /> Stop
+              <Square size={11} /> {tr('Stop')}
             </button>
           </>
         )}
       </div>
-      {ds?.error && <div className="dev-error">{ds.error}</div>}
+      {ds?.error && <div className="dev-error">{fromServer(ds.error)}</div>}
       <div className={cx('dev-view', view !== 'output' && 'hidden')}>
-        <LogTerminal content={logs || '\x1b[90mDev server output will appear here.\x1b[0m\r\n'} active={active && view === 'output'} />
+        <LogTerminal content={logs || `\x1b[90m${tr('Dev server output will appear here.')}\x1b[0m\r\n`} active={active && view === 'output'} />
       </div>
       {view === 'errors' && <ServerErrors chat={chat} project={project} />}
     </div>
@@ -203,26 +213,26 @@ export function TerminalTab({ chat, project, active }: { chat: Chat; project: Pr
       <div className="term-tabs">
         {hasDev && (
           <button className={cx('term-tab', shown === 'dev' && 'on')} onClick={() => setCurrent('dev')}>
-            <Rocket size={13} /> Dev server
+            <Rocket size={13} /> {tr('Dev server')}
           </button>
         )}
         {tabs.map((t) => (
           <div key={t.id} className={cx('term-tab', shown === t.id && 'on')} onClick={() => setCurrent(t.id)}>
             <SquareTerminal size={13} />
-            <span>{t.title}</span>
+            <span>{shownTitle(t)}</span>
             <button
               className="term-close"
               onClick={(e) => {
                 e.stopPropagation();
                 close(t.id);
               }}
-              title="Close"
+              title={tr('Close')}
             >
               <X size={11} />
             </button>
           </div>
         ))}
-        <button className="icon-btn sm" title="New terminal" onClick={() => add()}>
+        <button className="icon-btn sm" title={tr('New terminal')} onClick={() => add()}>
           <Plus size={14} />
         </button>
       </div>
@@ -240,7 +250,7 @@ export function TerminalTab({ chat, project, active }: { chat: Chat; project: Pr
         {!hasDev && !tabs.length && (
           <div className="empty">
             <button className="btn" onClick={() => add()}>
-              <SquareTerminal size={14} /> Open terminal
+              <SquareTerminal size={14} /> {tr('Open terminal')}
             </button>
           </div>
         )}

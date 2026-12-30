@@ -24,6 +24,10 @@ describe('the approval push', () => {
     expect(t.title).toBe('Forge is waiting for your approval');
     expect(t.body).toBe('Waiting 10 min in "acme-shop team": Run command: clean up test data');
   });
+  it('says it in Chinese when that is chosen, with names and commands as they are', () => {
+    expect(approvalPushText('Forge', '商店', 'Run command: clean up test data', 10, 'zh')).toEqual({ title: 'Forge 在等你批准', body: '已在“商店”里等了 10 分钟：运行命令：clean up test data' });
+    expect(approvalPushText('Forge', '商店', 'Write file test', 3, 'zh').body).toBe('已在“商店”里等了 3 分钟：写入文件 test');
+  });
 });
 
 describe('remindLater', () => {

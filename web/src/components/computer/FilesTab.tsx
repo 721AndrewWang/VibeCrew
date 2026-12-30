@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Chat, Project } from '../../../../shared/types';
 import { ApiError, api, type FileContent, type TreeEntry } from '../../api';
+import { tr } from '../../i18n';
 import { addAttachment, attachmentId, closeDoc, docDraft, openDoc, setComputer, setDirtyDocs, setDocDraft, textHash, toast, updatePreview, useStore } from '../../store';
 import { cx, fmtBytes } from '../../utils';
 import { Glyph } from '../ui';
@@ -74,7 +75,7 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
         const list = await api.tree(project.id, dir);
         setChildren((c) => ({ ...c, [dir]: list }));
       } catch (e) {
-        if (dir === '') toast('Failed to load file list', (e as Error).message, 'error');
+        if (dir === '') toast(tr('Failed to load file list'), (e as Error).message, 'error');
       }
     },
     [project.id],
@@ -105,7 +106,7 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
         const back = !docsNow.current[path]?.file && draft && draft.text !== body ? draft : undefined;
         // Typed into since the read began: the edits stay.
         setDocs((d) => (d[path]?.dirty ? d : { ...d, [path]: { file: f, text: back?.text ?? body, dirty: !!back } }));
-        if (back && back.base !== textHash(body)) toast(`${path} changed since your unsaved edits`, 'Your edits are kept; saving them replaces what is on disk now.', 'warn');
+        if (back && back.base !== textHash(body)) toast(tr('{path} changed since your unsaved edits', { path }), tr('Your edits are kept; saving them replaces what is on disk now.'), 'warn');
       } catch (e) {
         if (reads.current[path] !== n) return;
         const missing = e instanceof ApiError && e.status === 404 && /file not found/i.test(e.message);
@@ -113,13 +114,13 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
         if (missing && draft && !docsNow.current[path]?.file) {
           // Gone, with unsaved edits: they stay, as a new file saving puts back.
           setDocs((d) => ({ ...d, [path]: { file: { path, content: '', size: 0 }, text: draft.text, dirty: true } }));
-          toast(`${path} isn't there any more`, 'Your unsaved edits are kept; saving puts the file back.', 'warn');
+          toast(tr("{path} isn't there any more", { path }), tr('Your unsaved edits are kept; saving puts the file back.'), 'warn');
         } else if (missing) {
           // Gone (renamed, deleted): its tab goes, quietly unless it was just asked for.
-          if (asked.current.delete(path)) toast(`${path} isn't there`, undefined, 'error');
+          if (asked.current.delete(path)) toast(tr("{path} isn't there", { path }), undefined, 'error');
           closeDoc(project.id, path);
         } else {
-          toast(`Couldn't open ${path}`, (e as Error).message, 'error');
+          toast(tr("Couldn't open {path}", { path }), (e as Error).message, 'error');
           setDocs((d) => (d[path] ? d : { ...d, [path]: { file: null, text: '', dirty: false } }));
         }
       } finally {
@@ -171,7 +172,7 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
           setDocVersion((v) => v + 1);
           if (!docs[p]?.dirty) void load(p, true);
         } else if (!docs[p]?.dirty) void load(p, true);
-        else if (Date.now() - (savedAt.current[p] ?? 0) > 3000) toast(`${p} changed on disk`, 'Your unsaved edits are kept; saving them replaces the change.', 'warn');
+        else if (Date.now() - (savedAt.current[p] ?? 0) > 3000) toast(tr('{path} changed on disk', { path: p }), tr('Your unsaved edits are kept; saving them replaces the change.'), 'warn');
       }
       return () => clearTimeout(t);
     }
@@ -213,7 +214,7 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
       savedAt.current[path] = Date.now();
       setDocs((d) => (d[path]?.file ? { ...d, [path]: { ...d[path], file: { ...(d[path].file as FileContent), content: body }, dirty: d[path].text !== body } } : d));
     } catch (e) {
-      toast('Save failed', (e as Error).message, 'error');
+      toast(tr('Save failed'), (e as Error).message, 'error');
     } finally {
       setSaving(false);
     }
@@ -262,11 +263,12 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
   const asChart = csvView === 'chart';
   const pickChart = (path: string, c: PickedChart, sheet?: string) => {
     addAttachment(chat.id, { kind: 'chart', id: attachmentId(), path, ...(sheet && { sheet }), ...c });
-    toast('Chart attached', `${path} · ${c.ys.join(', ')} by ${c.x}`, 'success');
+    toast(tr('Chart attached'), `${path} · ${tr('{ys} by {x}', { ys: c.ys.join(', '), x: c.x })}`, 'success');
   };
   const pickCells = (path: string, { sheet, range, rows, cut }: PickedCells) => {
     addAttachment(chat.id, { kind: 'cells', id: attachmentId(), path, sheet, range, rows, ...(cut && { cut }) });
-    toast('Cells attached', `${path} · ${sheet}!${range}${cut ? ' (first part only)' : ''}`, 'success');
+    const cells = `${path} · ${sheet}!${range}`;
+    toast(tr('Cells attached'), cut ? tr('{cells} (first part only)', { cells }) : cells, 'success');
   };
 
   const tree = (
@@ -275,7 +277,7 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
         <span className="tree-title" title={project.path}>
           {project.name}
         </span>
-        <button className="icon-btn sm" title="Refresh" onClick={() => void loadDir('')}>
+        <button className="icon-btn sm" title={tr('Refresh')} onClick={() => void loadDir('')}>
           <RefreshCw size={13} />
         </button>
       </div>
@@ -298,19 +300,19 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
       >
         <div className="editor-head">
           {!treeSlot && (
-            <button className="icon-btn sm" title={treeOpen ? 'Hide file tree' : 'Show file tree'} onClick={() => setTreeOpen(!treeOpen)}>
+            <button className="icon-btn sm" title={treeOpen ? tr('Hide file tree') : tr('Show file tree')} onClick={() => setTreeOpen(!treeOpen)}>
               <PanelLeft size={14} />
             </button>
           )}
           {/* Narrow, the open files are tabs here; in the workbench they are its editor tabs, and this names the file. */}
           {treeSlot ? (
-            <span className="editor-path">{openPath || 'Select a file'}</span>
+            <span className="editor-path">{openPath || tr('Select a file')}</span>
           ) : paths.length ? (
-            <div className="doc-tabs-row" role="tablist" aria-label="Open files">
+            <div className="doc-tabs-row" role="tablist" aria-label={tr('Open files')}>
               <DocTabs projectId={project.id} current />
             </div>
           ) : (
-            <span className="editor-path">Select a file</span>
+            <span className="editor-path">{tr('Select a file')}</span>
           )}
           <span className="spacer" />
           {openPath && (
@@ -318,47 +320,47 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
               {isHtml && (
                 <button
                   className="btn sm ghost"
-                  title="Open this page in the browser"
+                  title={tr('Open this page in the browser')}
                   onClick={() => {
                     updatePreview(project.id, { navigate: { path: '/' + openPath, nonce: Date.now() } });
                     setComputer({ tab: 'browser' });
                   }}
                 >
-                  <Globe size={13} /> Preview
+                  <Globe size={13} /> {tr('Preview')}
                 </button>
               )}
               {(isCsv || (openPath && SHEET_EXT.test(openPath))) && (
-                <div className="seg" role="group" aria-label="Show as">
+                <div className="seg" role="group" aria-label={tr('Show as')}>
                   <button
                     type="button"
                     className={cx('btn sm ghost', (csvView === 'table' || (csvView === 'text' && !csvHasText)) && 'on')}
                     aria-pressed={csvView === 'table' || (csvView === 'text' && !csvHasText)}
                     onClick={() => setCsvView('table')}
                   >
-                    <Table2 size={13} /> Table
+                    <Table2 size={13} /> {tr('Table')}
                   </button>
                   <button type="button" className={cx('btn sm ghost', csvView === 'chart' && 'on')} aria-pressed={csvView === 'chart'} onClick={() => setCsvView('chart')}>
-                    <ChartLine size={13} /> Chart
+                    <ChartLine size={13} /> {tr('Chart')}
                   </button>
                   {csvHasText && (
                     <button type="button" className={cx('btn sm ghost', csvView === 'text' && 'on')} aria-pressed={csvView === 'text'} onClick={() => setCsvView('text')}>
-                      <FileText size={13} /> Text
+                      <FileText size={13} /> {tr('Text')}
                     </button>
                   )}
                 </div>
               )}
               <button
                 className="btn sm ghost"
-                title="Attach this file to the input as context"
+                title={tr('Attach this file to the input as context')}
                 onClick={() => {
                   addAttachment(chat.id, { kind: 'file', id: attachmentId(), path: openPath });
-                  toast('File attached', openPath, 'success');
+                  toast(tr('File attached'), openPath, 'success');
                 }}
               >
-                <AtSign size={13} /> Mention
+                <AtSign size={13} /> {tr('Mention')}
               </button>
-              <button className="btn sm" disabled={!dirty || saving} onClick={() => void save()} title="Save (Ctrl/⌘+S)">
-                <Save size={13} /> Save
+              <button className="btn sm" disabled={!dirty || saving} onClick={() => void save()} title={tr('Save (Ctrl/⌘+S)')}>
+                <Save size={13} /> {tr('Save')}
               </button>
             </>
           )}
@@ -369,7 +371,7 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
               <div className="big">
                 <Glyph emoji="📄" size={26} />
               </div>
-              <p>Pick a file on the left to view or edit. This refreshes automatically when a bot changes the file.</p>
+              <p>{tr('Pick a file on the left to view or edit. This refreshes automatically when a bot changes the file.')}</p>
             </div>
           )}
           {openPath && file && file.path === openPath && IMAGE_EXT.test(openPath) && (
@@ -385,7 +387,7 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
               version={docVersion}
               onPick={(page, info) => {
                 addAttachment(chat.id, { kind: 'docpage', id: attachmentId(), path: openPath, page, pages: info.totalPages, key: info.key });
-                toast('Page attached', `${openPath} · page ${page}`, 'success');
+                toast(tr('Page attached'), `${openPath} · ${tr('page {n}', { n: page })}`, 'success');
               }}
             />
           )}
@@ -407,7 +409,7 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
                 projectId={project.id}
                 path={openPath}
                 version={docVersion}
-                empty="This file is empty."
+                empty={tr('This file is empty.')}
                 onPick={(cells) => pickCells(openPath, cells)}
                 chart={asChart ? { onAttach: (c) => pickChart(openPath, c) } : undefined}
               />
@@ -423,14 +425,14 @@ export function FilesTab({ chat, project, active, treeSlot }: { chat: Chat; proj
             ))}
           {openPath && file && file.path === openPath && !IMAGE_EXT.test(openPath) && !DOC_EXT.test(openPath) && !SHEET_EXT.test(openPath) && !isCsv && (file.binary || file.tooLarge) && (
             <div className="empty">
-              <p>{file.tooLarge ? `File too large (${fmtBytes(file.size)}) to open here.` : 'This is a binary file and cannot be shown as text.'}</p>
+              <p>{file.tooLarge ? tr('File too large ({size}) to open here.', { size: fmtBytes(file.size) }) : tr('This is a binary file and cannot be shown as text.')}</p>
             </div>
           )}
           {openPath && doc && !doc.file && (
             <div className="empty">
-              <p>Couldn't open this file.</p>
+              <p>{tr("Couldn't open this file.")}</p>
               <button className="btn sm" onClick={() => void load(openPath, true)}>
-                Try again
+                {tr('Try again')}
               </button>
             </div>
           )}

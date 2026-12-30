@@ -8,6 +8,7 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { useEffect, useRef } from 'react';
+import { tr } from '../../i18n';
 import { useDarkMode } from './theme';
 
 export function languageFor(path: string): Extension {
@@ -57,6 +58,33 @@ export const lightTheme = EditorView.theme({
   '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'rgba(10,132,255,0.06)' },
 });
 
+/** The words of CodeMirror's own search box (Ctrl/⌘+F) and "go to line". */
+const phrases = EditorState.phrases.of({
+  Find: tr('Find'),
+  Replace: tr('Replace'),
+  next: tr('next'),
+  previous: tr('previous'),
+  all: tr('all'),
+  'match case': tr('match case'),
+  regexp: tr('regexp'),
+  'by word': tr('by word'),
+  replace: tr('replace'),
+  'replace all': tr('replace all'),
+  close: tr('close'),
+  'Go to line': tr('Go to line'),
+  go: tr('go'),
+  'current match': tr('current match'),
+  'on line': tr('on line'),
+  'replaced $ matches': tr('replaced $ matches'),
+  'replaced match on line $': tr('replaced match on line $'),
+  'folded code': tr('folded code'),
+  unfold: tr('unfold'),
+  'Fold line': tr('Fold line'),
+  'Unfold line': tr('Unfold line'),
+  'Selection deleted': tr('Selection deleted'),
+  'Control character': tr('Control character'),
+});
+
 /**
  * A CodeMirror editor. `value` replaces the document only when it changes from outside. `goto`
  * selects a line and scrolls it into view, once per nonce, as soon as the document has that line.
@@ -90,6 +118,7 @@ export function CodeEditor({
       doc: value,
       extensions: [
         basicSetup,
+        phrases,
         languageFor(path),
         baseTheme,
         themeComp.current.of(dark ? oneDark : lightTheme),

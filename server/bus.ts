@@ -47,6 +47,6 @@ class Internal extends EventEmitter {
 export const internal = new Internal();
 internal.setMaxListeners(100);
 
-export function notify(title: string, body: string, opts: { chatId?: string; level?: 'info' | 'success' | 'warn' | 'error' } = {}) {
+export function notify(title: string, body: string, opts: { chatId?: string; level?: 'info' | 'success' | 'warn' | 'error'; quoted?: 'body' | 'all' } = {}) {
   bus.emit({ t: 'notify', title, body, ...opts });
 }

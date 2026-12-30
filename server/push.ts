@@ -29,9 +29,32 @@ export async function sendBark(url: string, title: string, body: string): Promis
   if (!res.ok) throw new Error(`Bark returned ${res.status}`);
 }
 
-export function approvalPushText(botName: string, chatTitle: string, action: string, minutes: number) {
-  return { title: `${botName} is waiting for your approval`, body: `Waiting ${minutes} min in "${chatTitle}": ${action}` };
+type Language = '' | 'en' | 'zh';
+
+/** What an approval asks for (describeAction in agents/permissions.ts), in Chinese; the longest beginning that fits. */
+const ACTIONS_ZH: [string, string][] = [
+  ['Run command: ', '运行命令：'],
+  ['Run command', '运行命令'],
+  ['Write file ', '写入文件 '],
+  ['Edit file ', '修改文件 '],
+  ['Edit notebook ', '修改笔记本 '],
+  ['Fetch web page ', '读取网页 '],
+  ['Search the web for ', '在网上搜索 '],
+  ['Read file ', '读取文件 '],
+  ['Use plugin ', '使用插件 '],
+  ['Use tool ', '使用工具 '],
+];
+
+/** In the language chosen in Settings (English while it follows the browser: a phone's own can't be known here). */
+export function approvalPushText(botName: string, chatTitle: string, action: string, minutes: number, language: Language = '') {
+  if (language !== 'zh') return { title: `${botName} is waiting for your approval`, body: `Waiting ${minutes} min in "${chatTitle}": ${action}` };
+  const known = ACTIONS_ZH.find(([en]) => action.startsWith(en));
+  const what = known ? known[1] + action.slice(known[0].length) : action;
+  return { title: `${botName} 在等你批准`, body: `已在“${chatTitle}”里等了 ${minutes} 分钟：${what}` };
 }
+
+export const testPushText = (language: Language): string =>
+  language === 'zh' ? '手机推送已连接：机器人等你批准太久时，这里会收到推送。' : "Phone push is connected: you'll get a push here when a bot has been waiting too long for your approval.";
 
 /**
  * Pushes to the phone if the approval is still open after the configured delay. Returns a
@@ -41,7 +64,7 @@ export function remindLater(botName: string, chatTitle: string, action: string):
   const { barkUrl, afterMinutes } = settings.get().push || { barkUrl: '', afterMinutes: 0 };
   if (!barkUrl || !afterMinutes) return () => {};
   const timer = setTimeout(() => {
-    const { title, body } = approvalPushText(botName, chatTitle, action, afterMinutes);
+    const { title, body } = approvalPushText(botName, chatTitle, action, afterMinutes, settings.get().language);
     sendBark(settings.get().push?.barkUrl || '', title, body).catch((e) => log.warn('bark push failed:', (e as Error).message));
   }, afterMinutes * 60_000);
   timer.unref?.();

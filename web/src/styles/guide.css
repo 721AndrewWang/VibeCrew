@@ -1,0 +1,115 @@
+/* The first-use guide (components/Guide.tsx). */
+.guide-lead {
+  margin: 4px 0 16px;
+  line-height: 1.6;
+}
+
+.guide-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.guide-choices .choice-card {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.callout.guide-project {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.guide-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.guide-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.guide-dots i.on {
+  background: var(--accent);
+}
+
+/* Beside the terminal the user signs in in. */
+.guide-card {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 100;
+  width: 256px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-2);
+}
+
+.guide-card-title {
+  font-weight: 650;
+}
+
+/* Nothing behind the tour takes a click: the bubble leads on. */
+.guide-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+}
+
+.guide-light {
+  position: fixed;
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 200vmax rgba(8, 10, 14, 0.5);
+  outline: 2px solid var(--bg-elev);
+  pointer-events: none;
+  transition: all 0.18s ease-out;
+}
+
+.guide-bubble {
+  position: fixed;
+  width: min(320px, calc(100vw - 28px));
+  padding: 14px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-2);
+  line-height: 1.6;
+}
+
+.guide-bubble:focus {
+  outline: none;
+}
+
+.guide-bubble-head,
+.guide-bubble-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.guide-bubble-head {
+  margin-bottom: 6px;
+}
+
+.guide-bubble-foot {
+  margin-top: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-light {
+    transition: none;
+  }
+}

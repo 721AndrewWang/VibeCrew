@@ -259,7 +259,7 @@ function tellChat(chatId: string, text: string, actionId: string) {
   if (!chat) return;
   if (routerMode(chat)) routerEvent(chat.id, { kind: 'environment', id: actionId, at: Date.now(), source: 'watchdog', summary: text, reason: "Crew's Watchdog flagged this" });
   else systemMessage(chat, `Watchdog: ${text}`, { uiOnly: true, notice: 'watchdog' });
-  notify('Watchdog', text.slice(0, 140), { chatId: chat.id, level: 'warn' });
+  notify('Watchdog', text.slice(0, 140), { chatId: chat.id, level: 'warn', quoted: 'body' });
 }
 
 let currentTick = '';

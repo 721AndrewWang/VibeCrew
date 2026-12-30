@@ -300,7 +300,14 @@ export async function approveDraft(id: string): Promise<ExternalDraft> {
     reverse: d.reverse,
     draftId: d.id,
   });
-  tellChat(d, r.code === 0 ? `You approved and ran the drafted action: ${d.target}${url ? ` (${url})` : ''}.` : `The drafted action failed (${d.target}): ${r.out.slice(-300) || `exit ${r.code}`}`);
+  tellChat(
+    d,
+    r.code === 0
+      ? url
+        ? `You approved and ran the drafted action: ${d.target} (${url}).`
+        : `You approved and ran the drafted action: ${d.target}.`
+      : `The drafted action failed (${d.target}): ${r.out.slice(-300) || `exit ${r.code}`}`,
+  );
   return d;
 }
 

@@ -2,6 +2,7 @@ import { Brain, Check, ChevronDown, Eye, Hand, type LucideIcon, Pencil, Rocket, 
 import { useMemo } from 'react';
 import type { Bot, Chat, Effort, PermissionLevel } from '../../../shared/types';
 import { api } from '../api';
+import { builtIn, tr, trn } from '../i18n';
 import { toast, useStore } from '../store';
 import { cx, EFFORT_OPTIONS, gatewayOptions, modelLabel, PERMISSION_INFO } from '../utils';
 import { confirmDialog, MenuButton, type MenuItem } from './ui';
@@ -20,7 +21,7 @@ async function save(chat: Chat, patch: Switches) {
     const next = await api.setChatSwitches(chat.id, patch);
     useStore.setState((s) => ({ chats: { ...s.chats, [chat.id]: next } }));
   } catch (e) {
-    toast("Couldn't switch", (e as Error).message, 'error');
+    toast(tr("Couldn't switch"), (e as Error).message, 'error');
   }
 }
 
@@ -48,7 +49,7 @@ const item = (label: string, desc: string | undefined, on: boolean, onClick: () 
 });
 
 const resetItem = (chat: Chat, key: keyof Switches): MenuItem[] =>
-  chat[key] === undefined ? [] : [{ separator: true }, { label: "Use each bot's own setting", onClick: () => void save(chat, { [key]: null }) }];
+  chat[key] === undefined ? [] : [{ separator: true }, { label: tr("Use each bot's own setting"), onClick: () => void save(chat, { [key]: null }) }];
 
 export function ModeSwitch({ chat }: { chat: Chat }) {
   const list = useChatBots(chat);
@@ -61,8 +62,10 @@ export function ModeSwitch({ chat }: { chat: Chat }) {
     {
       heading:
         readOnly.length && working.length
-          ? `Bot permissions in this chat (${readOnly.map((b) => b.name).join(', ')} ${readOnly.length === 1 ? 'is a read-only role and stays' : 'are read-only roles and stay'} read-only)`
-          : 'Bot permissions in this chat',
+          ? trn(readOnly.length, 'Bot permissions in this chat ({names} is a read-only role and stays read-only)', 'Bot permissions in this chat ({names} are read-only roles and stay read-only)', {
+              names: readOnly.map((b) => b.name).join(', '),
+            })
+          : tr('Bot permissions in this chat'),
     },
     ...MODE_ORDER.map((m) =>
       item(PERMISSION_INFO[m].label, PERMISSION_INFO[m].desc, chat.permission === m || (!chat.permission && value === m), () => void save(chat, { permission: m }), MODE_ICON[m]),
@@ -70,9 +73,9 @@ export function ModeSwitch({ chat }: { chat: Chat }) {
     ...resetItem(chat, 'permission'),
   ];
   return (
-    <MenuButton className={cx('switch-pill', value === 'auto' && 'warn')} title="Permission mode: when bots need to ask you" items={items} align="left">
+    <MenuButton className={cx('switch-pill', value === 'auto' && 'warn')} title={tr('Permission mode: when bots need to ask you')} items={items} align="left">
       <Icon size={14} />
-      <span>{value ? PERMISSION_INFO[value].label : 'Per bot'}</span>
+      <span>{value ? PERMISSION_INFO[value].label : tr('Per bot')}</span>
       <ChevronDown size={12} className="chev" />
     </MenuButton>
   );
@@ -86,12 +89,12 @@ export function ModelSwitch({ chat }: { chat: Chat }) {
   const gateway = settings.gateway.enabled ? settings.gateway : null;
   const viaProvider = !gateway && settings.authMode === 'provider';
   const models = useMemo(() => {
-    if (gateway) return [{ id: '', label: 'Default model' }, ...gatewayOptions(gateway).map((o) => ({ id: o.id, label: o.id }))];
-    if (!viaProvider) return claudeModels.map((m) => ({ id: m.id, label: m.id ? m.label.replace(/^Claude\s+/, '') : 'Default model' }));
+    if (gateway) return [{ id: '', label: tr('Default model') }, ...gatewayOptions(gateway).map((o) => ({ id: o.id, label: o.id }))];
+    if (!viaProvider) return claudeModels.map((m) => ({ id: m.id, label: m.id ? builtIn('models', m.label).replace(/^Claude\s+/, '') : tr('Default model') }));
     const p = settings.provider;
     const preset = providers.find((x) => x.id === p.preset);
     const ids = [...new Set([p.model, ...(preset?.models || []), p.fastModel].filter(Boolean))];
-    return [{ id: '', label: 'Default model' }, ...ids.map((id) => ({ id, label: id }))];
+    return [{ id: '', label: tr('Default model') }, ...ids.map((id) => ({ id, label: id }))];
   }, [gateway, viaProvider, claudeModels, settings.provider, providers]);
   const raw = chat.model !== undefined ? chat.model : shared(list, (b) => b.model || '');
   // Another provider ignores a Claude model name and uses its own default.
@@ -102,19 +105,30 @@ export function ModelSwitch({ chat }: { chat: Chat }) {
     (b) => chat.context![b.id].model!,
   );
   const actual = running ? modelLabel(running) : '';
-  const label = value === undefined ? actual || 'Per-bot model' : value === '' ? (actual ? `Default · ${actual}` : 'Default model') : models.find((m) => m.id === value)?.label || value;
+  const label =
+    value === undefined
+      ? actual || tr('Per-bot model')
+      : value === ''
+        ? actual
+          ? tr('Default · {model}', { model: actual })
+          : tr('Default model')
+        : models.find((m) => m.id === value)?.label || value;
   const items = (): MenuItem[] => [
-    { heading: actual ? `Model for this chat (now ${actual})` : 'Model for this chat' },
+    { heading: actual ? tr('Model for this chat (now {actual})', { actual }) : tr('Model for this chat') },
     ...models.map((m) =>
       item(
         m.label,
         m.id
           ? undefined
           : gateway
-            ? `Each bot's own model, else the gateway default (${gateway.defaultTarget || 'not set'})`
+            ? tr("Each bot's own model, else the gateway default ({model})", { model: gateway.defaultTarget || tr('not set') })
             : viaProvider
-              ? `${settings.provider.model || 'Model'} from connection settings`
-              : `Follow Claude Code's default${actual && value === '' ? ` (now ${actual})` : ''}`,
+              ? settings.provider.model
+                ? tr('{model} from connection settings', { model: settings.provider.model })
+                : tr('Model from connection settings')
+              : actual && value === ''
+                ? tr("Follow Claude Code's default (now {actual})", { actual })
+                : tr("Follow Claude Code's default"),
         value === m.id,
         () => void save(chat, { model: m.id }),
       ),
@@ -122,7 +136,7 @@ export function ModelSwitch({ chat }: { chat: Chat }) {
     ...resetItem(chat, 'model'),
   ];
   return (
-    <MenuButton className="switch-pill secondary" title="Model" items={items} align="right">
+    <MenuButton className="switch-pill secondary" title={tr('Model')} items={items} align="right">
       <Sparkles size={14} />
       <span>{label}</span>
       <ChevronDown size={12} className="chev" />
@@ -133,14 +147,14 @@ export function ModelSwitch({ chat }: { chat: Chat }) {
 export function EffortSwitch({ chat }: { chat: Chat }) {
   const list = useChatBots(chat);
   const value = chat.effort !== undefined ? chat.effort : shared(list, (b) => b.effort || '');
-  const label = value === undefined ? 'Per bot' : EFFORT_OPTIONS.find((o) => o.id === value)?.label.replace(/\s*\(.*\)/, '') || 'Default';
+  const label = value === undefined ? tr('Per bot') : EFFORT_OPTIONS.find((o) => o.id === value)?.label.replace(/\s*[(（].*[)）]/, '') || tr('Default');
   const items = (): MenuItem[] => [
-    { heading: 'Effort: higher is more thorough, but slower' },
+    { heading: tr('Effort: higher is more thorough, but slower') },
     ...EFFORT_OPTIONS.map((o) => item(o.label, undefined, value === o.id, () => void save(chat, { effort: o.id as Effort }))),
     ...resetItem(chat, 'effort'),
   ];
   return (
-    <MenuButton className="switch-pill secondary" title="Effort" items={items} align="right">
+    <MenuButton className="switch-pill secondary" title={tr('Effort')} items={items} align="right">
       <Brain size={14} />
       <span>{label}</span>
       <ChevronDown size={12} className="chev" />
@@ -165,9 +179,11 @@ export function ContextRing({ chat }: { chat: Chat }) {
   const tone = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : '';
   const r = 7;
   const c = 2 * Math.PI * r;
-  const title = top ? `Context used ${pct}% (${top.bot.name}: ${tokens(top.u.used)} / ${tokens(top.u.max)})` : 'Context usage: shown after a bot replies';
+  const title = top
+    ? tr('Context used {pct}% ({name}: {used} / {max})', { pct, name: top.bot.name, used: tokens(top.u.used), max: tokens(top.u.max) })
+    : tr('Context usage: shown after a bot replies');
   const items = (): MenuItem[] => [
-    { heading: 'Context usage (older content is compacted automatically when nearly full)' },
+    { heading: tr('Context usage (older content is compacted automatically when nearly full)') },
     ...(rows.length
       ? rows.map(({ bot, u }) => ({
           label: (
@@ -180,16 +196,16 @@ export function ContextRing({ chat }: { chat: Chat }) {
           ),
           hint: `${Math.min(100, u.percentage)}%`,
         }))
-      : [{ label: 'No usage yet. Shown after a bot replies', disabled: true }]),
+      : [{ label: tr('No usage yet. Shown after a bot replies'), disabled: true }]),
     { separator: true },
     {
-      label: 'Start new topic (clear context)',
+      label: tr('Start new topic (clear context)'),
       onClick: async () => {
         if (
           await confirmDialog({
-            title: 'Start new topic?',
-            body: "Bots will forget this chat's earlier context (the chat history is kept). Do this when switching to an unrelated task: replies get faster and use less.",
-            ok: 'Start new topic',
+            title: tr('Start new topic?'),
+            body: tr("Bots will forget this chat's earlier context (the chat history is kept). Do this when switching to an unrelated task: replies get faster and use less."),
+            ok: tr('Start new topic'),
           })
         )
           void api.reset(chat.id);

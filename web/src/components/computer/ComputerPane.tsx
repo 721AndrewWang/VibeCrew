@@ -22,6 +22,7 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Chat } from '../../../../shared/types';
 import { api } from '../../api';
+import { fromServer, tr, trn } from '../../i18n';
 import { applyCheckRun, applyDevErrors, type ComputerTab, chatProjectId, closeDiff, type EditorTab, openModal, type PanelTab, type SideView, setComputer, toast, useStore } from '../../store';
 import { cx } from '../../utils';
 import { Glyph } from '../ui';
@@ -37,13 +38,13 @@ import { TerminalTab } from './TerminalTab';
 import { TestsTab } from './TestsTab';
 
 const TABS: { id: ComputerTab; label: string; icon: typeof Globe }[] = [
-  { id: 'browser', label: 'Browser', icon: Globe },
-  { id: 'files', label: 'Files', icon: FileCode2 },
-  { id: 'terminal', label: 'Terminal', icon: SquareTerminal },
-  { id: 'tests', label: 'Tests', icon: FlaskConical },
-  { id: 'problems', label: 'Problems', icon: TriangleAlert },
+  { id: 'browser', label: tr('Browser'), icon: Globe },
+  { id: 'files', label: tr('Files'), icon: FileCode2 },
+  { id: 'terminal', label: tr('Terminal'), icon: SquareTerminal },
+  { id: 'tests', label: tr('Tests'), icon: FlaskConical },
+  { id: 'problems', label: tr('Problems'), icon: TriangleAlert },
   { id: 'api', label: 'API', icon: Send },
-  { id: 'changes', label: 'Changes', icon: GitCompareArrows },
+  { id: 'changes', label: tr('Changes'), icon: GitCompareArrows },
 ];
 
 function DevControls({ projectId }: { projectId: string }) {
@@ -51,29 +52,29 @@ function DevControls({ projectId }: { projectId: string }) {
   const project = useStore((s) => s.projects[projectId]);
   if (!project?.devDetected)
     return (
-      <span className="dev-pill static" title="Static pages are served by Crew directly and refresh on save">
-        Static site
+      <span className="dev-pill static" title={tr('Static pages are served by Crew directly and refresh on save')}>
+        {tr('Static site')}
       </span>
     );
   const status = ds?.status || 'stopped';
-  const run = (action: 'start' | 'stop' | 'restart') => api.dev(projectId, action).catch((e) => toast('Action failed', e.message, 'error'));
-  const label = { stopped: 'Stopped', installing: 'Installing deps', starting: 'Starting', running: 'Running', error: 'Error' }[status];
+  const run = (action: 'start' | 'stop' | 'restart') => api.dev(projectId, action).catch((e) => toast(tr('Action failed'), e.message, 'error'));
+  const label = { stopped: tr('Stopped'), installing: tr('Installing deps'), starting: tr('Starting'), running: tr('Running'), error: tr('Error') }[status];
   return (
     <div className="dev-controls">
-      <span className={cx('dev-pill', status)} title={ds?.error || ds?.url || project.devDetected}>
+      <span className={cx('dev-pill', status)} title={fromServer(ds?.error) || ds?.url || project.devDetected}>
         <span className={cx('dot', status === 'running' ? 'green' : status === 'error' ? 'red' : status === 'stopped' ? '' : 'orange pulse')} />
         {label}
       </span>
       {status === 'stopped' || status === 'error' ? (
-        <button className="icon-btn sm" title={`Start: ${project.devDetected}`} onClick={() => run('start')}>
+        <button className="icon-btn sm" title={tr('Start: {command}', { command: project.devDetected })} onClick={() => run('start')}>
           <Play size={14} />
         </button>
       ) : (
         <>
-          <button className="icon-btn sm" title="Restart" onClick={() => run('restart')}>
+          <button className="icon-btn sm" title={tr('Restart')} onClick={() => run('restart')}>
             <RotateCw size={13} />
           </button>
-          <button className="icon-btn sm" title="Stop" onClick={() => run('stop')}>
+          <button className="icon-btn sm" title={tr('Stop')} onClick={() => run('stop')}>
             <Square size={12} />
           </button>
         </>
@@ -177,18 +178,18 @@ function Splitter({
 
 /** The workbench's views; `tab`: the one-tab layout's tab showing the same thing, if any. */
 const ACTIVITY: { id: SideView; label: string; title: string; icon: typeof Globe; tab?: ComputerTab }[] = [
-  { id: 'explorer', label: 'Explorer', title: 'Explorer', icon: Files, tab: 'files' },
-  { id: 'search', label: 'Search', title: 'Search', icon: Search },
-  { id: 'scm', label: 'Source Control', title: 'Source control', icon: GitCompareArrows, tab: 'changes' },
-  { id: 'testing', label: 'Testing', title: 'Testing', icon: FlaskConical, tab: 'tests' },
+  { id: 'explorer', label: tr('Explorer'), title: tr('Explorer'), icon: Files, tab: 'files' },
+  { id: 'search', label: tr('Search'), title: tr('Search'), icon: Search },
+  { id: 'scm', label: tr('Source Control'), title: tr('Source control'), icon: GitCompareArrows, tab: 'changes' },
+  { id: 'testing', label: tr('Testing'), title: tr('Testing'), icon: FlaskConical, tab: 'tests' },
 ];
 const EDITORS: { id: Exclude<EditorTab, 'diff'>; label: string; icon: typeof Globe }[] = [
-  { id: 'browser', label: 'Preview', icon: Globe },
+  { id: 'browser', label: tr('Preview'), icon: Globe },
   { id: 'api', label: 'API', icon: Send },
 ];
 const PANELS: { id: PanelTab; label: string }[] = [
-  { id: 'terminal', label: 'Terminal' },
-  { id: 'problems', label: 'Problems' },
+  { id: 'terminal', label: tr('Terminal') },
+  { id: 'problems', label: tr('Problems') },
 ];
 
 /**
@@ -286,18 +287,18 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
   );
   const labelOf = (id: ComputerTab, label: string) =>
     id === 'tests' && failedTests > 0
-      ? `${label}, ${failedTests} failed`
+      ? tr('{label}, {n} failed', { label, n: failedTests })
       : id === 'problems' && checkErrors > 0
-        ? `${label}, ${checkErrors} error${checkErrors === 1 ? '' : 's'}`
+        ? trn(checkErrors, '{label}, 1 error', '{label}, {n} errors', { label })
         : id === 'terminal' && serverErrors > 0
-          ? `${label}, ${serverErrors} server error${serverErrors === 1 ? '' : 's'}`
+          ? trn(serverErrors, '{label}, 1 server error', '{label}, {n} server errors', { label })
           : label;
   const windowButtons = (
     <>
-      <button className="icon-btn hide-mobile" title={maximized ? 'Restore' : 'Maximize'} onClick={() => setComputer({ maximized: !maximized })}>
+      <button className="icon-btn hide-mobile" title={maximized ? tr('Restore') : tr('Maximize')} onClick={() => setComputer({ maximized: !maximized })}>
         {maximized ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
       </button>
-      <button className="icon-btn hide-mobile" title="Collapse" onClick={() => setComputer({ open: false, maximized: false })}>
+      <button className="icon-btn hide-mobile" title={tr('Collapse')} onClick={() => setComputer({ open: false, maximized: false })}>
         <X size={16} />
       </button>
     </>
@@ -340,12 +341,13 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
     else if (left + tab.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = left + tab.offsetWidth - strip.clientWidth;
   }, [editor, activeDoc, diffDoc?.nonce, wide]);
   const c = checkRun?.counts;
+  const diffName = tr('{name} diff', { name: diffDoc?.path.split('/').pop() ?? '' });
 
   return (
     <section ref={measure} className={cx('computer', wide ? 'workbench' : 'one-tab', !visible && 'hidden')}>
       {!wide && (
         <div className="comp-head">
-          <button className="icon-btn only-mobile" onClick={() => useStore.setState({ mobilePane: 'chat' })} aria-label="Back to chat">
+          <button className="icon-btn only-mobile" onClick={() => useStore.setState({ mobilePane: 'chat' })} aria-label={tr('Back to chat')}>
             <ChevronLeft size={20} />
           </button>
           <div className="comp-tabs" role="tablist">
@@ -359,7 +361,7 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
           </div>
           <span className="spacer" />
           {project?.workspace && (
-            <button className="branch-pill" title={`Isolated workspace: ${project.path}`} onClick={() => setComputer({ tab: 'changes' })}>
+            <button className="branch-pill" title={tr('Isolated workspace: {path}', { path: project.path })} onClick={() => setComputer({ tab: 'changes' })}>
               <GitBranch size={12} />
               <span>{project.workspace.branch}</span>
             </button>
@@ -373,18 +375,18 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
           <div className="big">
             <Glyph emoji="🗂️" size={26} />
           </div>
-          <h3>This chat has no project yet</h3>
-          <p>Link a project folder and bots can write code in it. The live preview, files and terminal will show up here.</p>
+          <h3>{tr('This chat has no project yet')}</h3>
+          <p>{tr('Link a project folder and bots can write code in it. The live preview, files and terminal will show up here.')}</p>
           <div className="row">
             <button className="btn primary" onClick={() => openModal({ kind: 'newProject' })}>
-              <FolderPlus size={15} /> New or open project
+              <FolderPlus size={15} /> {tr('New or open project')}
             </button>
           </div>
         </div>
       ) : (
         <div className="wb-main">
           {wide && (
-            <div className="wb-activity" role="toolbar" aria-label="Views" aria-orientation="vertical">
+            <div className="wb-activity" role="toolbar" aria-label={tr('Views')} aria-orientation="vertical">
               {ACTIVITY.map((a) => (
                 <button
                   key={a.id}
@@ -401,7 +403,7 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
               ))}
             </div>
           )}
-          <aside className={cx('wb-side', wide && !side && 'closed')} style={wide ? { width: sideWidth } : undefined} aria-label={wide ? 'Side bar' : undefined}>
+          <aside className={cx('wb-side', wide && !side && 'closed')} style={wide ? { width: sideWidth } : undefined} aria-label={wide ? tr('Side bar') : undefined}>
             {wide && <div className="wb-side-title">{ACTIVITY.find((a) => a.id === side)?.title.toUpperCase()}</div>}
             <div className="wb-side-body">
               <div ref={setTreeSlot} className={cx('comp-panel', 'wb-explorer', !(wide && side === 'explorer') && 'hidden')} />
@@ -416,12 +418,12 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
               </div>
             </div>
           </aside>
-          {wide && side && <Splitter axis="x" label="Side bar size" size={sideWidth} min={160} max={maxSide} onLive={setLiveSide} onSize={(n) => setComputer({ sideWidth: n })} />}
+          {wide && side && <Splitter axis="x" label={tr('Side bar size')} size={sideWidth} min={160} max={maxSide} onLive={setLiveSide} onSize={(n) => setComputer({ sideWidth: n })} />}
           <div className="wb-center">
             <div className="wb-editors">
               {wide && (
                 <div className="wb-editor-head">
-                  <div ref={editorTabs} className="wb-editor-tabs" role="tablist" aria-label="Editors">
+                  <div ref={editorTabs} className="wb-editor-tabs" role="tablist" aria-label={tr('Editors')}>
                     {EDITORS.map((e) => (
                       <button
                         key={e.id}
@@ -442,20 +444,20 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
                     ) : (
                       <button role="tab" aria-selected={editor === 'files'} className={cx('comp-tab', 'wb-etab', editor === 'files' && 'on')} onClick={() => setComputer({ tab: 'files' })}>
                         <FileCode2 size={14} />
-                        <span className="comp-tab-label">Files</span>
+                        <span className="comp-tab-label">{tr('Files')}</span>
                       </button>
                     )}
                     {diffDoc && (
                       <CloseableTab
                         on={editor === 'diff'}
-                        title={`${diffDoc.path} (changes)`}
-                        name={`${diffDoc.path.split('/').pop()} diff`}
+                        title={tr('{path} (changes)', { path: diffDoc.path })}
+                        name={diffName}
                         className="comp-tab wb-etab diff-tab"
                         labelClass="comp-tab-label"
                         onSelect={() => setComputer({ editor: 'diff' })}
                         onClose={closeDiff}
                       >
-                        <GitCompareArrows size={14} /> {diffDoc.path.split('/').pop()} <span className="muted">diff</span>
+                        <GitCompareArrows size={14} /> {diffDoc.path.split('/').pop()} <span className="muted">{tr('diff')}</span>
                       </CloseableTab>
                     )}
                   </div>
@@ -480,11 +482,13 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
                 )}
               </div>
             </div>
-            {wide && panelOpen && <Splitter axis="y" label="Panel size" size={panelHeight} min={100} max={maxPanel} invert onLive={setLivePanel} onSize={(n) => setComputer({ panelHeight: n })} />}
+            {wide && panelOpen && (
+              <Splitter axis="y" label={tr('Panel size')} size={panelHeight} min={100} max={maxPanel} invert onLive={setLivePanel} onSize={(n) => setComputer({ panelHeight: n })} />
+            )}
             <div className={cx('wb-panel', wide && !panelOpen && 'closed')} style={wide ? { height: panelHeight } : undefined}>
               {wide && (
                 <div className="wb-panel-head">
-                  <div className="wb-panel-tabs" role="tablist" aria-label="Panel">
+                  <div className="wb-panel-tabs" role="tablist" aria-label={tr('Panel')}>
                     {PANELS.map((t) => (
                       <button
                         key={t.id}
@@ -500,7 +504,7 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
                     ))}
                   </div>
                   <span className="spacer" />
-                  <button className="icon-btn sm" title="Close panel" aria-label="Close panel" onClick={() => setComputer({ panelOpen: false })}>
+                  <button className="icon-btn sm" title={tr('Close panel')} aria-label={tr('Close panel')} onClick={() => setComputer({ panelOpen: false })}>
                     <X size={14} />
                   </button>
                 </div>
@@ -520,31 +524,36 @@ export function ComputerPane({ chat, visible }: { chat: Chat; visible: boolean }
       {wide && project && (
         <footer className="wb-status">
           {project.workspace && (
-            <button className="wb-stat" title={`Isolated workspace: ${project.path}`} onClick={() => setComputer({ side: 'scm' })}>
+            <button className="wb-stat" title={tr('Isolated workspace: {path}', { path: project.path })} onClick={() => setComputer({ side: 'scm' })}>
               <GitBranch size={12} /> {project.workspace.branch}
             </button>
           )}
           <button
             className="wb-stat"
-            aria-label={`Problems: ${c?.errors ?? 0} errors, ${c?.warnings ?? 0} warnings`}
-            title="Problems"
+            aria-label={tr('Problems: {errors} errors, {warnings} warnings', { errors: c?.errors ?? 0, warnings: c?.warnings ?? 0 })}
+            title={tr('Problems')}
             onClick={() => setComputer(panelOpen && panel === 'problems' ? { panelOpen: false } : { tab: 'problems' })}
           >
             <CircleX size={12} /> {checkErrors} <TriangleAlert size={12} /> {checkWarnings}
           </button>
           {testRun && testRun.status !== 'idle' && (
-            <button className="wb-stat" aria-label={`Tests: ${testRun.counts.failed} failed, ${testRun.counts.passed} passed`} title="Testing" onClick={() => setComputer({ side: 'testing' })}>
+            <button
+              className="wb-stat"
+              aria-label={tr('Tests: {failed} failed, {passed} passed', { failed: testRun.counts.failed, passed: testRun.counts.passed })}
+              title={tr('Testing')}
+              onClick={() => setComputer({ side: 'testing' })}
+            >
               <FlaskConical size={12} /> {testRun.status === 'running' ? '…' : `${testRun.counts.passed} ✓ ${testRun.counts.failed ? `${testRun.counts.failed} ✗` : ''}`}
             </button>
           )}
           {errors > 0 && (
-            <button className="wb-stat" title="Errors in the preview's console" onClick={() => setComputer({ tab: 'browser' })}>
+            <button className="wb-stat" title={tr("Errors in the preview's console")} onClick={() => setComputer({ tab: 'browser' })}>
               <Globe size={12} /> {errors}
             </button>
           )}
           <button
             className="wb-stat"
-            title={panelOpen && panel === 'terminal' ? 'Hide the terminal' : 'Show the terminal'}
+            title={panelOpen && panel === 'terminal' ? tr('Hide the terminal') : tr('Show the terminal')}
             onClick={() => setComputer(panelOpen && panel === 'terminal' ? { panelOpen: false } : { tab: 'terminal' })}
           >
             <SquareTerminal size={12} />

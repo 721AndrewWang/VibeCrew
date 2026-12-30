@@ -5,9 +5,10 @@ import { basicSetup } from 'codemirror';
 import { ArrowUpRight, Check, FileCode2, TriangleAlert, X } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from '../api';
+import { fromServer, tr, trn } from '../i18n';
 import { type Located, windowOf } from '../peek';
 import { openFileInEditor, useStore } from '../store';
-import { cx, fmtBytes } from '../utils';
+import { cx, fmtBytes, plural } from '../utils';
 import { baseTheme, languageFor, lightTheme } from './computer/CodeEditor';
 import { useDarkMode } from './computer/theme';
 
@@ -110,14 +111,14 @@ export function CodePeek({
             lastSize.current = f.size;
             if (f.content !== undefined) setDoc({ content: f.content });
             else if (f.binary && IMAGE_RE.test(path)) setDoc({ image: `${api.rawUrl(projectId, path)}&v=${encodeURIComponent(f.stamp ?? '')}` });
-            else if (f.tooLarge) setDoc({ problem: `This file is too large to show here (${fmtBytes(f.size)}).` });
-            else setDoc({ problem: `This is not a text file (${fmtBytes(f.size)}): there is nothing to read here. Open it in the editor for what Crew can show of it.` });
+            else if (f.tooLarge) setDoc({ problem: tr('This file is too large to show here ({size}).', { size: fmtBytes(f.size) }) });
+            else setDoc({ problem: tr('This is not a text file ({size}): there is nothing to read here. Open it in the editor for what Crew can show of it.', { size: fmtBytes(f.size) }) });
           },
           (e) => {
             if (n !== reads.current) return;
             const missing = e instanceof ApiError && e.status === 404;
             if (missing) seen.current = null;
-            setDoc({ problem: missing ? 'There is no such file in the project.' : (e as Error).message || "Couldn't read the file.", missing });
+            setDoc({ problem: missing ? tr('There is no such file in the project.') : fromServer((e as Error).message) || tr("Couldn't read the file."), missing });
           },
         );
       },
@@ -271,44 +272,50 @@ export function CodePeek({
 
   const slash = path.lastIndexOf('/');
   const place =
-    content === null ? '' : !at ? `${total} line${total === 1 ? '' : 's'}` : atEnd && atEnd > at && !beyond ? `Lines ${at}–${Math.min(atEnd, total)} of ${total}` : `Line ${at} of ${total}`;
+    content === null
+      ? ''
+      : !at
+        ? plural(total, 'line')
+        : atEnd && atEnd > at && !beyond
+          ? tr('Lines {from}–{to} of {total}', { from: at, to: Math.min(atEnd, total), total })
+          : tr('Line {line} of {total}', { line: at, total });
   const problem = doc && 'problem' in doc ? doc : null;
   const image = doc && 'image' in doc ? doc.image : null;
   return (
-    <div className={cx('code-peek', problem && 'problem')} data-path={path} ref={box} tabIndex={-1} onKeyDown={onKeyDown} role="region" aria-label={`Peek at ${path}`}>
+    <div className={cx('code-peek', problem && 'problem')} data-path={path} ref={box} tabIndex={-1} onKeyDown={onKeyDown} role="region" aria-label={tr('Peek at {path}', { path })}>
       <div className="peek-head">
-        <button type="button" className="peek-title" title={`Open ${path} in the editor`} onClick={() => open()} disabled={!!problem?.missing}>
+        <button type="button" className="peek-title" title={tr('Open {path} in the editor', { path })} onClick={() => open()} disabled={!!problem?.missing}>
           <FileCode2 size={13} />
           <span className="peek-name">{path.slice(slash + 1)}</span>
           {slash > 0 && <span className="peek-dir">{path.slice(0, slash)}</span>}
         </button>
         {place && (
-          <span className="peek-place" title="Read from the project folder just now. It follows the file as it changes.">
+          <span className="peek-place" title={tr('Read from the project folder just now. It follows the file as it changes.')}>
             {place}
           </span>
         )}
         {found?.verdict === 'match' && (
-          <span className="peek-verdict match" title="Right now the file on disk has this change's new text, and not the text it replaced.">
-            <Check size={12} /> In the file now
+          <span className="peek-verdict match" title={tr("Right now the file on disk has this change's new text, and not the text it replaced.")}>
+            <Check size={12} /> {tr('In the file now')}
           </span>
         )}
         {found?.verdict === 'differs' && (
-          <span className="peek-verdict differs" title="Right now the file on disk lacks this change's new text, or still has the text it replaced: it was changed again, undone, or never made.">
-            <TriangleAlert size={12} /> Not in the file now
+          <span className="peek-verdict differs" title={tr("Right now the file on disk lacks this change's new text, or still has the text it replaced: it was changed again, undone, or never made.")}>
+            <TriangleAlert size={12} /> {tr('Not in the file now')}
           </span>
         )}
         <span className="peek-actions">
           {!problem?.missing && (
-            <button type="button" className="icon-btn sm" title="Open in editor" aria-label="Open in editor" onClick={() => open()}>
+            <button type="button" className="icon-btn sm" title={tr('Open in editor')} aria-label={tr('Open in editor')} onClick={() => open()}>
               <ArrowUpRight size={14} />
             </button>
           )}
-          <button type="button" className="icon-btn sm" title="Close (Esc)" aria-label="Close peek" onClick={onClose}>
+          <button type="button" className="icon-btn sm" title={tr('Close (Esc)')} aria-label={tr('Close peek')} onClick={onClose}>
             <X size={14} />
           </button>
         </span>
       </div>
-      {doc === null && <div className="peek-note">Reading the file…</div>}
+      {doc === null && <div className="peek-note">{tr('Reading the file…')}</div>}
       {problem && (
         <div className="peek-note warn">
           <TriangleAlert size={13} /> {problem.problem}
@@ -316,15 +323,19 @@ export function CodePeek({
       )}
       {beyond && (
         <div className="peek-note warn">
-          <TriangleAlert size={13} /> There is no line {at}: the file has {total} line{total === 1 ? '' : 's'}.
+          <TriangleAlert size={13} /> {trn(total, 'There is no line {line}: the file has 1 line.', 'There is no line {line}: the file has {n} lines.', { line: at })}
         </div>
       )}
       {shown?.partial && (
         <div className="peek-note">
-          A long file: lines {shown.first.toLocaleString('en-US')}–{(shown.first + text.split('\n').length - 1).toLocaleString('en-US')} of {total.toLocaleString('en-US')} are shown here.
+          {tr('A long file: lines {from}–{to} of {total} are shown here.', {
+            from: shown.first.toLocaleString('en-US'),
+            to: (shown.first + text.split('\n').length - 1).toLocaleString('en-US'),
+            total: total.toLocaleString('en-US'),
+          })}
         </div>
       )}
-      {shown?.cut && <div className="peek-note">Very long lines are cut short here.</div>}
+      {shown?.cut && <div className="peek-note">{tr('Very long lines are cut short here.')}</div>}
       {image && (
         <div className="peek-image">
           <img src={image} alt={path} />

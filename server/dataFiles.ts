@@ -233,7 +233,6 @@ export function retireLastGood(home: string, to: string) {
 
 /** What the browser is told about the damaged files, or null. `waiting`: clean-up waits for them (mayMissEntries), also from an earlier start. */
 export function damagedNotice(home: string, waiting: boolean) {
-  const wait = `Until you delete that folder, Crew doesn't clean up separate workspaces, speculative fixes or threads it can't match to a chat or Worker.`;
   if (!found.length) {
     if (!waiting) return null;
     return {
@@ -241,7 +240,9 @@ export function damagedNotice(home: string, waiting: boolean) {
       key: 'damaged:earlier',
       level: 'warn' as const,
       title: 'Files from an earlier damage are still set aside',
-      body: `They are in ${damagedDir(home)}. ${wait}`,
+      body: [`They are in ${damagedDir(home)}.`, "Until you delete that folder, Crew doesn't clean up separate workspaces, speculative fixes or threads it can't match to a chat or Worker."].join(
+        '\n',
+      ),
     };
   }
   const names = (from: Damaged['from']) =>
@@ -261,9 +262,9 @@ export function damagedNotice(home: string, waiting: boolean) {
       gone && `Missing, so started empty, with the last good copy set aside: ${gone}.`,
       lost && `Nothing to restore from, so started empty: ${lost}.`,
       `What was set aside is in ${damagedDir(home)}.`,
-      waiting && wait,
+      waiting && "Until you delete that folder, Crew doesn't clean up separate workspaces, speculative fixes or threads it can't match to a chat or Worker.",
     ]
       .filter(Boolean)
-      .join(' '),
+      .join('\n'),
   };
 }

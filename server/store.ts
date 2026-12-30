@@ -236,6 +236,10 @@ export interface Settings {
   push: { barkUrl: string; afterMinutes: number };
   /** Ask GitHub once a day whether a newer Crew is out (server/update). */
   updateCheck: boolean;
+  /** The interface's language; '' follows each browser's. */
+  language: PublicSettings['language'];
+  /** The first-use guide was finished or skipped. */
+  guideDone: boolean;
   superAgent: SuperAgentSettings;
   /** The local model gateway (ADR 009). */
   gateway: GatewaySettings;
@@ -271,6 +275,8 @@ const DEFAULT_SETTINGS: Settings = {
   pluginSecrets: {},
   push: { barkUrl: '', afterMinutes: 10 },
   updateCheck: true,
+  language: '',
+  guideDone: false,
   superAgent: DEFAULT_SUPER_AGENT,
   gateway: DEFAULT_GATEWAY,
   gatewayTokens: {},
@@ -283,7 +289,10 @@ class SettingsStore {
   private data: Settings;
 
   constructor() {
-    this.data = { ...DEFAULT_SETTINGS, ...(loadJson(HOME_DIR, DATA.settings, 'object').data as Partial<Settings>) };
+    const saved = loadJson(HOME_DIR, DATA.settings, 'object').data as Partial<Settings>;
+    // Someone who used Crew before it had a first-use guide needs none.
+    this.data = { ...DEFAULT_SETTINGS, guideDone: saved.initialized === true, ...saved };
+    if (!['', 'en', 'zh'].includes(this.data.language)) this.data.language = '';
     if (!isLogoId(this.data.logo)) this.data.logo = DEFAULT_LOGO;
     if (!this.data.routing?.chosen) this.data.routing = { mode: 'off' };
     if (!this.data.sandbox) this.data.sandbox = { ...DEFAULT_SETTINGS.sandbox, allowedDomains: [...DEFAULT_ALLOWED] };
@@ -330,6 +339,8 @@ class SettingsStore {
       wrapUpAtTokens: s.wrapUpAtTokens ?? 120_000,
       push: { configured: !!s.push?.barkUrl, afterMinutes: s.push?.afterMinutes ?? 10 },
       updateCheck: s.updateCheck !== false,
+      language: s.language,
+      guideDone: s.guideDone === true,
       superAgent: s.superAgent,
       gateway: { ...s.gateway, providers: s.gateway.providers.map((p) => ({ ...p, hasToken: !!s.gatewayTokens[p.id] })) },
       safety: s.safety,

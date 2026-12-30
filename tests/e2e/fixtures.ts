@@ -28,10 +28,12 @@ export function allowFailedRequest(page: Page, url: RegExp) {
  * `page` fails the test when the page throws, logs a console error, or gets a 5xx from the server.
  * `openChat(page, id)` opens a chat by its address.
  */
-export const test = base.extend<{ crew: CrewServer }>({
-  // biome-ignore lint/correctness/noEmptyPattern: Playwright requires a destructuring pattern here
-  crew: async ({}, use) => {
+export const test = base.extend<{ crew: CrewServer; guide: boolean }>({
+  // A new installation opens with the first-use guide; only its own tests want it.
+  guide: [false, { option: true }],
+  crew: async ({ guide }, use) => {
     const server = await startServer();
+    if (!guide) await server.api('PATCH', '/settings', { guideDone: true });
     await use(server);
     await server.stop();
   },

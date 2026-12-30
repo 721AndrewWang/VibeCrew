@@ -23,40 +23,47 @@ import {
 import { useMemo, useState } from 'react';
 import type { Chat } from '../../../shared/types';
 import { api } from '../api';
+import { builtIn, fromServerCut, tr } from '../i18n';
 import { openChat, openModal, setView, toast, useStore, type View } from '../store';
 import { updateAvailable } from '../updateNotice';
-import { cx, fmtShort, statusLabel } from '../utils';
+import { chatTitle, cx, fmtShort, plural, statusLabel } from '../utils';
 import { Avatar, confirmDialog, GroupAvatar, Logo, Menu, MenuButton, type MenuItem, useNow } from './ui';
 import { ActivityStrip } from './views/ActivityView';
 
 const NAV: { view: View; label: string; icon: typeof MessageCircle; superAgent?: boolean; watchdog?: boolean }[] = [
-  { view: 'chat', label: 'Chats', icon: MessageCircle },
-  { view: 'bots', label: 'Bots', icon: BotIcon },
-  { view: 'skills', label: 'Skills', icon: Zap },
-  { view: 'routines', label: 'Routines', icon: Clock },
-  { view: 'projects', label: 'Projects', icon: FolderGit2 },
-  { view: 'triggers', label: 'Triggers', icon: Radio, superAgent: true },
-  { view: 'watchdog', label: 'Watchdog', icon: ShieldCheck, superAgent: true, watchdog: true },
-  { view: 'settings', label: 'Settings', icon: Settings },
+  { view: 'chat', label: tr('Chats'), icon: MessageCircle },
+  { view: 'bots', label: tr('Bots'), icon: BotIcon },
+  { view: 'skills', label: tr('Skills'), icon: Zap },
+  { view: 'routines', label: tr('Routines'), icon: Clock },
+  { view: 'projects', label: tr('Projects'), icon: FolderGit2 },
+  { view: 'triggers', label: tr('Triggers'), icon: Radio, superAgent: true },
+  { view: 'watchdog', label: tr('Watchdog'), icon: ShieldCheck, superAgent: true, watchdog: true },
+  { view: 'settings', label: tr('Settings'), icon: Settings },
 ];
+
+/** The latest message's line: what Crew itself put there is translated, what people and bots wrote is not. */
+function lastLine({ author, text }: { author: string; text: string }): string {
+  if (text === '[attachment]') return tr('[attachment]');
+  return author === 'System' ? fromServerCut(text) : text;
+}
 
 export function chatMenuItems(chat: Chat): MenuItem[] {
   const items: MenuItem[] = [
     {
-      label: chat.pinned ? 'Unpin' : 'Pin',
+      label: chat.pinned ? tr('Unpin') : tr('Pin'),
       icon: chat.pinned ? <PinOff size={15} /> : <Pin size={15} />,
       onClick: () => void api.updateChat(chat.id, { pinned: !chat.pinned }),
     },
-    { label: 'Chat settings', icon: <SlidersHorizontal size={15} />, onClick: () => openModal({ kind: 'chatSettings', chatId: chat.id }) },
+    { label: tr('Chat settings'), icon: <SlidersHorizontal size={15} />, onClick: () => openModal({ kind: 'chatSettings', chatId: chat.id }) },
     {
-      label: 'Start new topic',
+      label: tr('Start new topic'),
       icon: <RotateCcw size={15} />,
       onClick: async () => {
         if (
           await confirmDialog({
-            title: 'Start new topic?',
-            body: "Bots will forget this chat's earlier context (the chat history is kept). Good when switching to an unrelated task, and it saves usage.",
-            ok: 'Start new topic',
+            title: tr('Start new topic?'),
+            body: tr("Bots will forget this chat's earlier context (the chat history is kept). Good when switching to an unrelated task, and it saves usage."),
+            ok: tr('Start new topic'),
           })
         )
           void api.reset(chat.id);
@@ -66,14 +73,19 @@ export function chatMenuItems(chat: Chat): MenuItem[] {
   if (chat.kind === 'group') {
     items.push({ separator: true });
     items.push({
-      label: 'Delete group chat',
+      label: tr('Delete group chat'),
       icon: <Trash2 size={15} />,
       danger: true,
       onClick: async () => {
         if (
-          await confirmDialog({ title: `Delete group chat "${chat.title}"?`, body: 'The chat history and change records will be deleted. Project files are not affected.', ok: 'Delete', danger: true })
+          await confirmDialog({
+            title: tr('Delete group chat "{title}"?', { title: chatTitle(chat) }),
+            body: tr('The chat history and change records will be deleted. Project files are not affected.'),
+            ok: tr('Delete'),
+            danger: true,
+          })
         ) {
-          await api.deleteChat(chat.id).catch((e) => toast('Delete failed', e.message, 'error'));
+          await api.deleteChat(chat.id).catch((e) => toast(tr('Delete failed'), e.message, 'error'));
         }
       },
     });
@@ -104,8 +116,8 @@ function ChatItem({ chat, active }: { chat: Chat; active: boolean }) {
       {dm ? <Avatar bot={dm} size={42} status={statuses[dm.id]} /> : <GroupAvatar bots={members} size={42} />}
       <div className="ci-main">
         <div className="ci-top">
-          <span className="ci-title">{chat.title}</span>
-          {chat.workspaceId && <GitBranch size={11} className="ci-pin" aria-label="Isolated workspace" />}
+          <span className="ci-title">{chatTitle(chat)}</span>
+          {chat.workspaceId && <GitBranch size={11} className="ci-pin" aria-label={tr('Isolated workspace')} />}
           {chat.pinned && <Pin size={11} className="ci-pin" />}
           <span className="ci-time">{chat.lastMessage ? fmtShort(chat.lastMessage.ts) : ''}</span>
         </div>
@@ -128,13 +140,15 @@ function ChatItem({ chat, active }: { chat: Chat; active: boolean }) {
             <span className="ci-preview">
               {chat.lastMessage ? (
                 <>
-                  {chat.kind === 'group' || chat.lastMessage.author === 'You' ? <b>{chat.lastMessage.author}: </b> : null}
-                  {chat.lastMessage.text}
+                  {chat.kind === 'group' || chat.lastMessage.author === 'You' ? (
+                    <b>{chat.lastMessage.author === 'You' ? tr('You') : chat.lastMessage.author === 'System' ? tr('System') : chat.lastMessage.author}: </b>
+                  ) : null}
+                  {lastLine(chat.lastMessage)}
                 </>
               ) : dm ? (
-                dm.title
+                builtIn('bots', dm.title)
               ) : (
-                `${members.length} member${members.length === 1 ? '' : 's'}`
+                plural(members.length, 'member')
               )}
             </span>
           )}
@@ -159,7 +173,7 @@ export function Sidebar() {
       .filter((c) => {
         if (!q) return true;
         const names = c.botIds.map((id) => bots[id]?.name || '').join(' ');
-        return `${c.title} ${names} ${c.lastMessage?.text || ''}`.toLowerCase().includes(q);
+        return `${c.title} ${chatTitle(c)} ${names} ${c.lastMessage?.text || ''}`.toLowerCase().includes(q);
       })
       .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updatedAt - a.updatedAt);
   }, [chats, bots, query]);
@@ -177,12 +191,12 @@ export function Sidebar() {
           <span>Crew</span>
         </div>
         <MenuButton
-          title="New"
+          title={tr('New')}
           align="right"
           items={[
-            { label: 'New group chat', icon: <Users size={15} />, onClick: () => openModal({ kind: 'newGroup' }) },
-            { label: 'New bot', icon: <UserPlus size={15} />, onClick: () => openModal({ kind: 'newBot' }) },
-            { label: 'New / open project', icon: <FolderPlus size={15} />, onClick: () => openModal({ kind: 'newProject' }) },
+            { label: tr('New group chat'), icon: <Users size={15} />, onClick: () => openModal({ kind: 'newGroup' }) },
+            { label: tr('New bot'), icon: <UserPlus size={15} />, onClick: () => openModal({ kind: 'newBot' }) },
+            { label: tr('New / open project'), icon: <FolderPlus size={15} />, onClick: () => openModal({ kind: 'newProject' }) },
           ]}
         >
           <SquarePen size={18} />
@@ -190,13 +204,13 @@ export function Sidebar() {
       </div>
       <div className="sb-search">
         <Search size={14} />
-        <input placeholder="Search chats" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input placeholder={tr('Search chats')} value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
       <div className="sb-list">
         {list.map((c) => (
           <ChatItem key={c.id} chat={c} active={view === 'chat' && c.id === activeChatId} />
         ))}
-        {!list.length && <div className="empty">No matching chats</div>}
+        {!list.length && <div className="empty">{tr('No matching chats')}</div>}
       </div>
       <ActivityStrip />
       <nav className="sb-nav">
@@ -205,7 +219,7 @@ export function Sidebar() {
             <n.icon size={18} aria-hidden />
             <span>{n.label}</span>
             {n.view === 'chat' && unreadTotal > 0 && view !== 'chat' && <i className="nav-dot" />}
-            {n.view === 'settings' && newer && <i className="nav-dot" role="img" aria-label="A newer Crew is out" title="A newer Crew is out: see Settings → About" />}
+            {n.view === 'settings' && newer && <i className="nav-dot" role="img" aria-label={tr('A newer Crew is out')} title={tr('A newer Crew is out: see Settings → About')} />}
           </button>
         ))}
       </nav>

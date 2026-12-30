@@ -1,5 +1,6 @@
 import { Plus, X } from 'lucide-react';
 import { useState } from 'react';
+import { tr } from '../../../i18n';
 import { cx } from '../../../utils';
 
 export function RuleList({ label, hint, value, onChange, tone }: { label: string; hint?: string; value: string[]; onChange: (v: string[]) => void; tone: 'green' | 'orange' }) {
@@ -15,11 +16,11 @@ export function RuleList({ label, hint, value, onChange, tone }: { label: string
       <label>{label}</label>
       {hint && <div className="hint">{hint}</div>}
       <div className={cx('rule-box', tone)}>
-        {value.length === 0 && <span className="muted rule-empty">(no rules)</span>}
+        {value.length === 0 && <span className="muted rule-empty">{tr('(no rules)')}</span>}
         {value.map((r) => (
           <span key={r} className="rule-tag mono">
             {r}
-            <button type="button" aria-label="Remove" onClick={() => onChange(value.filter((x) => x !== r))}>
+            <button type="button" aria-label={tr('Remove')} onClick={() => onChange(value.filter((x) => x !== r))}>
               <X size={12} />
             </button>
           </span>
@@ -29,7 +30,7 @@ export function RuleList({ label, hint, value, onChange, tone }: { label: string
         <input
           className="input mono"
           value={text}
-          placeholder="e.g. Bash(npm run *)"
+          placeholder={tr('e.g. Bash(npm run *)')}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
@@ -39,7 +40,7 @@ export function RuleList({ label, hint, value, onChange, tone }: { label: string
           }}
         />
         <button className="btn" disabled={!text.trim()} onClick={add}>
-          <Plus size={14} /> Add
+          <Plus size={14} /> {tr('Add')}
         </button>
       </div>
     </div>

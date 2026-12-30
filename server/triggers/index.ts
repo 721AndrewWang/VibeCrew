@@ -350,7 +350,7 @@ function deliver(t: Trigger) {
     thread.lastNoticeAt = Date.now();
     threads.set(thread);
   }
-  notify('Crew noticed something', t.summary.slice(0, 140), { chatId: chat.id, level: 'info' });
+  notify('Crew noticed something', t.summary.slice(0, 140), { chatId: chat.id, level: 'info', quoted: 'body' });
 }
 
 /** A GitHub event names its thread and its issue (ADR 102): what the Router passes to put a Worker on it. */

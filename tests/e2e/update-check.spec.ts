@@ -68,6 +68,7 @@ test('the switch and Check now reach the server', async ({ page }) => {
   });
   await new Promise<void>((r) => releases.listen(0, '127.0.0.1', r));
   const server = await startServer({ env: { CREW_UPDATE_CHECK: '1', CREW_UPDATE_URL: `http://127.0.0.1:${(releases.address() as AddressInfo).port}/releases` } });
+  await server.api('PATCH', '/settings', { guideDone: true });
   try {
     await page.context().addCookies([{ name: 'vc_token', value: server.token, url: server.base, httpOnly: true, sameSite: 'Strict' }]);
     await page.goto(server.base);

@@ -34,10 +34,13 @@ export function fallbackNotice(): Extract<ServerEvent, { t: 'notify' }> | null {
     key: `watch-fallback:${untracked.join('\n')}`,
     level: 'warn',
     title: 'File changes may show up late',
-    body:
-      `Crew could not watch files for changes (${fallback.code}, usually the system's inotify limit), so it checks project files every second instead.` +
-      (untracked.length ? ` Too large to check that way, so changes made outside Crew are not shown for: ${untracked.join(', ')}.` : '') +
-      ' Raising fs.inotify.max_user_instances (or max_user_watches) and restarting Crew fixes it.',
+    body: [
+      `Crew could not watch files for changes (${fallback.code}, usually the system's inotify limit), so it checks project files every second instead.`,
+      untracked.length && `Too large to check that way, so changes made outside Crew are not shown for: ${untracked.join(', ')}.`,
+      'Raising fs.inotify.max_user_instances (or max_user_watches) and restarting Crew fixes it.',
+    ]
+      .filter(Boolean)
+      .join('\n'),
   };
 }
 

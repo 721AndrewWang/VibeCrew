@@ -1,3 +1,4 @@
+import { tr } from '../../i18n';
 import { PageHead } from './BotsView';
 import { AboutSection } from './settings/AboutSection';
 import { AppearanceSection } from './settings/AppearanceSection';
@@ -16,7 +17,7 @@ export function SettingsView() {
   return (
     <div className="page">
       <div className="page-inner settings-inner">
-        <PageHead title="Settings" sub="Claude connection, defaults, sandbox, safety, phone access and appearance" />
+        <PageHead title={tr('Settings')} sub={tr('Claude connection, defaults, sandbox, safety, phone access and appearance')} />
         <ConnectionSection />
         <GatewaySection />
         <DefaultsSection />

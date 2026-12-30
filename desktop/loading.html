@@ -136,12 +136,21 @@
       // The logo chosen in Settings → Appearance (main.cjs passes it; its icons are in logos/).
       const logo = q.get('logo');
       $('logo').src = logo && /^[a-z]+$/.test(logo) ? `logos/${logo}/128x128.png` : 'icons/128x128.png';
+      // The language too: the few words of this page itself.
+      const zh = q.get('lang') === 'zh';
+      if (zh) {
+        document.documentElement.lang = 'zh-CN';
+        $('title').textContent = '正在启动 Crew…';
+        $('hint').textContent = '你的机器人团队马上就好';
+        $('retry').textContent = '重试';
+        $('logs').textContent = '打开日志';
+      }
       const msg = q.get('msg');
       if (msg) $('title').textContent = msg;
       if (q.get('state') === 'error') {
         document.getElementById('root').className = 'error';
         $('spinner').hidden = true;
-        $('hint').textContent = 'Try again. If it still fails, send us the log below so we can look into it.';
+        $('hint').textContent = zh ? '请重试。如果还是不行，把下面的日志发给我们，我们来查。' : 'Try again. If it still fails, send us the log below so we can look into it.';
         const detail = q.get('detail');
         if (detail) {
           $('detail').textContent = detail;
@@ -153,7 +162,7 @@
       $('retry').onclick = () => {
         $('actions').hidden = true;
         $('spinner').hidden = false;
-        $('title').textContent = 'Restarting...';
+        $('title').textContent = zh ? '正在重启…' : 'Restarting...';
         bridge?.retry();
       };
       $('logs').onclick = () => bridge?.openLogs();

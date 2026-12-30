@@ -2,6 +2,7 @@ import { ArrowLeft, Plus, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { Bot, BotTemplate } from '../../../../../shared/types';
 import { api } from '../../../api';
+import { builtIn, tr } from '../../../i18n';
 import { dmOf, openChat, setView, toast, useStore } from '../../../store';
 import { cx, PERMISSION_INFO } from '../../../utils';
 import { Avatar, Glyph, Modal } from '../../ui';
@@ -31,7 +32,7 @@ export function NewBotDialog({ onClose }: { onClose: () => void }) {
   const nameOk = BOT_NAME_RE.test(form.name.trim());
 
   const afterCreate = async (bot: Bot) => {
-    toast(`Added ${bot.name}`, bot.title, 'success');
+    toast(tr('Added {name}', { name: bot.name }), bot.title, 'success');
     // The direct chat arrives over the websocket; give it a moment.
     for (let i = 0; i < 20; i++) {
       const dm = dmOf(bot.id);
@@ -53,7 +54,7 @@ export function NewBotDialog({ onClose }: { onClose: () => void }) {
       const bot = await api.createBot({ template: t.id });
       await afterCreate(bot);
     } catch (e) {
-      toast('Could not add bot', (e as Error).message, 'error');
+      toast(tr('Could not add bot'), (e as Error).message, 'error');
       setBusy(null);
     }
   };
@@ -71,14 +72,14 @@ export function NewBotDialog({ onClose }: { onClose: () => void }) {
       });
       await afterCreate(bot);
     } catch (e) {
-      toast('Could not create bot', (e as Error).message, 'error');
+      toast(tr('Could not create bot'), (e as Error).message, 'error');
       setBusy(null);
     }
   };
 
   return (
     <Modal
-      title="Add bot"
+      title={tr('Add bot')}
       icon={<Sparkles size={20} className="modal-icon" />}
       onClose={onClose}
       wide
@@ -86,14 +87,14 @@ export function NewBotDialog({ onClose }: { onClose: () => void }) {
         mode === 'blank' ? (
           <>
             <button className="btn foot-left" onClick={() => setMode('gallery')}>
-              <ArrowLeft size={15} /> Back to templates
+              <ArrowLeft size={15} /> {tr('Back to templates')}
             </button>
             <span className="spacer" />
             <button className="btn" onClick={onClose}>
-              Cancel
+              {tr('Cancel')}
             </button>
             <button className="btn primary" disabled={!nameOk || !!busy} onClick={createBlank}>
-              {busy ? <span className="spinner" /> : <Plus size={15} />} Create
+              {busy ? <span className="spinner" /> : <Plus size={15} />} {tr('Create')}
             </button>
           </>
         ) : undefined
@@ -102,7 +103,7 @@ export function NewBotDialog({ onClose }: { onClose: () => void }) {
       {mode === 'gallery' ? (
         <>
           <div className="hint" style={{ marginBottom: 12 }}>
-            Pick a role template and start chatting with it right away. You can change its role description, permissions and plugins any time.
+            {tr('Pick a role template and start chatting with it right away. You can change its role description, permissions and plugins any time.')}
           </div>
           <div className="tpl-grid">
             {templates.map((t) => {
@@ -113,11 +114,11 @@ export function NewBotDialog({ onClose }: { onClose: () => void }) {
                     <Avatar bot={{ emoji: t.emoji, color: t.color, name: t.name }} size={40} />
                     <div className="tpl-id">
                       <div className="tpl-name">{t.name}</div>
-                      <div className="tpl-title">{t.title}</div>
+                      <div className="tpl-title">{builtIn('bots', t.title)}</div>
                     </div>
                     {busy === t.id && <span className="spinner" />}
                   </div>
-                  <div className="tpl-desc">{firstLine(t.description)}</div>
+                  <div className="tpl-desc">{builtIn('bots', firstLine(t.description))}</div>
                   <div className="tpl-foot">
                     <span className="badge" title={perm.desc}>
                       <Glyph emoji={perm.icon} size={11} /> {perm.label}
@@ -126,8 +127,8 @@ export function NewBotDialog({ onClose }: { onClose: () => void }) {
                       {modelLabel(models, t.model || '')}
                       {tierMark(models, t.model || '')}
                     </span>
-                    {t.editScope?.length ? <span className="badge">Only edits {t.editScope[0]}…</span> : null}
-                    {usage[t.id] ? <span className="badge green">{usage[t.id]} on team</span> : null}
+                    {t.editScope?.length ? <span className="badge">{tr('Only edits {path}…', { path: t.editScope[0] })}</span> : null}
+                    {usage[t.id] ? <span className="badge green">{tr('{n} on team', { n: usage[t.id] })}</span> : null}
                   </div>
                 </button>
               );
@@ -138,11 +139,11 @@ export function NewBotDialog({ onClose }: { onClose: () => void }) {
                   <Plus size={22} />
                 </span>
                 <div className="tpl-id">
-                  <div className="tpl-name">Blank bot</div>
-                  <div className="tpl-title">Define a role from scratch</div>
+                  <div className="tpl-name">{tr('Blank bot')}</div>
+                  <div className="tpl-title">{tr('Define a role from scratch')}</div>
                 </div>
               </div>
-              <div className="tpl-desc">Write your own name, avatar and role description to build a custom teammate.</div>
+              <div className="tpl-desc">{tr('Write your own name, avatar and role description to build a custom teammate.')}</div>
             </button>
           </div>
         </>
@@ -151,38 +152,38 @@ export function NewBotDialog({ onClose }: { onClose: () => void }) {
           <div className="identity-row">
             <Avatar bot={{ emoji: form.emoji || '🤖', color: form.color, name: form.name }} size={56} />
             <div className="field emoji-field">
-              <label>Avatar</label>
+              <label>{tr('Avatar')}</label>
               <input className="input emoji-input" value={form.emoji} maxLength={8} onChange={(e) => setForm({ ...form, emoji: e.target.value })} />
             </div>
             <div className="field grow">
-              <label>Name</label>
+              <label>{tr('Name')}</label>
               <input
                 className="input"
                 autoFocus
                 value={form.name}
-                placeholder="e.g. Nova"
+                placeholder={tr('e.g. Nova')}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 onKeyDown={(e) => e.key === 'Enter' && void createBlank()}
               />
-              <div className={cx('hint', form.name && !nameOk && 'error-text')}>Used for @mentions, no spaces (letters, digits, _ or -, up to 24 characters)</div>
+              <div className={cx('hint', form.name && !nameOk && 'error-text')}>{tr('Used for @mentions, no spaces (letters, digits, _ or -, up to 24 characters)')}</div>
             </div>
           </div>
           <div className="field">
-            <label>Color</label>
+            <label>{tr('Color')}</label>
             <ColorPicker value={form.color} onChange={(color) => setForm({ ...form, color })} />
             <MonoAvatarHint />
           </div>
           <div className="field">
-            <label>Title</label>
-            <input className="input" value={form.title} placeholder="e.g. Motion engineer · transitions and micro-interactions" onChange={(e) => setForm({ ...form, title: e.target.value })} />
+            <label>{tr('Title')}</label>
+            <input className="input" value={form.title} placeholder={tr('e.g. Motion engineer · transitions and micro-interactions')} onChange={(e) => setForm({ ...form, title: e.target.value })} />
           </div>
           <div className="field">
-            <label>Role description (becomes its system prompt)</label>
+            <label>{tr('Role description (becomes its system prompt)')}</label>
             <textarea
               className="textarea"
               rows={7}
               value={form.description}
-              placeholder={'You are ..., responsible for ...\nHow you work:\n- First ...\n- When done ...'}
+              placeholder={tr('You are ..., responsible for ...\nHow you work:\n- First ...\n- When done ...')}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
             />
           </div>

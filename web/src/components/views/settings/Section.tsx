@@ -1,5 +1,6 @@
 import { Check, Copy } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
+import { tr } from '../../../i18n';
 import { copyText } from '../../../utils';
 
 export function Section({ icon, title, extra, children, id }: { icon: ReactNode; title: string; extra?: ReactNode; children: ReactNode; id?: string }) {
@@ -23,7 +24,7 @@ export function CodeLine({ code }: { code: string }) {
       <code>{code}</code>
       <button
         className="icon-btn sm"
-        title="Copy"
+        title={tr('Copy')}
         onClick={() =>
           void copyText(code).then(() => {
             setCopied(true);

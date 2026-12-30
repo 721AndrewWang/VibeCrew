@@ -41,6 +41,7 @@ import type {
 } from '../../shared/types';
 import { api } from './api';
 import { desktop } from './desktop';
+import { adoptLanguage, fromServer, tr } from './i18n';
 import { firstNotice } from './utils';
 
 export type View = 'chat' | 'bots' | 'skills' | 'routines' | 'projects' | 'triggers' | 'activity' | 'watchdog' | 'settings';
@@ -207,7 +208,14 @@ export interface AppState {
     | { kind: 'jobLog'; jobId: string }
     /** A Trigger with its Thread and neighbours, opened from wherever its id is shown. */
     | { kind: 'trigger'; triggerId: string };
+  /** Where the first-use guide is (components/Guide.tsx); null when it is not shown. */
+  guide: GuideStep | null;
 }
+
+/** The steps of the first-use guide: what is set up, then the places of the page it points at. */
+const GUIDE_STEPS = ['welcome', 'connect', 'project', 'chats', 'composer', 'permission', 'computer'] as const;
+export type GuideStep = (typeof GUIDE_STEPS)[number];
+const LS_GUIDE = 'vc-guide';
 
 const LS_UI = 'vc-ui';
 
@@ -230,6 +238,26 @@ function loadUi(): Partial<AppState> {
     return { computer: { open: true, tab: 'browser', width: 46, maximized: false, ...s.computer }, activeChatId: s.activeChatId ?? null, drafts: s.drafts || {}, openDocs: docs };
   } catch {
     return {};
+  }
+}
+
+const SS_VIEW = 'vc-view';
+/** Where the page was when it loaded itself again (keepView); otherwise it opens on the chats. */
+function viewAfterReload(): View {
+  try {
+    const v = sessionStorage.getItem(SS_VIEW);
+    sessionStorage.removeItem(SS_VIEW);
+    return v === 'settings' ? v : 'chat';
+  } catch {
+    return 'chat';
+  }
+}
+/** The page is about to load itself again: it comes back to Settings if it is there. */
+export function keepView() {
+  try {
+    sessionStorage.setItem(SS_VIEW, get().view);
+  } catch {
+    /* storage blocked */
   }
 }
 
@@ -258,6 +286,9 @@ export const useStore = create<AppState>(() => ({
     wrapUpAtTokens: 120_000,
     push: { configured: false, afterMinutes: 10 },
     updateCheck: true,
+    language: '',
+    // Not shown before the server has said so.
+    guideDone: true,
     gateway: { enabled: false, port: 0, providers: [], groups: [], defaultTarget: '', fastTarget: '', roles: {}, windows: [], masking: false },
     safety: DEFAULT_SAFETY,
     // The policy box stays empty until the server sends the real settings.
@@ -297,7 +328,7 @@ export const useStore = create<AppState>(() => ({
   triggers: { list: [], threads: {}, loaded: false },
   filesVersion: {},
   lastChanged: {},
-  view: 'chat',
+  view: viewAfterReload(),
   activeChatId: null,
   computer: { open: true, tab: 'browser', width: 46, maximized: false },
   openDocs: {},
@@ -307,6 +338,7 @@ export const useStore = create<AppState>(() => ({
   toasts: [],
   mobilePane: 'list',
   modal: null,
+  guide: null,
   ...loadUi(),
 }));
 
@@ -384,16 +416,22 @@ export function setDocDraft(projectId: string, path: string, text: string | unde
 }
 
 let saveTimer: number | undefined;
-useStore.subscribe((s) => {
+function saveUi() {
   clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => {
-    try {
-      localStorage.setItem(LS_UI, JSON.stringify({ computer: s.computer, activeChatId: s.activeChatId, drafts: s.drafts, openDocs: s.openDocs }));
-    } catch {
-      /* storage full or blocked */
-    }
-  }, 400);
+  saveTimer = undefined;
+  const s = get();
+  try {
+    localStorage.setItem(LS_UI, JSON.stringify({ computer: s.computer, activeChatId: s.activeChatId, drafts: s.drafts, openDocs: s.openDocs }));
+  } catch {
+    /* storage full or blocked */
+  }
+}
+useStore.subscribe(() => {
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(saveUi, 400);
 });
+// What was typed in the last moment before the page is closed or loaded again.
+window.addEventListener('pagehide', () => saveTimer !== undefined && saveUi());
 
 const byId = <T extends { id: string }>(list: T[]) => Object.fromEntries(list.map((x) => [x.id, x]));
 
@@ -402,6 +440,8 @@ const byId = <T extends { id: string }>(list: T[]) => Object.fromEntries(list.ma
 export async function boot() {
   try {
     const b: Bootstrap = await api.bootstrap();
+    // Only as the page opens: a language chosen elsewhere meanwhile is taken over the next time.
+    if (!get().booted && adoptLanguage(b.settings.language ?? '')) return;
     const cur = get();
     const chats = byId(b.chats);
     let active = cur.activeChatId && chats[cur.activeChatId] ? cur.activeChatId : null;
@@ -440,6 +480,8 @@ export async function boot() {
       msgs: {},
       triggers: { list: [], threads: {}, loaded: false },
       mobilePane: cur.booted ? cur.mobilePane : active && window.innerWidth > 760 ? 'chat' : 'list',
+      // Only as the page opens: not over someone's work when the connection comes back.
+      guide: cur.booted ? guideAfter(b.settings, cur) : guideAtStart(b.settings.guideDone !== false),
     });
     if (active) {
       if (location.hash !== `#/chat/${active}`) history.replaceState(null, '', `#/chat/${active}`);
@@ -618,7 +660,7 @@ export function applyEvent(ev: ServerEvent) {
       break;
     }
     case 'settings':
-      set({ settings: ev.settings });
+      set({ guide: guideAfter(ev.settings, s), settings: ev.settings });
       break;
     case 'update':
       set({ update: ev.update });
@@ -676,8 +718,10 @@ export function applyEvent(ev: ServerEvent) {
       const viewing = ev.chatId && ev.chatId === s.activeChatId && s.view === 'chat' && !document.hidden;
       if (ev.level === 'success' && viewing) break;
       if (!firstNotice(ev.key)) break;
-      toast(ev.title, ev.body, ev.level || 'info', ev.chatId);
-      systemNotify(ev.title, ev.body, ev.chatId);
+      const title = ev.quoted === 'all' ? ev.title : fromServer(ev.title);
+      const body = ev.quoted ? ev.body : fromServer(ev.body);
+      showToast(title, body, ev.level || 'info', ev.chatId);
+      systemNotify(title, body, ev.chatId);
       break;
     }
     default:
@@ -688,7 +732,12 @@ export function applyEvent(ev: ServerEvent) {
 // ---------------------------------------------------------------- actions
 
 let toastSeq = 0;
+/** Shows a notice. What an error says is mostly the server's: it is shown in the interface's language. */
 export function toast(title: string, body?: string, level: Toast['level'] = 'info', chatId?: string) {
+  showToast(title, level === 'error' ? fromServer(body) : body, level, chatId);
+}
+
+function showToast(title: string, body: string | undefined, level: Toast['level'], chatId?: string) {
   const t: Toast = { id: ++toastSeq, title, body, level, chatId };
   set({ toasts: [...get().toasts.slice(-4), t] });
   window.setTimeout(() => dismissToast(t.id), level === 'error' ? 9000 : 5000);
@@ -738,7 +787,7 @@ export async function loadMessages(chatId: string, older = false) {
     set({ msgs: { ...get().msgs, [chatId]: { list: merged, loaded: true, hasMore: r.hasMore, loading: false } } });
   } catch (e) {
     set({ msgs: { ...get().msgs, [chatId]: { list: st?.list || [], loaded: false, hasMore: false, loading: false } } });
-    toast("Couldn't load messages", (e as Error).message, 'error');
+    toast(tr("Couldn't load messages"), (e as Error).message, 'error');
   }
 }
 
@@ -751,7 +800,7 @@ export async function loadTriggers() {
     set({ triggers: { list: r.triggers, threads: r.threads, loaded: true } });
     return r;
   } catch (e) {
-    toast("Couldn't load triggers", (e as Error).message, 'error');
+    toast(tr("Couldn't load triggers"), (e as Error).message, 'error');
     return null;
   }
 }
@@ -762,7 +811,7 @@ export async function loadLog(logId: string, request: Promise<{ messages: ChatMe
     const r = await request;
     set({ msgs: { ...get().msgs, [logId]: { list: r.messages, loaded: true, hasMore: false, loading: false } } });
   } catch (e) {
-    toast("Couldn't load the transcript", (e as Error).message, 'error');
+    toast(tr("Couldn't load the transcript"), (e as Error).message, 'error');
   }
 }
 
@@ -819,7 +868,7 @@ export async function sendMessage(chatId: string, textOverride?: string) {
     if (st?.loaded) set({ msgs: { ...get().msgs, [chatId]: { ...st, list: upsertMsg(st.list, msg) } } });
   } catch (e) {
     set({ drafts: { ...get().drafts, [chatId]: d } });
-    toast('Send failed', (e as Error).message, 'error');
+    toast(tr('Send failed'), (e as Error).message, 'error');
   }
 }
 
@@ -931,6 +980,57 @@ export function openFileInEditor(projectId: string, path: string, line?: number)
 /** Opens a terminal (in the active chat's project) running a command, e.g. `claude auth login`. */
 export function requestTerminal(command: string) {
   set({ terminalRequest: { command, nonce: Date.now() }, view: 'chat', computer: withTab({ ...get().computer, open: true }, 'terminal'), mobilePane: 'computer' });
+}
+
+/**
+ * The guide's step is kept in the browser, as choosing a language in it loads the page again; with
+ * "again:" before it when it was asked for in Settings, by someone who is done with it.
+ */
+const AGAIN = 'again:';
+
+/** Where the guide opens with the page: where it was, or at its start on a new installation; null when there is none to show. */
+function guideAtStart(done: boolean): GuideStep | null {
+  let saved = '';
+  try {
+    saved = localStorage.getItem(LS_GUIDE) ?? '';
+  } catch {
+    /* storage blocked */
+  }
+  // Finished or skipped meanwhile, here or on another device.
+  if (done && !saved.startsWith(AGAIN)) return null;
+  return GUIDE_STEPS.find((s) => s === saved.replace(AGAIN, '')) ?? (done ? null : 'welcome');
+}
+
+/** The guide once the server's settings are here: over, when it was finished on another device meanwhile. */
+function guideAfter(now: PublicSettings, before: Pick<AppState, 'guide' | 'settings'>): GuideStep | null {
+  if (!now.guideDone || before.settings.guideDone || !before.guide) return before.guide;
+  setGuide(null);
+  return null;
+}
+
+export function setGuide(step: GuideStep | null) {
+  set({ guide: step });
+  try {
+    if (step) localStorage.setItem(LS_GUIDE, (get().settings.guideDone ? AGAIN : '') + step);
+    else localStorage.removeItem(LS_GUIDE);
+  } catch {
+    /* storage blocked */
+  }
+}
+
+/** The guide was finished or skipped: it does not come by itself again, on any device. */
+export function endGuide() {
+  setGuide(null);
+  if (get().settings.guideDone) return;
+  set((s) => ({ settings: { ...s.settings, guideDone: true } }));
+  // (Not saved: it is shown again the next time the page is opened, which is no harm.)
+  api.updateSettings({ guideDone: true }).catch(() => {});
+}
+
+/** Shows the guide again from its start. */
+export function showGuide() {
+  set({ view: 'chat' });
+  setGuide('welcome');
 }
 
 export function openModal(modal: AppState['modal']) {

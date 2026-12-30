@@ -3,6 +3,7 @@ import { Marked, type Tokens } from 'marked';
 import { type KeyboardEvent, type MouseEvent, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { type CodeBlock, escapeHtml, Highlights } from '../highlight';
+import { tr } from '../i18n';
 import { type FileRef, parseFileHref, parseFileRef } from '../peek';
 import { useKnownFiles } from '../projectFiles';
 import { openFileInEditor } from '../store';
@@ -28,7 +29,7 @@ const md = new Marked({
     code(token: Tokens.Code) {
       const lang = (token.lang || '').trim().split(/\s+/)[0];
       const mark = drawing ? ` ${MARK}="${drawing.push({ text: token.text, lang }) - 1}"` : '';
-      return `<div class="code-block"><div class="code-head"><span>${escapeHtml(lang || 'code')}</span><button class="code-copy" type="button">Copy</button></div><pre><code class="hljs"${mark}>${escapeHtml(token.text)}</code></pre></div>`;
+      return `<div class="code-block"><div class="code-head"><span>${escapeHtml(lang || tr('code'))}</span><button class="code-copy" type="button">${tr('Copy')}</button></div><pre><code class="hljs"${mark}>${escapeHtml(token.text)}</code></pre></div>`;
     },
     link(token: Tokens.Link) {
       const text = this.parser.parseInline(token.tokens);
@@ -108,7 +109,7 @@ function markRef(el: Element, cls: string) {
   el.setAttribute('role', 'button');
   el.setAttribute('tabindex', '0');
   el.setAttribute('aria-expanded', 'false');
-  el.setAttribute('title', 'Peek at the file (Ctrl+click opens it in the editor)');
+  el.setAttribute('title', tr('Peek at the file (Ctrl+click opens it in the editor)'));
 }
 
 interface Files {
@@ -266,8 +267,8 @@ export const Markdown = memo(function Markdown({
     if (t.classList.contains('code-copy')) {
       const code = t.closest('.code-block')?.querySelector('code')?.textContent || '';
       void copyText(code).then(() => {
-        t.textContent = 'Copied';
-        setTimeout(() => (t.textContent = 'Copy'), 1200);
+        t.textContent = tr('Copied');
+        setTimeout(() => (t.textContent = tr('Copy')), 1200);
       });
       return;
     }

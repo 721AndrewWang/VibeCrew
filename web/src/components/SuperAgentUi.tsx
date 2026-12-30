@@ -4,6 +4,7 @@
 
 import { AlertTriangle, Network, Radio, RefreshCw, ShieldCheck, Workflow } from 'lucide-react';
 import { cloneElement, isValidElement, type ReactElement, type ReactNode, useId } from 'react';
+import { tr } from '../i18n';
 import { openModal, setView } from '../store';
 import { fmtCost, PART, type PartId, partAnchor, type StatusInfo, TONE_CLASS } from '../superagent';
 import { cx } from '../utils';
@@ -46,7 +47,7 @@ export function EmptyState({ icon, title, children, action, compact }: { icon?: 
   );
 }
 
-export function LoadingState({ label = 'Loading…', compact }: { label?: string; compact?: boolean }) {
+export function LoadingState({ label = tr('Loading…'), compact }: { label?: string; compact?: boolean }) {
   return (
     <div className={cx('sa-state sa-loading', compact && 'compact')} role="status" aria-live="polite">
       <span className="spinner" aria-hidden /> <span>{label}</span>
@@ -61,7 +62,7 @@ export function ErrorState({ message, onRetry, compact }: { message: string; onR
       <span>{message}</span>
       {onRetry && (
         <button className="btn ghost sm" onClick={onRetry}>
-          <RefreshCw size={13} /> Try again
+          <RefreshCw size={13} /> {tr('Try again')}
         </button>
       )}
     </div>
@@ -92,10 +93,10 @@ export function OffNotice({ part, children }: { part: PartId; children: ReactNod
   return (
     <div className="notice sa-off" data-part={part}>
       <span>
-        <b>{p.name} is off.</b> {children}
+        <b>{tr('{name} is off.', { name: p.name })}</b> {children}
       </span>
       <button className="btn ghost sm" onClick={() => goToPart(part)}>
-        Turn it on
+        {tr('Turn it on')}
       </button>
     </div>
   );
@@ -104,15 +105,20 @@ export function OffNotice({ part, children }: { part: PartId; children: ReactNod
 /** A Trigger id as a link: it opens the Trigger with its Thread and neighbours. */
 export function TriggerLink({ id, children }: { id: string; children?: ReactNode }) {
   return (
-    <button className="link-btn sa-trigger-link" onClick={() => openModal({ kind: 'trigger', triggerId: id })} aria-label={`Open Trigger ${id}`} title="Open the Trigger that started this">
+    <button
+      className="link-btn sa-trigger-link"
+      onClick={() => openModal({ kind: 'trigger', triggerId: id })}
+      aria-label={tr('Open Trigger {id}', { id })}
+      title={tr('Open the Trigger that started this')}
+    >
       {children ?? <span className="mono">{id}</span>}
     </button>
   );
 }
 
-export function Cost({ usd, label = 'spent so far' }: { usd: number | undefined; label?: string }) {
+export function Cost({ usd, title = tr('Model spend spent so far') }: { usd: number | undefined; title?: string }) {
   return (
-    <span className="sa-cost" title={`Model spend ${label}`}>
+    <span className="sa-cost" title={title}>
       {fmtCost(usd)}
     </span>
   );
@@ -121,19 +127,23 @@ export function Cost({ usd, label = 'spent so far' }: { usd: number | undefined;
 const PRIMER: { icon: typeof Radio; name: string; text: string }[] = [
   {
     icon: Radio,
-    name: 'Triggers',
-    text: 'Everything that happens (your messages, routine runs, test results, console errors, GitHub events) becomes a Trigger on a Thread of related ones. Rules in code settle most of them; a cheap model judges the rest against your policies.',
+    name: tr('Triggers'),
+    text: tr(
+      'Everything that happens (your messages, routine runs, test results, console errors, GitHub events) becomes a Trigger on a Thread of related ones. Rules in code settle most of them; a cheap model judges the rest against your policies.',
+    ),
   },
-  { icon: Network, name: 'Router', text: 'One per group chat. It reads what needs a decision, answers you in a few words and hands tasks to Workers. It never runs commands itself.' },
+  { icon: Network, name: tr('Router'), text: tr('One per group chat. It reads what needs a decision, answers you in a few words and hands tasks to Workers. It never runs commands itself.') },
   {
     icon: Workflow,
-    name: 'Workers',
-    text: 'One task each, in its own session and git worktree, as one of the chat’s members. They report to the Router and their work is merged into the chat’s branch; you can watch or stop any of them.',
+    name: tr('Workers'),
+    text: tr(
+      'One task each, in its own session and git worktree, as one of the chat’s members. They report to the Router and their work is merged into the chat’s branch; you can watch or stop any of them.',
+    ),
   },
   {
     icon: ShieldCheck,
-    name: 'Watchdog',
-    text: 'A timer outside the chats that notices stuck or failing work and steps in within hard limits. Anything sent in your name waits as a draft until you approve it.',
+    name: tr('Watchdog'),
+    text: tr('A timer outside the chats that notices stuck or failing work and steps in within hard limits. Anything sent in your name waits as a draft until you approve it.'),
   },
 ];
 

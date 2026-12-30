@@ -2,6 +2,7 @@ import { Save, SlidersHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import type { PermissionLevel } from '../../../../../shared/types';
 import { api } from '../../../api';
+import { tr } from '../../../i18n';
 import { toast, useStore } from '../../../store';
 import { PERMISSION_INFO } from '../../../utils';
 import { ModelPicker } from '../bot-editor/ModelPicker';
@@ -47,24 +48,24 @@ export function DefaultsSection() {
       useStore.setState({ settings: r.settings });
       setMaxHops(r.settings.maxHops);
       setProjectsRoot(r.settings.projectsRoot);
-      toast('Defaults saved', undefined, 'success');
+      toast(tr('Defaults saved'), undefined, 'success');
     } catch (e) {
-      toast('Save failed', (e as Error).message, 'error');
+      toast(tr('Save failed'), (e as Error).message, 'error');
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Section icon={<SlidersHorizontal size={18} />} title="Defaults">
+    <Section icon={<SlidersHorizontal size={18} />} title={tr('Defaults')}>
       <div className="form-grid">
         <div className="field">
-          <label>Default model</label>
+          <label>{tr('Default model')}</label>
           <ModelPicker value={defaultModel} onChange={setDefaultModel} />
-          <div className="hint">Used when a bot doesn't set its own model</div>
+          <div className="hint">{tr("Used when a bot doesn't set its own model")}</div>
         </div>
         <div className="field">
-          <label>Default permission for new bots</label>
+          <label>{tr('Default permission for new bots')}</label>
           <select className="select" value={defaultPermission} onChange={(e) => setDefaultPermission(e.target.value as PermissionLevel)}>
             {(Object.keys(PERMISSION_INFO) as PermissionLevel[]).map((k) => (
               <option key={k} value={k}>
@@ -75,44 +76,47 @@ export function DefaultsSection() {
           <div className="hint">{PERMISSION_INFO[defaultPermission].desc}</div>
         </div>
         <div className="field">
-          <label>Auto hand-off limit</label>
+          <label>{tr('Auto hand-off limit')}</label>
           <input className="input num-input" type="number" min={0} max={30} value={maxHops} onChange={(e) => setMaxHops(Number(e.target.value))} />
-          <div className="hint">Max times bots can @ each other in a group chat, to prevent endless loops</div>
+          <div className="hint">{tr('Max times bots can @ each other in a group chat, to prevent endless loops')}</div>
         </div>
         <div className="field">
-          <label>Start a new session above this context (k tokens)</label>
+          <label>{tr('Start a new session above this context (k tokens)')}</label>
           <input className="input num-input" type="number" min={0} step={10} value={rotateK} onChange={(e) => setRotateK(Number(e.target.value))} />
           <div className="hint">
-            A resumed session rereads the whole history on every call, so long chats get pricier. Above this size, the next turn starts a new session that carries the last 12 messages. A new session
-            itself is about 40k. Set 0 to never switch.
+            {tr(
+              'A resumed session rereads the whole history on every call, so long chats get pricier. Above this size, the next turn starts a new session that carries the last 12 messages. A new session itself is about 40k. Set 0 to never switch.',
+            )}
           </div>
         </div>
         <div className="field">
-          <label>Ask to wrap up above this context in one turn (k tokens)</label>
+          <label>{tr('Ask to wrap up above this context in one turn (k tokens)')}</label>
           <input className="input num-input" type="number" min={0} step={10} value={wrapUpK} onChange={(e) => setWrapUpK(Number(e.target.value))} />
           <div className="hint">
-            Every tool call in a turn rereads the whole context, so long tasks get pricier. Above this size, the bot is told to wrap up after its current step: note what's done and what's left, hand
-            back, and continue in a new session next turn. Set 0 to never remind.
+            {tr(
+              "Every tool call in a turn rereads the whole context, so long tasks get pricier. Above this size, the bot is told to wrap up after its current step: note what's done and what's left, hand back, and continue in a new session next turn. Set 0 to never remind.",
+            )}
           </div>
         </div>
         <div className="field">
-          <label>Projects folder</label>
+          <label>{tr('Projects folder')}</label>
           <input className="input mono" value={projectsRoot} placeholder="~/CrewProjects" onChange={(e) => setProjectsRoot(e.target.value)} />
-          <div className="hint">New projects go here</div>
+          <div className="hint">{tr('New projects go here')}</div>
         </div>
         <div className="field span-all">
-          <label>Forbidden actions</label>
-          <textarea className="input mono" rows={3} value={denyRules} placeholder={'One per line, e.g.\nBash(*prod-server*)\nBash(rm -rf /*)'} onChange={(e) => setDenyRules(e.target.value)} />
+          <label>{tr('Forbidden actions')}</label>
+          <textarea className="input mono" rows={3} value={denyRules} placeholder={tr('One per line, e.g.\nBash(*prod-server*)\nBash(rm -rf /*)')} onChange={(e) => setDenyRules(e.target.value)} />
           <div className="hint">
-            Always denied for every bot and project in any permission mode, even "Full auto". Same syntax as "Always ask"; * matches anything. This matches command text, so it only guards against
-            mistakes. The sandbox below is what actually blocks network access.
+            {tr(
+              'Always denied for every bot and project in any permission mode, even "Full auto". Same syntax as "Always ask"; * matches anything. This matches command text, so it only guards against mistakes. The sandbox below is what actually blocks network access.',
+            )}
           </div>
         </div>
       </div>
       <div className="row">
         <span className="spacer" />
         <button className="btn primary" disabled={saving || !dirty} onClick={save}>
-          {saving ? <span className="spinner" /> : <Save size={14} />} Save
+          {saving ? <span className="spinner" /> : <Save size={14} />} {tr('Save')}
         </button>
       </div>
     </Section>
