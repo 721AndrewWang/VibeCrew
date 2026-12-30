@@ -2,6 +2,7 @@ import { CaseSensitive, ChevronRight, Regex, WholeWord } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Project } from '../../../../shared/types';
 import { ApiError, api, type SearchResult } from '../../api';
+import { fromServer, tr, trn } from '../../i18n';
 import { openFileInEditor, useStore } from '../../store';
 import { cx } from '../../utils';
 
@@ -64,7 +65,7 @@ export function SearchView({ project, active, focus }: { project: Project; activ
       .catch((e) => {
         if (seq.current !== n || ctl.signal.aborted) return;
         setResult(null);
-        setError(e instanceof ApiError ? e.message : `Search failed: ${(e as Error).message}`);
+        setError(e instanceof ApiError ? fromServer(e.message) : tr('Search failed: {error}', { error: (e as Error).message }));
       })
       .finally(() => {
         if (seq.current !== n) return;
@@ -113,6 +114,8 @@ export function SearchView({ project, active, focus }: { project: Project; activ
   );
 
   const count = result?.files.reduce((n, f) => n + f.matches.length, 0) ?? 0;
+  /** The count as shown: "200+" when the search stopped before it had them all. */
+  const found = `${count}${result?.truncated ? '+' : ''}`;
   const toggle = (on: boolean, set: (v: boolean) => void, label: string, Icon: typeof Regex) => (
     <button type="button" className={cx('search-opt', on && 'on')} aria-pressed={on} title={label} aria-label={label} onClick={() => set(!on)}>
       <Icon size={15} />
@@ -125,8 +128,8 @@ export function SearchView({ project, active, focus }: { project: Project; activ
         <input
           ref={input}
           className="search-input"
-          placeholder="Search"
-          aria-label="Search the project"
+          placeholder={tr('Search')}
+          aria-label={tr('Search the project')}
           value={query}
           spellCheck={false}
           onChange={(e) => setQuery(e.target.value)}
@@ -137,16 +140,20 @@ export function SearchView({ project, active, focus }: { project: Project; activ
             }
           }}
         />
-        {toggle(matchCase, setMatchCase, 'Match case', CaseSensitive)}
-        {toggle(wholeWord, setWholeWord, 'Match whole word', WholeWord)}
-        {toggle(regex, setRegex, 'Use regular expression', Regex)}
+        {toggle(matchCase, setMatchCase, tr('Match case'), CaseSensitive)}
+        {toggle(wholeWord, setWholeWord, tr('Match whole word'), WholeWord)}
+        {toggle(regex, setRegex, tr('Use regular expression'), Regex)}
       </div>
       {error ? (
         <div className="search-note error">{error}</div>
       ) : query && result ? (
         <div className="search-note">
-          {count === 0 ? 'No results.' : `${count}${result.truncated ? '+' : ''} result${count === 1 ? '' : 's'} in ${result.files.length} file${result.files.length === 1 ? '' : 's'}`}
-          {result.truncated && ' (stopped early: narrow the search to see all)'}
+          {count === 0
+            ? tr('No results.')
+            : result.files.length === 1
+              ? trn(count, '{found} result in 1 file', '{found} results in 1 file', { found })
+              : trn(count, '{found} result in {files} files', '{found} results in {files} files', { found, files: result.files.length })}
+          {result.truncated && ` ${tr('(stopped early: narrow the search to see all)')}`}
           {busy && <span className="spinner" />}
         </div>
       ) : query && busy ? (
@@ -154,7 +161,7 @@ export function SearchView({ project, active, focus }: { project: Project; activ
           <span className="spinner" />
         </div>
       ) : null}
-      <div className="search-results" role="tree" aria-label="Search results">
+      <div className="search-results" role="tree" aria-label={tr('Search results')}>
         {result?.files.map((f) => {
           const open = !folded.has(f.path);
           const slash = f.path.lastIndexOf('/');

@@ -19,8 +19,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { WORKER_ACTIVE } from '../../../shared/status';
 import type { Chat } from '../../../shared/types';
 import { api } from '../api';
+import { builtIn, tr, trn, trx } from '../i18n';
 import { chatProjectId, listProjects, loadMessages, openModal, requestTerminal, setComputer, setDraft, setView, toast, useStore } from '../store';
-import { cx, fmtDay, isSameDay, statusLabel } from '../utils';
+import { chatTitle, cx, fmtDay, isSameDay, statusLabel } from '../utils';
 import { closeWorkspace, enableWorkspace, showWorkspaceChanges } from '../workspace';
 import { Composer } from './Composer';
 import { ComputerPane } from './computer/ComputerPane';
@@ -36,13 +37,13 @@ import { WorkersBar } from './WorkersBar';
 async function switchProject(chat: Chat, projectId: string | null) {
   if (chat.workspaceId) {
     const ok = await confirmDialog({
-      title: 'Switch project?',
-      body: "This chat's isolated workspace belongs to the current project and will be closed when you switch. Unmerged changes stay on its branch.",
-      ok: 'Switch',
+      title: tr('Switch project?'),
+      body: tr("This chat's isolated workspace belongs to the current project and will be closed when you switch. Unmerged changes stay on its branch."),
+      ok: tr('Switch'),
     });
     if (!ok) return;
   }
-  await api.updateChat(chat.id, { projectId }).catch((e) => toast('Switch failed', e.message, 'error'));
+  await api.updateChat(chat.id, { projectId }).catch((e) => toast(tr('Switch failed'), e.message, 'error'));
 }
 
 function ProjectPicker({ chat }: { chat: Chat }) {
@@ -50,10 +51,10 @@ function ProjectPicker({ chat }: { chat: Chat }) {
   const project = chat.projectId ? projects[chat.projectId] : null;
   const ws = chat.workspaceId ? projects[chat.workspaceId]?.workspace : undefined;
   const items = (): MenuItem[] => [
-    { heading: 'Switch project' },
+    { heading: tr('Switch project') },
     ...listProjects(projects).map((p) => ({
       label: p.name,
-      hint: p.id === chat.projectId ? 'Current' : p.framework,
+      hint: p.id === chat.projectId ? tr('Current') : builtIn('frameworks', p.framework),
       icon: <FolderGit2 size={15} />,
       onClick: () => {
         if (p.id !== chat.projectId) void switchProject(chat, p.id);
@@ -63,21 +64,25 @@ function ProjectPicker({ chat }: { chat: Chat }) {
       ? ws
         ? [
             { separator: true },
-            { heading: `Isolated workspace · ${ws.branch}` },
-            { label: 'View changes / merge', icon: <GitMerge size={15} />, onClick: showWorkspaceChanges },
-            { label: 'Close isolated workspace…', icon: <LogOut size={15} />, onClick: () => void closeWorkspace(chat) },
+            { heading: tr('Isolated workspace · {branch}', { branch: ws.branch }) },
+            { label: tr('View changes / merge'), icon: <GitMerge size={15} />, onClick: showWorkspaceChanges },
+            { label: tr('Close isolated workspace…'), icon: <LogOut size={15} />, onClick: () => void closeWorkspace(chat) },
           ]
-        : [{ separator: true }, { label: 'Work on a separate branch…', hint: 'Creates a Git branch', icon: <GitBranch size={15} />, onClick: () => void enableWorkspace(chat) }]
+        : [{ separator: true }, { label: tr('Work on a separate branch…'), hint: tr('Creates a Git branch'), icon: <GitBranch size={15} />, onClick: () => void enableWorkspace(chat) }]
       : []),
     { separator: true },
-    { label: 'New / open project…', icon: <FolderPlus size={15} />, onClick: () => openModal({ kind: 'newProject' }) },
-    ...(project ? [{ label: 'Unlink', icon: <Unlink size={15} />, onClick: () => void switchProject(chat, null) }] : []),
+    { label: tr('New / open project…'), icon: <FolderPlus size={15} />, onClick: () => openModal({ kind: 'newProject' }) },
+    ...(project ? [{ label: tr('Unlink'), icon: <Unlink size={15} />, onClick: () => void switchProject(chat, null) }] : []),
   ];
-  const title = !project ? 'Link a project' : ws ? `${project.path}\nIsolated workspace: branch ${ws.branch} (from ${ws.baseBranch})` : project.path;
+  const title = !project
+    ? tr('Link a project')
+    : ws
+      ? tr('{path}\nIsolated workspace: branch {branch} (from {baseBranch})', { path: project.path, branch: ws.branch, baseBranch: ws.baseBranch })
+      : project.path;
   return (
     <MenuButton className={cx('project-pill', !project && 'none', ws && 'isolated')} items={items} align="right" title={title}>
       {ws ? <GitBranch size={14} /> : <FolderGit2 size={14} />}
-      <span>{project ? project.name : 'No project'}</span>
+      <span>{project ? project.name : tr('No project')}</span>
       {ws && <span className="pill-branch">{ws.branch}</span>}
     </MenuButton>
   );
@@ -97,29 +102,32 @@ function ChatHeader({ chat }: { chat: Chat }) {
     const ws = Object.values(s.workers).filter((w) => w.chatId === chat.id && WORKER_ACTIVE.has(w.status));
     if (!thinking && !ws.length) return '';
     const waiting = ws.some((w) => w.status === 'waiting');
-    return [thinking ? 'Router thinking…' : '', ws.length ? `${ws.length} Worker${ws.length === 1 ? '' : 's'} ${waiting ? 'waiting for you' : 'working'}` : ''].filter(Boolean).join(' · ');
+    const workers = waiting ? trn(ws.length, '1 Worker waiting for you', '{n} Workers waiting for you') : trn(ws.length, '1 Worker working', '{n} Workers working');
+    return [thinking ? tr('Router thinking…') : '', ws.length ? workers : ''].filter(Boolean).join(' · ');
   });
   return (
     <header className="chat-head">
-      <button className="icon-btn mobile-back" onClick={() => useStore.setState({ mobilePane: 'list' })} aria-label="Back">
+      <button className="icon-btn mobile-back" onClick={() => useStore.setState({ mobilePane: 'list' })} aria-label={tr('Back')}>
         <ChevronLeft size={20} />
       </button>
       <button className="ch-who" onClick={() => (dm ? openModal({ kind: 'botEditor', botId: dm.id }) : openModal({ kind: 'chatSettings', chatId: chat.id }))}>
         {dm ? <Avatar bot={dm} size={34} status={st} /> : <GroupAvatar bots={members} size={34} />}
         <div className="ch-text">
-          <div className="ch-title">{chat.title}</div>
+          <div className="ch-title">{chatTitle(chat)}</div>
           <div className="ch-sub">
             {dm ? (
               st && st.state !== 'idle' && st.chatId === chat.id ? (
                 <span className={cx('ch-status', statusLabel(st).tone)}>{statusLabel(st).text}</span>
               ) : (
-                dm.title
+                builtIn('bots', dm.title)
               )
             ) : layers ? (
               <span className="ch-status busy">{layers}</span>
             ) : busy.length ? (
               <span className="ch-status busy">
-                {busy.map((b) => b.name).join(', ')} {busy.some((b) => statuses[b.id]?.state === 'waiting') ? 'waiting for you' : 'working…'}
+                {busy.some((b) => statuses[b.id]?.state === 'waiting')
+                  ? tr('{names} waiting for you', { names: busy.map((b) => b.name).join(', ') })
+                  : tr('{names} working…', { names: busy.map((b) => b.name).join(', ') })}
               </span>
             ) : (
               <>
@@ -133,13 +141,13 @@ function ChatHeader({ chat }: { chat: Chat }) {
       <ProjectPicker chat={chat} />
       <button
         className="icon-btn"
-        title="Start new topic (bots forget earlier context)"
+        title={tr('Start new topic (bots forget earlier context)')}
         onClick={async () => {
           if (
             await confirmDialog({
-              title: 'Start new topic?',
-              body: "Bots will forget this chat's earlier context (the chat history is kept). Do this when switching to an unrelated task: replies get faster and use less.",
-              ok: 'Start new topic',
+              title: tr('Start new topic?'),
+              body: tr("Bots will forget this chat's earlier context (the chat history is kept). Do this when switching to an unrelated task: replies get faster and use less."),
+              ok: tr('Start new topic'),
             })
           )
             void api.reset(chat.id);
@@ -147,15 +155,18 @@ function ChatHeader({ chat }: { chat: Chat }) {
       >
         <RotateCcw size={17} />
       </button>
-      <button className="icon-btn only-mobile" title="Computer" onClick={() => useStore.setState({ mobilePane: 'computer' })}>
+      <button className="icon-btn only-mobile" title={tr('Computer')} onClick={() => useStore.setState({ mobilePane: 'computer' })}>
         <Monitor size={18} />
       </button>
-      <button className="icon-btn hide-mobile" title={computerOpen ? 'Hide computer panel' : 'Show computer panel'} onClick={() => setComputer({ open: !computerOpen })}>
+      <button className="icon-btn hide-mobile" title={computerOpen ? tr('Hide computer panel') : tr('Show computer panel')} onClick={() => setComputer({ open: !computerOpen })}>
         {computerOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
       </button>
       <MenuButton
         align="right"
-        items={() => [...(dm ? [{ label: `${dm.name} settings`, icon: <Settings2 size={15} />, onClick: () => openModal({ kind: 'botEditor', botId: dm.id }) }] : []), ...chatMenuItems(chat)]}
+        items={() => [
+          ...(dm ? [{ label: tr('{name} settings', { name: dm.name }), icon: <Settings2 size={15} />, onClick: () => openModal({ kind: 'botEditor', botId: dm.id }) }] : []),
+          ...chatMenuItems(chat),
+        ]}
       >
         <MoreHorizontal size={18} />
       </MenuButton>
@@ -169,51 +180,51 @@ function AuthBanner() {
   if (auth.ready || !auth.checkedAt) return null;
   return (
     <div className="auth-banner">
-      <b>Bots can't work yet:</b>
-      {!auth.cliFound ? (
-        <>
-          Claude Code not found. Install it in a terminal first: <code>npm i -g @anthropic-ai/claude-code</code>
-        </>
-      ) : settings.authMode === 'api-key' ? (
-        <>API key is not set.</>
-      ) : settings.authMode === 'provider' ? (
-        <>The model provider isn't fully set up (missing URL, key, or model name).</>
-      ) : (
-        <>Claude Code on this machine isn't signed in. You can also switch to an API key or another model provider (DeepSeek, Kimi, Zhipu GLM…) in Settings.</>
-      )}
+      <b>{tr("Bots can't work yet:")}</b>
+      {!auth.cliFound
+        ? trx('Claude Code not found. Install it in a terminal first: {command}', { command: <code>npm i -g @anthropic-ai/claude-code</code> })
+        : settings.authMode === 'api-key'
+          ? tr('API key is not set.')
+          : settings.authMode === 'provider'
+            ? tr("The model provider isn't fully set up (missing URL, key, or model name).")
+            : tr("Claude Code on this machine isn't signed in. You can also switch to an API key or another model provider (DeepSeek, Kimi, Zhipu GLM…) in Settings.")}
       <span className="spacer" />
       {auth.cliFound && settings.authMode === 'claude-code' && (
         <button className="btn sm" onClick={() => requestTerminal('claude auth login')}>
-          Sign in via terminal
+          {tr('Sign in via terminal')}
         </button>
       )}
       <button className="btn sm" onClick={() => setView('settings')}>
-        Settings
+        {tr('Settings')}
       </button>
       <button
         className="btn sm ghost"
         onClick={async () => {
           const a = await api.auth(true);
           useStore.setState({ auth: a });
-          toast(a.ready ? 'Model connected' : 'Not connected yet', a.ready ? 'Bots can start working now' : 'Finish signing in or setup, then click "Check again"', a.ready ? 'success' : 'warn');
+          toast(
+            a.ready ? tr('Model connected') : tr('Not connected yet'),
+            a.ready ? tr('Bots can start working now') : tr('Finish signing in or setup, then click "Check again"'),
+            a.ready ? 'success' : 'warn',
+          );
         }}
       >
-        Check again
+        {tr('Check again')}
       </button>
     </div>
   );
 }
 
 const SUGGESTIONS: Record<string, string[]> = {
-  group: ['Build a landing page for a coffee shop with a menu, locations, and reservations', 'Review the current page and list the top 3 things to improve', '/responsive', '/polish'],
-  chief: ['Plan a personal portfolio site and assign the work to the team', 'How is the project going? What should we do next?'],
-  pixel: ['Give the home page a modern dark look', '/landing a Pomodoro timer app', '/component a searchable dropdown select', '/responsive'],
-  forge: ['Add a backend endpoint for a contact form', 'Convert the project to Vite + React + TypeScript'],
-  probe: ['Click through the main flows and look for bugs', '/fix-console', '/e2e what happens when the home page buttons are clicked'],
-  lens: ['/review', 'Check recent changes for security issues'],
-  muse: ['Design a more refined color palette and typography for this page', '/polish'],
-  quill: ['/seo', 'Rewrite the home page copy to be tighter and punchier'],
-  default: ['/explain', 'Build a simple to-do list page', '/fix-console'],
+  group: [tr('Build a landing page for a coffee shop with a menu, locations, and reservations'), tr('Review the current page and list the top 3 things to improve'), '/responsive', '/polish'],
+  chief: [tr('Plan a personal portfolio site and assign the work to the team'), tr('How is the project going? What should we do next?')],
+  pixel: [tr('Give the home page a modern dark look'), tr('/landing a Pomodoro timer app'), tr('/component a searchable dropdown select'), '/responsive'],
+  forge: [tr('Add a backend endpoint for a contact form'), tr('Convert the project to Vite + React + TypeScript')],
+  probe: [tr('Click through the main flows and look for bugs'), '/fix-console', tr('/e2e what happens when the home page buttons are clicked')],
+  lens: ['/review', tr('Check recent changes for security issues')],
+  muse: [tr('Design a more refined color palette and typography for this page'), '/polish'],
+  quill: ['/seo', tr('Rewrite the home page copy to be tighter and punchier')],
+  default: ['/explain', tr('Build a simple to-do list page'), '/fix-console'],
 };
 
 function EmptyChat({ chat }: { chat: Chat }) {
@@ -224,8 +235,15 @@ function EmptyChat({ chat }: { chat: Chat }) {
   return (
     <div className="chat-empty">
       {dm ? <Avatar bot={dm} size={64} /> : <GroupAvatar bots={members} size={64} />}
-      <h3>{dm ? dm.name : chat.title}</h3>
-      <p>{dm ? dm.title : `${members.map((b) => b.name).join(', ')} · ${bots[chat.leadBotId || '']?.name || members[0]?.name} replies when no one is @mentioned`}</p>
+      <h3>{dm ? dm.name : chatTitle(chat)}</h3>
+      <p>
+        {dm
+          ? builtIn('bots', dm.title)
+          : tr('{names} · {lead} replies when no one is @mentioned', {
+              names: members.map((b) => b.name).join(', '),
+              lead: bots[chat.leadBotId || '']?.name || String(members[0]?.name),
+            })}
+      </p>
       <div className="suggestions">
         {list.map((s) => (
           <button key={s} className="suggestion" onClick={() => setDraft(chat.id, { text: s })}>
@@ -290,7 +308,7 @@ function MessageList({ chat }: { chat: Chat }) {
                 void loadMessages(chat.id, true);
               }}
             >
-              {st.loading ? 'Loading…' : 'Load earlier messages'}
+              {st.loading ? tr('Loading…') : tr('Load earlier messages')}
             </button>
           </div>
         )}
@@ -325,7 +343,7 @@ function MessageList({ chat }: { chat: Chat }) {
                 <Avatar bot={b} size={18} /> {b.name}
               </span>
             ))}
-            <span>Queued, up next…</span>
+            <span>{tr('Queued, up next…')}</span>
           </div>
         )}
       </div>
@@ -380,10 +398,10 @@ export function ChatView() {
         <div className="big">
           <Glyph emoji="💬" size={26} />
         </div>
-        <h3>Pick a chat</h3>
-        <p>Choose a bot or group chat on the left to get started.</p>
+        <h3>{tr('Pick a chat')}</h3>
+        <p>{tr('Choose a bot or group chat on the left to get started.')}</p>
         <button className="btn primary" onClick={() => openModal({ kind: 'newGroup' })}>
-          New group chat
+          {tr('New group chat')}
         </button>
       </div>
     );

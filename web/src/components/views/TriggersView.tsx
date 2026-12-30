@@ -2,22 +2,23 @@ import { Bot as BotIcon, Clock, FilePen, GitMerge, GitPullRequest, MessageCircle
 import { useEffect, useMemo, useState } from 'react';
 import type { Thread, Trigger, TriggerDetail, TriggerList, TriggerSource } from '../../../../shared/types';
 import { api } from '../../api';
+import { fromServer, tr, trx } from '../../i18n';
 import { loadTriggers, openChat, useStore } from '../../store';
-import { fmtCost, TRIGGER_VERDICT } from '../../superagent';
+import { fmtCost, reasonOf, TRIGGER_VERDICT, threadTitle } from '../../superagent';
 import { cx, fmtRelative, fmtShort } from '../../utils';
 import { EmptyState, ErrorState, LoadingState, OffNotice, StatusBadge } from '../SuperAgentUi';
 import { Modal, useNow } from '../ui';
 import { PageHead } from './BotsView';
 
 const SOURCE_LABEL: Record<TriggerSource, string> = {
-  user: 'User message',
-  routine: 'Routine run',
-  turn: 'Turn result',
-  'outside-edit': 'Outside edit',
-  'preview-console': 'Console error',
-  landing: 'Worker merge',
-  job: 'Job result',
-  speculative: 'Speculative fix',
+  user: tr('User message'),
+  routine: tr('Routine run'),
+  turn: tr('Turn result'),
+  'outside-edit': tr('Outside edit'),
+  'preview-console': tr('Console error'),
+  landing: tr('Worker merge'),
+  job: tr('Job result'),
+  speculative: tr('Speculative fix'),
   github: 'GitHub',
 };
 
@@ -35,7 +36,9 @@ const SOURCE_ICON: Record<TriggerSource, typeof Radio> = {
 
 function VerdictBadge({ t }: { t: Trigger }) {
   const v = TRIGGER_VERDICT[t.filter.verdict];
-  return <StatusBadge status={{ ...v, label: `${v.label} · ${t.filter.stage}` }} title={`${t.filter.stage === 'fast' ? 'Fast path (rules)' : 'Slow path (cheap model)'}: ${t.filter.rule}`} />;
+  const fast = t.filter.stage === 'fast';
+  const rule = { rule: t.filter.rule };
+  return <StatusBadge status={{ ...v, label: `${v.label} · ${fast ? tr('fast') : tr('slow')}` }} title={fast ? tr('Fast path (rules): {rule}', rule) : tr('Slow path (cheap model): {rule}', rule)} />;
 }
 
 function SourceTag({ source }: { source: TriggerSource }) {
@@ -57,8 +60,8 @@ function TriggerRow({ t, thread, onOpen }: { t: Trigger; thread?: Thread; onOpen
       <span className="tr-main">
         <span className="tr-summary">{t.summary}</span>
         <span className="tr-meta muted">
-          {thread?.title || t.threadId} · {t.filter.reason}
-          {t.action ? ` · ${t.action}` : ''}
+          {(thread && threadTitle(thread)) || t.threadId} · {reasonOf(t)}
+          {t.action ? ` · ${fromServer(t.action)}` : ''}
         </span>
       </span>
       <VerdictBadge t={t} />
@@ -82,33 +85,40 @@ export function TriggerDialog({ id, onClose }: { id: string; onClose: () => void
       .catch((e) => setError((e as Error).message));
   }, [cur, attempt]);
   const t = d?.trigger;
+  const why = t && (t.action ? tr('{reason}. {action}.', { reason: reasonOf(t), action: fromServer(t.action) }) : reasonOf(t));
   const link = (x: Trigger) => (
     <button key={x.id} className="trigger-link" onClick={() => setCur(x.id)} disabled={x.id === cur}>
       <span className="mono">{x.id}</span> <span className="muted">{SOURCE_LABEL[x.source]}</span> {x.summary}
     </button>
   );
   return (
-    <Modal title={t ? SOURCE_LABEL[t.source] : 'Trigger'} icon={<Radio size={20} className="modal-icon" />} onClose={onClose} wide>
-      {error && <ErrorState message={`Couldn't load this Trigger: ${error}`} onRetry={() => setAttempt(attempt + 1)} />}
-      {!d && !error && <LoadingState label="Loading the Trigger…" />}
-      {t && d && (
+    <Modal title={t ? SOURCE_LABEL[t.source] : tr('Trigger')} icon={<Radio size={20} className="modal-icon" />} onClose={onClose} wide>
+      {error && <ErrorState message={tr("Couldn't load this Trigger: {error}", { error: fromServer(error) })} onRetry={() => setAttempt(attempt + 1)} />}
+      {!d && !error && <LoadingState label={tr('Loading the Trigger…')} />}
+      {t && d && why !== undefined && (
         <div className="trigger-detail">
           <div className="trigger-facts">
             <span className="mono">{t.id}</span>
             <span>{new Date(t.at).toLocaleString()}</span>
             <VerdictBadge t={t} />
-            {t.explicit && <span className="badge accent">Explicit request</span>}
+            {t.explicit && <span className="badge accent">{tr('Explicit request')}</span>}
           </div>
           <div className="tr-summary">{t.summary}</div>
           <div className="hint">
-            {t.filter.stage === 'fast' ? 'Rules' : `Cheap model (${t.filter.slow?.backend}, batch of ${t.filter.slow?.batch}, ${fmtCost(t.filter.slow?.costUsd)})`}: {t.filter.reason}
-            {t.action ? `. ${t.action}.` : ''}
+            {t.filter.stage === 'fast'
+              ? tr('Rules: {why}', { why })
+              : tr('Cheap model ({backend}, batch of {batch}, {cost}): {why}', {
+                  backend: `${t.filter.slow?.backend}`,
+                  batch: `${t.filter.slow?.batch}`,
+                  cost: fmtCost(t.filter.slow?.costUsd),
+                  why,
+                })}
           </div>
           <div className="trigger-facts">
             <span>
-              Thread <b>{d.thread?.title || t.threadId}</b> <span className="mono muted">{t.threadId}</span>
+              {trx('Thread {title}', { title: <b>{(d.thread && threadTitle(d.thread)) || t.threadId}</b> })} <span className="mono muted">{t.threadId}</span>
             </span>
-            {d.thread?.closedAt && <span className="muted">closed {fmtRelative(d.thread.closedAt)}</span>}
+            {d.thread?.closedAt && <span className="muted">{tr('closed {when}', { when: fmtRelative(d.thread.closedAt) })}</span>}
             {t.chatId && (
               <button
                 className="btn sm"
@@ -117,20 +127,20 @@ export function TriggerDialog({ id, onClose }: { id: string; onClose: () => void
                   openChat(t.chatId!);
                 }}
               >
-                <MessageCircle size={13} aria-hidden /> Open chat
+                <MessageCircle size={13} aria-hidden /> {tr('Open chat')}
               </button>
             )}
           </div>
           <pre className="trigger-payload">{d.detail}</pre>
           {d.related.length > 0 && (
             <div className="field">
-              <label>Related</label>
+              <label>{tr('Related')}</label>
               <div className="trigger-links">{d.related.map(link)}</div>
             </div>
           )}
           {d.recent.length > 1 && (
             <div className="field">
-              <label>Latest in this thread</label>
+              <label>{tr('Latest in this thread')}</label>
               <div className="trigger-links">{d.recent.map(link)}</div>
             </div>
           )}
@@ -170,30 +180,26 @@ export function TriggersView() {
   return (
     <div className="page">
       <div className="page-inner">
-        <PageHead title="Triggers" sub="Events Crew saw, the thread each one joined, and what the two-stage filter decided">
+        <PageHead title={tr('Triggers')} sub={tr('Events Crew saw, the thread each one joined, and what the two-stage filter decided')}>
           <button className="btn" onClick={refresh} disabled={refreshing}>
-            {refreshing ? <span className="spinner" aria-hidden /> : <RefreshCw size={14} aria-hidden />} Refresh
+            {refreshing ? <span className="spinner" aria-hidden /> : <RefreshCw size={14} aria-hidden />} {tr('Refresh')}
           </button>
         </PageHead>
-        {!enabled && <OffNotice part="triggers">No new events are recorded; the ones below are from before.</OffNotice>}
+        {!enabled && <OffNotice part="triggers">{tr('No new events are recorded; the ones below are from before.')}</OffNotice>}
         {stats && (
           <div className="routing-totals trigger-stats">
-            <span>
-              In the log <b>{stats.total}</b>
-            </span>
-            <span>Acted on {stats.act}</span>
-            {stats.direct > 0 && <span title="Went straight to the Workers subscribed to their thread, with no Router decision">Straight to Workers {stats.direct}</span>}
-            <span>Dropped {stats.drop}</span>
-            {stats.candidate > 0 && <span>Deciding {stats.candidate}</span>}
-            <span>
-              Model calls {stats.slowCalls} ({fmtCost(stats.slowCostUsd)})
-            </span>
+            <span>{trx('In the log {n}', { n: <b>{stats.total}</b> })}</span>
+            <span>{tr('Acted on {n}', { n: stats.act })}</span>
+            {stats.direct > 0 && <span title={tr('Went straight to the Workers subscribed to their thread, with no Router decision')}>{tr('Straight to Workers {n}', { n: stats.direct })}</span>}
+            <span>{tr('Dropped {n}', { n: stats.drop })}</span>
+            {stats.candidate > 0 && <span>{tr('Deciding {n}', { n: stats.candidate })}</span>}
+            <span>{tr('Model calls {n} ({cost})', { n: stats.slowCalls, cost: fmtCost(stats.slowCostUsd) })}</span>
           </div>
         )}
         <div className="trigger-filters">
-          <span className="segmented wrap" role="group" aria-label="Filter by source">
+          <span className="segmented wrap" role="group" aria-label={tr('Filter by source')}>
             <button className={cx(!source && 'on')} aria-pressed={!source} onClick={() => setSource('')}>
-              All
+              {tr('All')}
             </button>
             {(Object.keys(SOURCE_LABEL) as TriggerSource[]).map((s) => (
               <button key={s} className={cx(source === s && 'on')} aria-pressed={source === s} onClick={() => setSource(s)}>
@@ -201,9 +207,9 @@ export function TriggersView() {
               </button>
             ))}
           </span>
-          <span className="segmented" role="group" aria-label="Filter by verdict">
+          <span className="segmented" role="group" aria-label={tr('Filter by verdict')}>
             <button className={cx(!verdict && 'on')} aria-pressed={!verdict} onClick={() => setVerdict('')}>
-              Any
+              {tr('Any')}
             </button>
             {(Object.keys(TRIGGER_VERDICT) as Trigger['filter']['verdict'][]).map((v) => (
               <button key={v} className={cx(verdict === v && 'on')} aria-pressed={verdict === v} onClick={() => setVerdict(v)}>
@@ -213,12 +219,12 @@ export function TriggersView() {
           </span>
         </div>
         {!loaded ? (
-          <div className="card">{failed && !refreshing ? <ErrorState message="Couldn't load the Triggers." onRetry={refresh} /> : <LoadingState label="Loading Triggers…" />}</div>
+          <div className="card">{failed && !refreshing ? <ErrorState message={tr("Couldn't load the Triggers.")} onRetry={refresh} /> : <LoadingState label={tr('Loading Triggers…')} />}</div>
         ) : !shown.length ? (
           <div className="card">
             {list.length ? (
               <EmptyState
-                title="No Triggers match these filters"
+                title={tr('No Triggers match these filters')}
                 action={
                   <button
                     className="btn sm"
@@ -227,15 +233,15 @@ export function TriggersView() {
                       setVerdict('');
                     }}
                   >
-                    Show all
+                    {tr('Show all')}
                   </button>
                 }
               />
             ) : (
-              <EmptyState icon={<Radio size={18} />} title="No Triggers yet">
+              <EmptyState icon={<Radio size={18} />} title={tr('No Triggers yet')}>
                 {enabled
-                  ? 'Send a message, run a routine or edit a file: each event shows up here with the Thread it joined and what the filter decided.'
-                  : 'Turn on Triggers in Settings → Super-agent and events start showing up here.'}
+                  ? tr('Send a message, run a routine or edit a file: each event shows up here with the Thread it joined and what the filter decided.')
+                  : tr('Turn on Triggers in Settings → Super-agent and events start showing up here.')}
               </EmptyState>
             )}
           </div>

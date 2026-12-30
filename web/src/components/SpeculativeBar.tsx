@@ -6,6 +6,7 @@ import { FileDiff, GitMerge, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Speculation, SpeculativeSignal } from '../../../shared/types';
 import { api } from '../api';
+import { fromServer, tr, trn, trx } from '../i18n';
 import { toast, useStore } from '../store';
 import { fmtCost, SPECULATION_STATUS } from '../superagent';
 import { cx, fmtRelative } from '../utils';
@@ -14,9 +15,9 @@ import { ErrorState, LoadingState, StatusBadge, TriggerLink } from './SuperAgent
 import { Modal } from './ui';
 
 export const SIGNAL_LABEL: Record<SpeculativeSignal, string> = {
-  'failing-check': 'Failing check',
-  'console-error': 'Console error',
-  'bug-report': 'Bug report',
+  'failing-check': tr('Failing check'),
+  'console-error': tr('Console error'),
+  'bug-report': tr('Bug report'),
 };
 
 function DiffDialog({ sp, onClose }: { sp: Speculation; onClose: () => void }) {
@@ -29,16 +30,25 @@ function DiffDialog({ sp, onClose }: { sp: Speculation; onClose: () => void }) {
     );
   }, [sp.id]);
   return (
-    <Modal title="Speculative fix" icon={<FileDiff size={16} />} onClose={onClose} wide>
+    <Modal title={tr('Speculative fix')} icon={<FileDiff size={16} />} onClose={onClose} wide>
       <div className="muted spec-diff-head">
         {sp.summary}
         <br />
-        <code>
-          git diff {sp.base?.slice(0, 8)} {sp.head?.slice(0, 8)}
-        </code>
-        : exactly what Merge applies.
+        {trx('{command}: exactly what Merge applies.', {
+          command: (
+            <code>
+              git diff {sp.base?.slice(0, 8)} {sp.head?.slice(0, 8)}
+            </code>
+          ),
+        })}
       </div>
-      {error ? <ErrorState message={`Couldn't load the diff: ${error}`} /> : diff === null ? <LoadingState label="Loading the diff…" /> : <UnifiedDiff text={diff} />}
+      {error ? (
+        <ErrorState message={tr("Couldn't load the diff: {error}", { error: fromServer(error) })} />
+      ) : diff === null ? (
+        <LoadingState label={tr('Loading the diff…')} />
+      ) : (
+        <UnifiedDiff text={diff} />
+      )}
     </Modal>
   );
 }
@@ -64,7 +74,11 @@ function SpeculationCard({ sp, compact }: { sp: Speculation; compact?: boolean }
   const fix = (sp.files || []).filter((f) => !f.test);
   const tests = (sp.files || []).filter((f) => f.test);
   const lines = (sp.files || []).reduce((n, f) => n + f.added + f.removed, 0);
-  const where = target?.workspace ? `the chat's branch ${target.workspace.branch}` : target ? `the project folder ${target.path}` : 'the folder it was found in';
+  const where = target?.workspace
+    ? tr("the chat's branch {branch}", { branch: target.workspace.branch })
+    : target
+      ? tr('the project folder {path}', { path: target.path })
+      : tr('the folder it was found in');
   return (
     <div className={cx('draft-card spec-card', sp.status)} data-speculation={sp.id}>
       <div className="draft-head">
@@ -75,12 +89,13 @@ function SpeculationCard({ sp, compact }: { sp: Speculation; compact?: boolean }
         <StatusBadge status={SPECULATION_STATUS[sp.status]} />
       </div>
       <div className="muted draft-by">
-        Found in the background{bot ? ` as ${bot.name}` : ''} · {fmtRelative(sp.at)} · {fmtCost(sp.costUsd)} · started by <TriggerLink id={sp.triggerId} />
+        {bot ? tr('Found in the background as {name}', { name: bot.name }) : tr('Found in the background')} · {fmtRelative(sp.at)} · {fmtCost(sp.costUsd)} ·{' '}
+        {trx('started by {trigger}', { trigger: <TriggerLink id={sp.triggerId} /> })}
       </div>
       {sp.claim?.summary && <div>{sp.claim.summary}</div>}
       {!!fix.length && (
         <div className="spec-files">
-          <span className="muted">Fix:</span>{' '}
+          <span className="muted">{tr('Fix:')}</span>{' '}
           {fix.map((f) => (
             <code key={f.path}>
               {f.path} <span className="add">+{f.added}</span> <span className="del">−{f.removed}</span>
@@ -89,7 +104,7 @@ function SpeculationCard({ sp, compact }: { sp: Speculation; compact?: boolean }
           {!!tests.length && (
             <>
               {' '}
-              <span className="muted">Reproduction:</span>{' '}
+              <span className="muted">{tr('Reproduction:')}</span>{' '}
               {tests.map((f) => (
                 <code key={f.path}>{f.path}</code>
               ))}
@@ -99,35 +114,48 @@ function SpeculationCard({ sp, compact }: { sp: Speculation; compact?: boolean }
       )}
       {sp.checks?.after && sp.checks.before && (!compact || ready) && (
         <div className="muted">
-          Proof: <code>{sp.checkCommand}</code> fails without the fix (exit code {sp.checks.before.exitCode ?? '?'}) and passes with it.
+          {trx('Proof: {command} fails without the fix (exit code {code}) and passes with it.', {
+            command: <code>{sp.checkCommand}</code>,
+            code: sp.checks.before.exitCode ?? '?',
+          })}
         </div>
       )}
-      {sp.why && sp.status !== 'ready' && <div className="muted">{sp.why}</div>}
+      {sp.why && sp.status !== 'ready' && <div className="muted">{fromServer(sp.why)}</div>}
       {ready && (
         <div className="sa-effect" data-testid="speculation-effect">
-          <div className="sa-effect-title">When you merge</div>
+          <div className="sa-effect-title">{tr('When you merge')}</div>
           <ul>
             <li>
-              Applies exactly the diff ({lines} changed line{lines === 1 ? '' : 's'} in {(sp.files || []).length} file{(sp.files || []).length === 1 ? '' : 's'}, the reproduction included) to {where}.
-              Nothing is pushed.
+              {tr('Applies exactly the diff ({lines} in {files}, the reproduction included) to {where}. Nothing is pushed.', {
+                lines: trn(lines, '1 changed line', '{n} changed lines'),
+                files: trn((sp.files || []).length, '1 file', '{n} files'),
+                where,
+              })}
             </li>
             {sp.github && (
               <li>
-                A comment for pull request #{sp.github.number} in {sp.github.repo} is drafted too; it is posted only if you approve that draft.
+                {tr('A comment for pull request #{number} in {repo} is drafted too; it is posted only if you approve that draft.', {
+                  number: sp.github.number,
+                  repo: sp.github.repo,
+                })}
               </li>
             )}
             {sp.github?.push &&
               ('draftId' in sp.github.push ? (
                 <li data-testid="speculation-push">
-                  Or push it to the pull request: a draft runs <code>{`git push ${sp.github.push.remote} HEAD:refs/heads/${sp.github.push.branch}`}</code> from the fix's worktree, moving branch{' '}
-                  {sp.github.push.branch} on {sp.github.push.remote}. Nothing is pushed unless you approve that draft.
+                  {trx("Or push it to the pull request: a draft runs {command} from the fix's worktree, moving branch {branch} on {remote}. Nothing is pushed unless you approve that draft.", {
+                    command: <code>{`git push ${sp.github.push.remote} HEAD:refs/heads/${sp.github.push.branch}`}</code>,
+                    branch: sp.github.push.branch,
+                    remote: sp.github.push.remote,
+                  })}
                 </li>
               ) : (
-                <li data-testid="speculation-push">Pushing it to the pull request is not offered: {sp.github.push.refused}.</li>
+                <li data-testid="speculation-push">{tr('Pushing it to the pull request is not offered: {why}.', { why: fromServer(sp.github.push.refused) })}</li>
               ))}
             <li>
-              Discard instead: the fix and its throwaway worktree are deleted
-              {sp.draftId || (sp.github?.push && 'draftId' in sp.github.push) ? ', with its drafts' : ''}, and nothing else changes.
+              {sp.draftId || (sp.github?.push && 'draftId' in sp.github.push)
+                ? tr('Discard instead: the fix and its throwaway worktree are deleted, with its drafts, and nothing else changes.')
+                : tr('Discard instead: the fix and its throwaway worktree are deleted, and nothing else changes.')}
             </li>
           </ul>
         </div>
@@ -135,18 +163,23 @@ function SpeculationCard({ sp, compact }: { sp: Speculation; compact?: boolean }
       {ready && (
         <div className="approval-actions">
           <button className="btn sm" onClick={() => setDiff(true)}>
-            <FileDiff size={13} aria-hidden /> View diff
+            <FileDiff size={13} aria-hidden /> {tr('View diff')}
           </button>
           <button
             className="btn primary sm"
             disabled={busy}
-            aria-label={`Merge the fix for ${sp.summary}`}
-            onClick={() => void run(() => api.mergeSpeculation(sp.id), "Couldn't merge it", 'Fix merged')}
+            aria-label={tr('Merge the fix for {summary}', { summary: sp.summary })}
+            onClick={() => void run(() => api.mergeSpeculation(sp.id), tr("Couldn't merge it"), tr('Fix merged'))}
           >
-            <GitMerge size={13} aria-hidden /> Merge
+            <GitMerge size={13} aria-hidden /> {tr('Merge')}
           </button>
-          <button className="btn sm danger" disabled={busy} aria-label={`Discard the fix for ${sp.summary}`} onClick={() => void run(() => api.discardSpeculation(sp.id), "Couldn't discard it")}>
-            <Trash2 size={13} aria-hidden /> Discard
+          <button
+            className="btn sm danger"
+            disabled={busy}
+            aria-label={tr('Discard the fix for {summary}', { summary: sp.summary })}
+            onClick={() => void run(() => api.discardSpeculation(sp.id), tr("Couldn't discard it"))}
+          >
+            <Trash2 size={13} aria-hidden /> {tr('Discard')}
           </button>
         </div>
       )}
@@ -163,10 +196,10 @@ export function SpeculationNotice({ id, fallback }: { id: string; fallback: stri
   return (
     <div className="msg-system trigger-notice spec-notice" data-speculation={id}>
       <span>
-        <Sparkles size={12} aria-hidden /> {fallback} {st && <StatusBadge status={sp?.status === 'ready' ? { ...st, label: 'Fix ready: merge it above the composer' } : st} />}{' '}
+        <Sparkles size={12} aria-hidden /> {fromServer(fallback)} {st && <StatusBadge status={sp?.status === 'ready' ? { ...st, label: tr('Fix ready: merge it above the composer') } : st} />}{' '}
         {sp?.status === 'ready' && (
           <button className="link-btn" onClick={() => setDiff(true)}>
-            View diff
+            {tr('View diff')}
           </button>
         )}
       </span>
@@ -191,7 +224,8 @@ export function SpeculativeBar({ chatId }: { chatId: string }) {
       <div className="wb-head">
         <Sparkles size={14} aria-hidden />
         <span aria-live="polite">
-          {ready.length} speculative fix{ready.length === 1 ? '' : 'es'} ready <span className="muted">· reproduced and checked in the background; nothing changes until you merge</span>
+          {trn(ready.length, '1 speculative fix ready', '{n} speculative fixes ready')}{' '}
+          <span className="muted">· {tr('reproduced and checked in the background; nothing changes until you merge')}</span>
         </span>
       </div>
       {ready.map((sp) => (

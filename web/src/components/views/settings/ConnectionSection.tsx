@@ -2,6 +2,7 @@ import { Check, KeyRound, Plug, RefreshCw, Save, Terminal, X } from 'lucide-reac
 import { useState } from 'react';
 import type { AuthMode, ProviderPreset, ProviderSettings } from '../../../../../shared/types';
 import { api } from '../../../api';
+import { builtIn, fromServer, tr } from '../../../i18n';
 import { requestTerminal, toast, useStore } from '../../../store';
 import { cx, fmtShort, shortPath } from '../../../utils';
 import { Glyph } from '../../ui';
@@ -13,15 +14,15 @@ function methodLabel(m: string) {
     case 'claudeai':
     case 'oauth':
     case 'oauth_token':
-      return 'Claude account';
+      return tr('Claude account');
     case 'api-key':
     case 'api_key':
     case 'apiKey':
-      return 'API Key';
+      return tr('API Key');
     case 'none':
-      return 'Not signed in';
+      return tr('Not signed in');
     case 'unknown':
-      return 'Unknown';
+      return tr('Unknown');
     default:
       return m;
   }
@@ -57,12 +58,12 @@ export function ConnectionSection() {
       const a = await api.auth(true);
       useStore.setState({ auth: a });
       toast(
-        a.ready ? 'Model connected' : 'Not connected yet',
-        a.ready ? 'Bots can start working' : 'Finish signing in as prompted, or enter an API key / model provider',
+        a.ready ? tr('Model connected') : tr('Not connected yet'),
+        a.ready ? tr('Bots can start working') : tr('Finish signing in as prompted, or enter an API key / model provider'),
         a.ready ? 'success' : 'warn',
       );
     } catch (e) {
-      toast('Check failed', (e as Error).message, 'error');
+      toast(tr('Check failed'), (e as Error).message, 'error');
     } finally {
       setChecking(false);
     }
@@ -88,11 +89,11 @@ export function ConnectionSection() {
 
   /** What is missing before this connection can work, if anything. */
   const missing = (): string | null => {
-    if (authMode === 'api-key' && !apiKey.trim() && !settings.hasApiKey) return 'Enter an API key (create one at console.anthropic.com)';
+    if (authMode === 'api-key' && !apiKey.trim() && !settings.hasApiKey) return tr('Enter an API key (create one at console.anthropic.com)');
     if (authMode !== 'provider') return null;
-    if (!provider.baseUrl.trim()) return 'Enter the provider address (Base URL)';
-    if (!provider.model.trim()) return 'Enter the main model name';
-    if (needsKey) return `Enter the ${preset?.name || 'provider'} API key`;
+    if (!provider.baseUrl.trim()) return tr('Enter the provider address (Base URL)');
+    if (!provider.model.trim()) return tr('Enter the main model name');
+    if (needsKey) return preset ? tr('Enter the {provider} API key', { provider: builtIn('providers', preset.name) }) : tr('Enter the provider API key');
     return null;
   };
 
@@ -119,23 +120,23 @@ export function ConnectionSection() {
       setToken('');
       const a = await api.auth(true);
       useStore.setState({ auth: a });
-      toast('Connection settings saved', a.ready ? 'Bots can start working' : 'Not connected yet, check the settings', a.ready ? 'success' : 'warn');
+      toast(tr('Connection settings saved'), a.ready ? tr('Bots can start working') : tr('Not connected yet, check the settings'), a.ready ? 'success' : 'warn');
     } catch (e) {
-      toast('Save failed', (e as Error).message, 'error');
+      toast(tr('Save failed'), (e as Error).message, 'error');
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Section icon={<KeyRound size={18} />} title="Model connection" extra={<span className={cx('badge', auth.ready ? 'green' : 'red')}>{auth.ready ? 'Ready' : 'Not ready'}</span>}>
+    <Section icon={<KeyRound size={18} />} title={tr('Model connection')} extra={<span className={cx('badge', auth.ready ? 'green' : 'red')}>{auth.ready ? tr('Ready') : tr('Not ready')}</span>}>
       <div className="kv-list">
         <div className="kv">
           <span className="k">Claude Code</span>
           <span className="v">
             {auth.cliFound ? (
               <>
-                <span className="badge green">Installed</span>
+                <span className="badge green">{tr('Installed')}</span>
                 {auth.cliVersion && <span className="mono">v{auth.cliVersion.replace(/^v/, '')}</span>}
                 {auth.cliPath && (
                   <span className="mono muted ellipsis" title={auth.cliPath}>
@@ -144,33 +145,33 @@ export function ConnectionSection() {
                 )}
               </>
             ) : (
-              <span className="badge red">Not found</span>
+              <span className="badge red">{tr('Not found')}</span>
             )}
           </span>
         </div>
         <div className="kv">
-          <span className="k">{settings.authMode === 'provider' ? 'Model provider' : 'Sign-in status'}</span>
+          <span className="k">{settings.authMode === 'provider' ? tr('Model provider') : tr('Sign-in status')}</span>
           <span className="v">
             {settings.authMode === 'provider' ? (
               <>
-                {auth.loggedIn ? <span className="badge green">Configured</span> : <span className="badge red">Not configured</span>}
-                <span className="muted">{savedPreset?.name || 'Custom'}</span>
+                {auth.loggedIn ? <span className="badge green">{tr('Configured')}</span> : <span className="badge red">{tr('Not configured')}</span>}
+                <span className="muted">{builtIn('providers', savedPreset?.name) || tr('Custom')}</span>
                 {settings.provider.model && <span className="mono">{settings.provider.model}</span>}
               </>
             ) : (
               <>
-                {auth.loggedIn ? <span className="badge green">Signed in</span> : <span className="badge red">Not signed in</span>}
+                {auth.loggedIn ? <span className="badge green">{tr('Signed in')}</span> : <span className="badge red">{tr('Not signed in')}</span>}
                 {auth.loggedIn && <span className="muted">{methodLabel(auth.method)}</span>}
               </>
             )}
           </span>
         </div>
         <div className="kv">
-          <span className="k">Last checked</span>
+          <span className="k">{tr('Last checked')}</span>
           <span className="v">
             <span className="muted">{auth.checkedAt ? fmtShort(auth.checkedAt) : '—'}</span>
             <button className="btn sm" disabled={checking} onClick={recheck}>
-              {checking ? <span className="spinner tiny" /> : <RefreshCw size={13} />} Check again
+              {checking ? <span className="spinner tiny" /> : <RefreshCw size={13} />} {tr('Check again')}
             </button>
           </span>
         </div>
@@ -178,34 +179,34 @@ export function ConnectionSection() {
 
       {!auth.cliFound && (
         <div className="callout warn">
-          <div>Claude Code was not found on this computer. Crew runs bots through it (even with another model provider). Install it first (requires Node.js 18+):</div>
+          <div>{tr('Claude Code was not found on this computer. Crew runs bots through it (even with another model provider). Install it first (requires Node.js 18+):')}</div>
           <CodeLine code="npm i -g @anthropic-ai/claude-code" />
-          <div className="hint">After installing, click "Check again".</div>
+          <div className="hint">{tr('After installing, click "Check again".')}</div>
         </div>
       )}
       {auth.cliFound && !auth.ready && settings.authMode === 'claude-code' && (
         <div className="callout warn">
-          <div>Crew runs bots through Claude Code on your computer. Sign in first, or switch to an API key or another model provider below:</div>
+          <div>{tr('Crew runs bots through Claude Code on your computer. Sign in first, or switch to an API key or another model provider below:')}</div>
           <CodeLine code="claude auth login" />
           <div className="row wrap">
             <button className="btn primary sm" onClick={() => requestTerminal('claude auth login')}>
-              <Terminal size={13} /> Sign in from Crew terminal
+              <Terminal size={13} /> {tr('Sign in from Crew terminal')}
             </button>
-            <span className="hint">After signing in, come back and click "Check again".</span>
+            <span className="hint">{tr('After signing in, come back and click "Check again".')}</span>
           </div>
         </div>
       )}
 
       <div className="field" style={{ marginTop: 16 }}>
-        <label>Connection method</label>
+        <label>{tr('Connection method')}</label>
         <div className="choice-list">
           <button className={cx('choice-card row-card', authMode === 'claude-code' && 'on')} onClick={() => setAuthMode('claude-code')}>
             <span className="cc-icon">
               <Glyph emoji="💻" size={18} />
             </span>
             <div className="cc-text">
-              <div className="cc-title">Use local Claude Code sign-in (subscriptions work)</div>
-              <div className="cc-desc">Reuses your claude sign-in from the terminal. Pro / Max subscriptions and Console accounts both work.</div>
+              <div className="cc-title">{tr('Use local Claude Code sign-in (subscriptions work)')}</div>
+              <div className="cc-desc">{tr('Reuses your claude sign-in from the terminal. Pro / Max subscriptions and Console accounts both work.')}</div>
             </div>
             <span className="cc-radio">{authMode === 'claude-code' && <Check size={12} />}</span>
           </button>
@@ -214,8 +215,8 @@ export function ConnectionSection() {
               <Glyph emoji="🔑" size={18} />
             </span>
             <div className="cc-text">
-              <div className="cc-title">Use an Anthropic API key</div>
-              <div className="cc-desc">Billed by usage. Can also use a compatible gateway with a custom Base URL.</div>
+              <div className="cc-title">{tr('Use an Anthropic API key')}</div>
+              <div className="cc-desc">{tr('Billed by usage. Can also use a compatible gateway with a custom Base URL.')}</div>
             </div>
             <span className="cc-radio">{authMode === 'api-key' && <Check size={12} />}</span>
           </button>
@@ -224,8 +225,8 @@ export function ConnectionSection() {
               <Glyph emoji="🌐" size={18} />
             </span>
             <div className="cc-text">
-              <div className="cc-title">Use another model provider</div>
-              <div className="cc-desc">DeepSeek, Kimi, Zhipu GLM, Qwen, MiniMax, OpenRouter, or a local Ollama. Bots still run on Claude Code, just with a different model behind it.</div>
+              <div className="cc-title">{tr('Use another model provider')}</div>
+              <div className="cc-desc">{tr('DeepSeek, Kimi, Zhipu GLM, Qwen, MiniMax, OpenRouter, or a local Ollama. Bots still run on Claude Code, just with a different model behind it.')}</div>
             </div>
             <span className="cc-radio">{authMode === 'provider' && <Check size={12} />}</span>
           </button>
@@ -235,18 +236,18 @@ export function ConnectionSection() {
       {authMode === 'api-key' && (
         <div className="form-grid">
           <div className="field">
-            <label>API Key</label>
+            <label>{tr('API Key')}</label>
             <input
               className="input mono"
               type="password"
               autoComplete="off"
               value={apiKey}
-              placeholder={settings.hasApiKey ? 'Saved (leave empty to keep)' : 'sk-ant-…'}
+              placeholder={settings.hasApiKey ? tr('Saved (leave empty to keep)') : 'sk-ant-…'}
               onChange={(e) => setApiKey(e.target.value)}
             />
           </div>
           <div className="field">
-            <label>Base URL (optional)</label>
+            <label>{tr('Base URL (optional)')}</label>
             <input className="input mono" value={baseUrl} placeholder="https://api.anthropic.com" onChange={(e) => setBaseUrl(e.target.value)} />
           </div>
         </div>
@@ -255,13 +256,13 @@ export function ConnectionSection() {
       {authMode === 'provider' && (
         <>
           <div className="field">
-            <label>Provider</label>
+            <label>{tr('Provider')}</label>
             <div className="pick-grid provider-grid">
               {providers.map((p) => (
                 <button key={p.id} type="button" className={cx('pick-card', provider.preset === p.id && 'on')} onClick={() => pick(p)}>
                   <div className="pick-text">
-                    <div className="pick-name">{p.name}</div>
-                    <div className="pick-title">{p.description}</div>
+                    <div className="pick-name">{builtIn('providers', p.name)}</div>
+                    <div className="pick-title">{builtIn('providers', p.description)}</div>
                   </div>
                   <span className="pick-check">{provider.preset === p.id && <Check size={12} />}</span>
                 </button>
@@ -270,27 +271,35 @@ export function ConnectionSection() {
           </div>
           {(preset?.hint || preset?.docsUrl) && (
             <div className="hint provider-hint">
-              {preset.hint}{' '}
+              {builtIn('providers', preset.hint)}{' '}
               {preset.docsUrl && (
                 <a href={preset.docsUrl} target="_blank" rel="noreferrer">
-                  {preset.name} setup guide ↗
+                  {tr('{provider} setup guide ↗', { provider: builtIn('providers', preset.name) })}
                 </a>
               )}
             </div>
           )}
           <div className="form-grid">
             <div className="field">
-              <label>Address (Base URL)</label>
+              <label>{tr('Address (Base URL)')}</label>
               <input className="input mono" value={provider.baseUrl} placeholder="https://…/anthropic" onChange={(e) => edit({ baseUrl: e.target.value })} />
             </div>
             <div className="field">
-              <label>API Key</label>
+              <label>{tr('API Key')}</label>
               <input
                 className="input mono"
                 type="password"
                 autoComplete="off"
                 value={token}
-                placeholder={preset?.defaultToken ? 'Not needed' : keySaved ? 'Saved (leave empty to keep)' : `${preset?.name || 'Provider'} API key`}
+                placeholder={
+                  preset?.defaultToken
+                    ? tr('Not needed')
+                    : keySaved
+                      ? tr('Saved (leave empty to keep)')
+                      : preset
+                        ? tr('{provider} API key', { provider: builtIn('providers', preset.name) })
+                        : tr('Provider API key')
+                }
                 onChange={(e) => {
                   setToken(e.target.value);
                   setTest(null);
@@ -298,14 +307,20 @@ export function ConnectionSection() {
               />
             </div>
             <div className="field">
-              <label>Main model</label>
+              <label>{tr('Main model')}</label>
               <input className="input mono" list="provider-models" value={provider.model} onChange={(e) => edit({ model: e.target.value })} />
-              <div className="hint">Bots use it by default. Each bot can also pick its own in its settings</div>
+              <div className="hint">{tr('Bots use it by default. Each bot can also pick its own in its settings')}</div>
             </div>
             <div className="field">
-              <label>Background small model</label>
-              <input className="input mono" list="provider-models" value={provider.fastModel} placeholder="Leave empty to use the main model" onChange={(e) => edit({ fastModel: e.target.value })} />
-              <div className="hint">Claude Code uses it for light work like summaries and titles, which is cheaper</div>
+              <label>{tr('Background small model')}</label>
+              <input
+                className="input mono"
+                list="provider-models"
+                value={provider.fastModel}
+                placeholder={tr('Leave empty to use the main model')}
+                onChange={(e) => edit({ fastModel: e.target.value })}
+              />
+              <div className="hint">{tr('Claude Code uses it for light work like summaries and titles, which is cheaper')}</div>
             </div>
           </div>
           <datalist id="provider-models">
@@ -320,29 +335,32 @@ export function ConnectionSection() {
         <div className={cx('callout', test === 'running' ? '' : test.ok ? 'ok' : 'error')}>
           {test === 'running' ? (
             <div>
-              <span className="spinner tiny" /> Sending a very short test message with these settings…
+              <span className="spinner tiny" /> {tr('Sending a very short test message with these settings…')}
             </div>
           ) : test.ok ? (
             <div>
-              <Check size={13} className="test-ic" /> Connected ({(test.ms / 1000).toFixed(1)}s{test.models?.length ? `, model ${test.models.join(', ')}` : ''}), reply: {test.text}
-              {dirty && <div className="hint">Don't forget to click "Save connection settings".</div>}
+              <Check size={13} className="test-ic" />{' '}
+              {test.models?.length
+                ? tr('Connected ({seconds}s, model {models}), reply: {text}', { seconds: (test.ms / 1000).toFixed(1), models: test.models.join(', '), text: test.text })
+                : tr('Connected ({seconds}s), reply: {text}', { seconds: (test.ms / 1000).toFixed(1), text: test.text })}
+              {dirty && <div className="hint">{tr('Don\'t forget to click "Save connection settings".')}</div>}
             </div>
           ) : (
             <div>
-              <X size={13} className="test-ic" /> Connection failed: {test.text}
+              <X size={13} className="test-ic" /> {tr('Connection failed: {reason}', { reason: fromServer(test.text) })}
             </div>
           )}
         </div>
       )}
 
       <div className="row wrap">
-        <span className="hint">Keys are stored only on this machine and never uploaded anywhere (only sent to the provider you choose).</span>
+        <span className="hint">{tr('Keys are stored only on this machine and never uploaded anywhere (only sent to the provider you choose).')}</span>
         <span className="spacer" />
-        <button className="btn" disabled={test === 'running' || !auth.cliFound} onClick={runTest} title="Send a real, very short message with the settings below to confirm bots will work">
-          {test === 'running' ? <span className="spinner tiny" /> : <Plug size={14} />} Test connection
+        <button className="btn" disabled={test === 'running' || !auth.cliFound} onClick={runTest} title={tr('Send a real, very short message with the settings below to confirm bots will work')}>
+          {test === 'running' ? <span className="spinner tiny" /> : <Plug size={14} />} {tr('Test connection')}
         </button>
         <button className="btn primary" disabled={saving || !dirty} onClick={save}>
-          {saving ? <span className="spinner" /> : <Save size={14} />} Save connection settings
+          {saving ? <span className="spinner" /> : <Save size={14} />} {tr('Save connection settings')}
         </button>
       </div>
     </Section>

@@ -2,9 +2,13 @@ import { KeyRound, UserRound } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Bot, PluginDef } from '../../../../../shared/types';
 import { api } from '../../../api';
+import { builtIn, tr, trx } from '../../../i18n';
 import { toast, useStore } from '../../../store';
 import { cx } from '../../../utils';
 import { Glyph, Toggle } from '../../ui';
+
+const MCP_EXAMPLE = '{"my-server": {"type":"stdio","command":"npx","args":["-y","some-mcp"]}}';
+const MCP_PLACEHOLDER = '{\n  "my-server": {\n    "type": "stdio",\n    "command": "npx",\n    "args": ["-y", "some-mcp"]\n  }\n}';
 
 function PluginSecret({ name, stored, onSaved }: { name: string; stored: boolean; onSaved: (key: string, set: boolean) => void }) {
   const [value, setValue] = useState('');
@@ -15,9 +19,9 @@ function PluginSecret({ name, stored, onSaved }: { name: string; stored: boolean
       await api.updateSettings({ pluginSecrets: { [name]: v } });
       onSaved(name, !!v);
       setValue('');
-      toast(v ? `Saved ${name}` : `Cleared ${name}`, undefined, 'success');
+      toast(v ? tr('Saved {name}', { name }) : tr('Cleared {name}', { name }), undefined, 'success');
     } catch (e) {
-      toast('Save failed', (e as Error).message, 'error');
+      toast(tr('Save failed'), (e as Error).message, 'error');
     } finally {
       setBusy(false);
     }
@@ -26,22 +30,22 @@ function PluginSecret({ name, stored, onSaved }: { name: string; stored: boolean
     <div className="secret-row">
       <KeyRound size={14} className="muted" />
       <span className="mono secret-name">{name}</span>
-      {stored && <span className="badge green">Set</span>}
+      {stored && <span className="badge green">{tr('Set')}</span>}
       <input
         className="input mono"
         type="password"
         autoComplete="off"
         value={value}
-        placeholder={stored ? 'Enter a new value to replace' : `Enter ${name}`}
+        placeholder={stored ? tr('Enter a new value to replace') : tr('Enter {name}', { name })}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && value && void save(value)}
       />
       <button className="btn sm" disabled={!value || busy} onClick={() => save(value)}>
-        Save
+        {tr('Save')}
       </button>
       {stored && (
         <button className="btn sm ghost danger" disabled={busy} onClick={() => save('')}>
-          Clear
+          {tr('Clear')}
         </button>
       )}
     </div>
@@ -75,7 +79,7 @@ export function PluginsTab({ draft, patch, mcpText, setMcpText }: { draft: Bot; 
   if (mcpText.trim()) {
     try {
       const v = JSON.parse(mcpText);
-      if (!v || typeof v !== 'object' || Array.isArray(v)) jsonError = 'Must be an object: { "name": { … } }';
+      if (!v || typeof v !== 'object' || Array.isArray(v)) jsonError = tr('Must be an object: { "name": { … } }');
     } catch (e) {
       jsonError = (e as Error).message;
     }
@@ -85,7 +89,7 @@ export function PluginsTab({ draft, patch, mcpText, setMcpText }: { draft: Bot; 
     <div className="tab-body">
       {groups.map(([cat, list]) => (
         <div key={cat} className="plugin-group">
-          <div className="group-label">{cat}</div>
+          <div className="group-label">{builtIn('plugins', cat)}</div>
           <div className="card list-card">
             {list.map((p) => {
               const on = draft.plugins.includes(p.id);
@@ -96,10 +100,10 @@ export function PluginsTab({ draft, patch, mcpText, setMcpText }: { draft: Bot; 
                       <Glyph emoji={p.icon} size={18} />
                     </span>
                     <div className="plugin-text">
-                      <div className="plugin-name">{p.name}</div>
-                      <div className="plugin-desc">{p.description}</div>
+                      <div className="plugin-name">{builtIn('plugins', p.name)}</div>
+                      <div className="plugin-desc">{builtIn('plugins', p.description)}</div>
                     </div>
-                    <Toggle on={on} onChange={(v) => toggle(p.id, v)} title={on ? 'Enabled' : 'Disabled'} />
+                    <Toggle on={on} onChange={(v) => toggle(p.id, v)} title={on ? tr('Enabled') : tr('Disabled')} />
                   </div>
                   {p.needs?.length ? (
                     <div className="plugin-secrets">
@@ -118,7 +122,7 @@ export function PluginsTab({ draft, patch, mcpText, setMcpText }: { draft: Bot; 
                           }
                         />
                       ))}
-                      <div className="hint">Keys are stored in Crew settings on this machine, shared by all bots, and never written into projects.</div>
+                      <div className="hint">{tr('Keys are stored in Crew settings on this machine, shared by all bots, and never written into projects.')}</div>
                     </div>
                   ) : null}
                 </div>
@@ -135,8 +139,8 @@ export function PluginsTab({ draft, patch, mcpText, setMcpText }: { draft: Bot; 
               <UserRound size={18} />
             </span>
             <div className="plugin-text">
-              <div className="plugin-name">Load my Claude Code user settings</div>
-              <div className="plugin-desc">Includes MCP servers, plugins, skills and CLAUDE.md from ~/.claude</div>
+              <div className="plugin-name">{tr('Load my Claude Code user settings')}</div>
+              <div className="plugin-desc">{tr('Includes MCP servers, plugins, skills and CLAUDE.md from ~/.claude')}</div>
             </div>
             <Toggle on={draft.loadUserSettings} onChange={(v) => patch({ loadUserSettings: v })} />
           </div>
@@ -144,20 +148,15 @@ export function PluginsTab({ draft, patch, mcpText, setMcpText }: { draft: Bot; 
       </div>
 
       <div className="field" style={{ marginTop: 18 }}>
-        <label>Custom MCP servers</label>
+        <label>{tr('Custom MCP servers')}</label>
         <div className="hint">
-          JSON, same as the Claude Code <span className="mono">mcpServers</span> config. For example:
-          <code className="inline-code">{'{"my-server": {"type":"stdio","command":"npx","args":["-y","some-mcp"]}}'}</code>
+          {trx('JSON, same as the Claude Code <setting>mcpServers</setting> config. For example:{example}', {
+            setting: (words) => <span className="mono">{words}</span>,
+            example: <code className="inline-code">{MCP_EXAMPLE}</code>,
+          })}
         </div>
-        <textarea
-          className={cx('textarea mono', jsonError && 'invalid')}
-          rows={8}
-          spellCheck={false}
-          value={mcpText}
-          placeholder={'{\n  "my-server": {\n    "type": "stdio",\n    "command": "npx",\n    "args": ["-y", "some-mcp"]\n  }\n}'}
-          onChange={(e) => setMcpText(e.target.value)}
-        />
-        {jsonError && <div className="hint error-text">Invalid JSON: {jsonError}</div>}
+        <textarea className={cx('textarea mono', jsonError && 'invalid')} rows={8} spellCheck={false} value={mcpText} placeholder={MCP_PLACEHOLDER} onChange={(e) => setMcpText(e.target.value)} />
+        {jsonError && <div className="hint error-text">{tr('Invalid JSON: {error}', { error: jsonError })}</div>}
       </div>
     </div>
   );

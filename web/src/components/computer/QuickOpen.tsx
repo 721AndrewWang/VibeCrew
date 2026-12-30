@@ -2,6 +2,7 @@ import { FileCode2 } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../api';
+import { tr } from '../../i18n';
 import { openFileInEditor, toast, useStore } from '../../store';
 import { cx } from '../../utils';
 
@@ -110,7 +111,7 @@ export function QuickOpen({ projectId, onClose }: { projectId: string; onClose: 
       })
       .catch((e) => {
         if (!live) return;
-        toast("Couldn't list the project's files", (e as Error).message, 'error');
+        toast(tr("Couldn't list the project's files"), (e as Error).message, 'error');
         setFiles([]);
       });
     return () => {
@@ -162,13 +163,13 @@ export function QuickOpen({ projectId, onClose }: { projectId: string; onClose: 
   // On the page itself: the pane is a container (its own box for fixed things), the palette is the window's.
   return createPortal(
     <div className="qo-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="qo" role="dialog" aria-modal="true" aria-label="Go to file">
+      <div className="qo" role="dialog" aria-modal="true" aria-label={tr('Go to file')}>
         <input
           autoFocus
           className="qo-input"
-          placeholder="Go to file (name, or name:line)"
+          placeholder={tr('Go to file (name, or name:line)')}
           value={query}
-          aria-label="File name"
+          aria-label={tr('File name')}
           aria-controls="qo-list"
           aria-activedescendant={results[sel] ? `qo-${sel}` : undefined}
           onChange={(e) => {
@@ -206,7 +207,7 @@ export function QuickOpen({ projectId, onClose }: { projectId: string; onClose: 
               <span className="spinner" />
             </div>
           ) : results.length === 0 ? (
-            <div className="qo-note">No matching files</div>
+            <div className="qo-note">{tr('No matching files')}</div>
           ) : (
             results.map((r, i) => (
               <div
@@ -227,7 +228,7 @@ export function QuickOpen({ projectId, onClose }: { projectId: string; onClose: 
               </div>
             ))
           )}
-          {truncated && <div className="qo-note">Only the first 50,000 files are listed.</div>}
+          {truncated && <div className="qo-note">{tr('Only the first 50,000 files are listed.')}</div>}
         </div>
       </div>
     </div>,

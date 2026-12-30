@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { ChatView } from './components/ChatView';
 import { SaveRecordingDialog } from './components/computer/SaveRecordingDialog';
+import { Guide } from './components/Guide';
 import { JobLogDialog } from './components/JobsBar';
 import { Sidebar } from './components/Sidebar';
 import { TraceDialog } from './components/TraceDialog';
@@ -17,6 +18,7 @@ import { SkillsView } from './components/views/SkillsView';
 import { TriggerDialog, TriggersView } from './components/views/TriggersView';
 import { WatchdogView } from './components/views/WatchdogView';
 import { AgentLogDialog } from './components/WorkersBar';
+import { fromServer, tr } from './i18n';
 import { closeModal, useStore } from './store';
 import { cx } from './utils';
 
@@ -79,9 +81,9 @@ export function App() {
         <Logo size={56} />
         {bootError ? (
           <>
-            <div>Can't reach the Crew server: {bootError}</div>
+            <div>{tr("Can't reach the Crew server: {error}", { error: fromServer(bootError) })}</div>
             <button className="btn" onClick={() => location.reload()}>
-              Retry
+              {tr('Retry')}
             </button>
           </>
         ) : (
@@ -105,9 +107,10 @@ export function App() {
         {view === 'watchdog' && <WatchdogView />}
         {view === 'settings' && <SettingsView />}
       </main>
+      <Guide />
       <Modals />
       <Toasts />
-      {!connected && <div className="offline-bar">Lost connection to Crew. Reconnecting…</div>}
+      {!connected && <div className="offline-bar">{tr('Lost connection to Crew. Reconnecting…')}</div>}
     </div>
   );
 }

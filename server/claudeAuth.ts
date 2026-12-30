@@ -14,6 +14,10 @@ const run = promisify(execFile);
 
 let cached: AuthStatus = { cliFound: false, loggedIn: false, method: 'unknown', ready: false, checkedAt: 0 };
 let inflight: Promise<AuthStatus> | null = null;
+/** The connection the check under way is about. */
+let inflightFor = '';
+/** What of the settings such a check depends on, to tell whether it was changed. */
+const connectionOf = (s: Settings): string => JSON.stringify([s.authMode, s.apiKey, s.baseUrl, s.provider, s.providerToken, s.gateway, s.gatewayTokens]);
 
 export function authStatus(): AuthStatus {
   return cached;
@@ -80,20 +84,33 @@ export function botModel(model: string | undefined, scope?: Scope): string | und
   return m;
 }
 
-/** Asks the Claude Code CLI whether it can make requests (no model call involved). */
-export async function checkAuth(force = false): Promise<AuthStatus> {
+/**
+ * Asks the Claude Code CLI whether it can make requests (no model call involved). `find`: also looks
+ * for a CLI installed since the last check, which starts the user's login shell and holds the server
+ * up meanwhile: for the "Check again" button, not for a check every few seconds.
+ */
+export async function checkAuth(force = false, find = force): Promise<AuthStatus> {
   if (!force && Date.now() - cached.checkedAt < 60_000) return cached;
-  if (inflight) return inflight;
+  if (inflight) {
+    if (inflightFor === connectionOf(settings.get())) return inflight;
+    // It asks about a connection that has been changed since: its answer says nothing about this one.
+    await inflight.catch(() => {});
+    return checkAuth(true, find);
+  }
+  inflightFor = connectionOf(settings.get());
   inflight = (async () => {
-    // A forced check (the Re-check button) also looks for a CLI installed since the last check.
-    const cli = findClaudeExecutable(force);
+    const cli = findClaudeExecutable(find);
     const s = settings.get();
     const next: AuthStatus = { cliFound: !!cli, cliPath: cli || undefined, loggedIn: false, method: 'none', ready: false, checkedAt: Date.now() };
     if (cli) {
       const env = cleanEnv(modelEnv(s));
+      // (Asked every few seconds while someone signs in: its version does not change in between.)
+      if (!find && cached.cliPath === cli) next.cliVersion = cached.cliVersion;
       try {
-        const { stdout } = await run(cli, ['--version'], { env, timeout: 15_000 });
-        next.cliVersion = stdout.trim().split(/\s/)[0];
+        if (!next.cliVersion) {
+          const { stdout } = await run(cli, ['--version'], { env, timeout: 15_000 });
+          next.cliVersion = stdout.trim().split(/\s/)[0];
+        }
       } catch {
         /* version is informational */
       }
@@ -126,6 +143,8 @@ export async function checkAuth(force = false): Promise<AuthStatus> {
       }
     }
     next.ready = next.cliFound && next.loggedIn;
+    // The connection was changed meanwhile: this is about the one before, and whoever changed it asks again.
+    if (connectionOf(s) !== connectionOf(settings.get())) return next;
     const changed = next.ready !== cached.ready || next.loggedIn !== cached.loggedIn || next.cliFound !== cached.cliFound || next.method !== cached.method;
     cached = next;
     if (changed) bus.emit({ t: 'auth', auth: next });

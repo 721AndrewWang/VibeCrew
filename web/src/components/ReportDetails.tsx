@@ -4,11 +4,12 @@
 
 import { ChevronRight, ScrollText } from 'lucide-react';
 import type { ChannelMeta, Chat, ReplyKind, ReportDetail } from '../../../shared/types';
+import { fromServer, tr } from '../i18n';
 import { chatProjectId, openModal, useStore } from '../store';
 import { cx } from '../utils';
 import { Markdown } from './Markdown';
 
-const KIND: Partial<Record<ReplyKind, string>> = { question: 'Question', acceptance: 'Needs your OK' };
+const KIND: Partial<Record<ReplyKind, string>> = { question: tr('Question'), acceptance: tr('Needs your OK') };
 
 /** A label for replies that need the user; decisions need none. */
 export function ReplyKindLabel({ channel }: { channel?: ChannelMeta }) {
@@ -16,7 +17,7 @@ export function ReplyKindLabel({ channel }: { channel?: ChannelMeta }) {
   return label ? <span className={cx('msg-meta reply-kind', channel.kind)}>{label}</span> : null;
 }
 
-const STATUS: Record<ReportDetail['status'], string> = { done: 'done', error: 'failed', stopped: 'stopped' };
+const STATUS: Record<ReportDetail['status'], string> = { done: tr('done'), error: tr('failed'), stopped: tr('stopped') };
 
 function DetailRow({ d, chat }: { d: ReportDetail; chat: Chat }) {
   const exists = useStore((s) => !!s.workers[d.workerId]);
@@ -39,11 +40,11 @@ function DetailRow({ d, chat }: { d: ReportDetail; chat: Chat }) {
         {d.gist && <span className="rd-gist muted">{d.gist}</span>}
       </summary>
       <div className="rd-body">
-        {d.report.trim() ? <Markdown text={d.report} projectId={projectId} root={root} /> : <div className="muted">No written report.</div>}
-        {d.landing && <div className="hint">{d.landing}</div>}
+        {d.report.trim() ? <Markdown text={d.report} projectId={projectId} root={root} /> : <div className="muted">{tr('No written report.')}</div>}
+        {d.landing && <div className="hint">{fromServer(d.landing)}</div>}
         {exists && (
           <button className="link-btn" onClick={() => openModal({ kind: 'agentLog', chatId: chat.id, workerId: d.workerId })}>
-            <ScrollText size={12} /> Open transcript
+            <ScrollText size={12} /> {tr('Open transcript')}
           </button>
         )}
       </div>
@@ -54,8 +55,8 @@ function DetailRow({ d, chat }: { d: ReportDetail; chat: Chat }) {
 export function ReportDetails({ channel, chat }: { channel?: ChannelMeta; chat: Chat }) {
   if (!channel?.details?.length) return null;
   return (
-    <section className="report-details" aria-label="Details">
-      <div className="rd-head muted">Details</div>
+    <section className="report-details" aria-label={tr('Details')}>
+      <div className="rd-head muted">{tr('Details')}</div>
       {channel.details.map((d) => (
         <DetailRow key={d.workerId} d={d} chat={chat} />
       ))}

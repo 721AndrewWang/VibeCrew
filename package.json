@@ -35,6 +35,7 @@
     "test:e2e": "playwright test",
     "test:desktop": "npm run desktop:pack && playwright test -c tests/desktop/playwright.config.ts",
     "check": "npm run typecheck && npm run lint && npm test",
+    "i18n": "tsx scripts/i18n.ts",
     "bench": "tsx scripts/bench.ts",
     "bench:cost": "tsx scripts/cost.ts",
     "ci": "npm run check && npm run test:e2e"
@@ -107,6 +108,7 @@
       "package.json",
       "desktop/main.cjs",
       "desktop/preload.cjs",
+      "desktop/texts.cjs",
       "desktop/loading.html",
       "desktop/icons/**",
       "desktop/logos/**",

@@ -1,28 +1,29 @@
 import { Check, ChevronRight, Lightbulb, Pencil, RotateCcw, X } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
-import type { Effort, FrictionReport, ImprovableField, Improvement, ImprovementEffect, PermissionLevel, SkillCandidate, SkillDraft } from '../../../../shared/types';
+import type { Effort, FrictionKind, FrictionReport, ImprovableField, Improvement, ImprovementEffect, PermissionLevel, SkillCandidate, SkillDraft } from '../../../../shared/types';
 import { api } from '../../api';
+import { fromServer, tr, trn, trx } from '../../i18n';
 import { openChat, toast, useStore } from '../../store';
-import { cx, EFFORT_OPTIONS, fmtUsd, fmtWhen, PERMISSION_INFO } from '../../utils';
+import { chatTitle, cx, EFFORT_OPTIONS, fmtUsd, fmtWhen, PERMISSION_INFO } from '../../utils';
 import { Toggle } from '../ui';
 import { ModelPicker } from './bot-editor/ModelPicker';
 
 const FIELD_LABEL: Record<ImprovableField, string> = {
-  description: 'role description',
-  model: 'model',
-  effort: 'effort',
-  permission: 'permission level',
-  allowRules: 'auto-allow rules',
-  askRules: 'always-ask rules',
-  editScope: 'editable paths',
-  freshSession: 'fresh session per turn',
-  monthlyBudgetUsd: 'monthly budget',
-  skill: 'new skill',
+  description: tr('role description'),
+  model: tr('model'),
+  effort: tr('effort'),
+  permission: tr('permission level'),
+  allowRules: tr('auto-allow rules'),
+  askRules: tr('always-ask rules'),
+  editScope: tr('editable paths'),
+  freshSession: tr('fresh session per turn'),
+  monthlyBudgetUsd: tr('monthly budget'),
+  skill: tr('new skill'),
 };
 
-const STATUS_LABEL: Record<Improvement['status'], string> = { pending: 'Pending', accepted: 'Accepted', rejected: 'Rejected', reverted: 'Reverted', stale: 'Outdated' };
+const STATUS_LABEL: Record<Improvement['status'], string> = { pending: tr('Pending'), accepted: tr('Accepted'), rejected: tr('Rejected'), reverted: tr('Reverted'), stale: tr('Outdated') };
 
-const show = (v: unknown) => (v === null || v === undefined || v === '' ? '(default)' : typeof v === 'string' ? v : JSON.stringify(v));
+const show = (v: unknown) => (v === null || v === undefined || v === '' ? tr('(default)') : typeof v === 'string' ? v : JSON.stringify(v));
 
 /** Proposed changes to the bots, backed by real turns: the user accepts or rejects each one. */
 export function ImprovementsPanel() {
@@ -45,17 +46,23 @@ export function ImprovementsPanel() {
     setRunning(true);
     try {
       const r = await api.runImprovements();
-      const cost = r.costUsd ? ` (cost ${fmtUsd(r.costUsd)})` : '';
+      const cost = r.costUsd ? fmtUsd(r.costUsd) : '';
+      const reasons = r.dropped.map((d) => fromServer(d)).join('; ');
       if (r.added.length)
         toast(
-          `${r.added.length} new suggestion${r.added.length === 1 ? '' : 's'}${cost}`,
-          r.dropped.length ? `${r.dropped.length} more failed the checks: ${r.dropped.join('; ')}` : undefined,
+          cost ? trn(r.added.length, '1 new suggestion (cost {cost})', '{n} new suggestions (cost {cost})', { cost }) : trn(r.added.length, '1 new suggestion', '{n} new suggestions'),
+          reasons ? tr('{n} more failed the checks: {reasons}', { n: r.dropped.length, reasons }) : undefined,
           'success',
         );
-      else toast(`Nothing worth changing this time${cost}`, r.dropped.length ? `Failed the checks: ${r.dropped.join('; ')}` : 'No recurring problems in how the bots did lately.', 'info');
+      else
+        toast(
+          cost ? tr('Nothing worth changing this time (cost {cost})', { cost }) : tr('Nothing worth changing this time'),
+          reasons ? tr('Failed the checks: {reasons}', { reasons }) : tr('No recurring problems in how the bots did lately.'),
+          'info',
+        );
       load();
     } catch (e) {
-      toast('Analysis failed', (e as Error).message, 'error');
+      toast(tr('Analysis failed'), (e as Error).message, 'error');
     } finally {
       setRunning(false);
     }
@@ -69,30 +76,30 @@ export function ImprovementsPanel() {
         <span className="sc-icon">
           <Lightbulb size={18} />
         </span>
-        <h2>Suggested improvements</h2>
+        <h2>{tr('Suggested improvements')}</h2>
         <span className="spacer" />
         <button
           className="btn sm"
           disabled={running}
           onClick={run}
-          title="Reads recent turns, costs, refutation results and your approvals, and proposes up to 3 small changes (uses Sonnet, about $0.05–0.15)"
+          title={tr('Reads recent turns, costs, refutation results and your approvals, and proposes up to 3 small changes (uses Sonnet, about $0.05–0.15)')}
         >
-          {running ? <span className="spinner tiny" /> : <Lightbulb size={13} />} Analyze recent performance
+          {running ? <span className="spinner tiny" /> : <Lightbulb size={13} />} {tr('Analyze recent performance')}
         </button>
       </div>
       <div className="hint improve-hint">
-        Each one changes a single setting on one bot, backed by real turns as evidence. You decide whether to accept it; once accepted, you can compare before and after, or revert it.
+        {tr('Each one changes a single setting on one bot, backed by real turns as evidence. You decide whether to accept it; once accepted, you can compare before and after, or revert it.')}
       </div>
       {pending.map((i) => (
         <ProposalCard key={i.id} item={i} onDone={load} />
       ))}
-      {items && !pending.length && <div className="muted improve-empty">No pending suggestions right now.</div>}
+      {items && !pending.length && <div className="muted improve-empty">{tr('No pending suggestions right now.')}</div>}
       <SkillCandidates onDrafted={load} />
       <FrictionReportView />
       {done.length > 0 && (
         <>
           <button className="link-btn improve-toggle" onClick={() => setShowDone(!showDone)}>
-            <ChevronRight size={12} className={cx('chev', showDone && 'open')} /> {done.length} handled
+            <ChevronRight size={12} className={cx('chev', showDone && 'open')} /> {tr('{n} handled', { n: done.length })}
           </button>
           {showDone && done.map((i) => <DecidedRow key={i.id} item={i} effect={effects[i.id]} onDone={load} />)}
         </>
@@ -113,7 +120,7 @@ function Change({ item }: { item: Improvement }) {
         {d.flags.length > 0 && (
           <div className="improve-flags">
             {d.flags.map((f) => (
-              <div key={f}>Note: {f}</div>
+              <div key={f}>{tr('Note: {note}', { note: fromServer(f) })}</div>
             ))}
           </div>
         )}
@@ -163,7 +170,7 @@ function ProposalCard({ item, onDone }: { item: Improvement; onDone: () => void 
       await fn();
       toast(ok, undefined, 'success');
     } catch (e) {
-      toast('Action failed', (e as Error).message, 'error');
+      toast(tr('Action failed'), (e as Error).message, 'error');
     } finally {
       setBusy(false);
       onDone();
@@ -171,9 +178,7 @@ function ProposalCard({ item, onDone }: { item: Improvement; onDone: () => void 
   };
   return (
     <div className="improve-item">
-      <div className="improve-title">
-        <b>{item.botName}</b>: {FIELD_LABEL[item.field]}
-      </div>
+      <div className="improve-title">{trx('{bot}: {field}', { bot: <b>{item.botName}</b>, field: FIELD_LABEL[item.field] })}</div>
       {editing && item.field !== 'skill' ? (
         <SettingEditor
           item={item}
@@ -181,11 +186,11 @@ function ProposalCard({ item, onDone }: { item: Improvement; onDone: () => void 
           onSave={async (value) => {
             try {
               await api.editImprovement(item.id, { value });
-              toast('Suggestion updated', 'Review it before accepting', 'success');
+              toast(tr('Suggestion updated'), tr('Review it before accepting'), 'success');
               setEditing(false);
               onDone();
             } catch (e) {
-              toast("Couldn't save changes", (e as Error).message, 'error');
+              toast(tr("Couldn't save changes"), (e as Error).message, 'error');
             }
           }}
         />
@@ -196,11 +201,11 @@ function ProposalCard({ item, onDone }: { item: Improvement; onDone: () => void 
           onSave={async (d) => {
             try {
               await api.editImprovement(item.id, d);
-              toast('Draft updated', 'Safety checks ran again. Review it before accepting', 'success');
+              toast(tr('Draft updated'), tr('Safety checks ran again. Review it before accepting'), 'success');
               setEditing(false);
               onDone();
             } catch (e) {
-              toast("Couldn't save changes", (e as Error).message, 'error');
+              toast(tr("Couldn't save changes"), (e as Error).message, 'error');
             }
           }}
         />
@@ -210,40 +215,40 @@ function ProposalCard({ item, onDone }: { item: Improvement; onDone: () => void 
       {item.original !== undefined && (
         <div className="hint">
           {item.field === 'skill'
-            ? 'You edited this draft. If you accept it, future skill drafts will learn from your edits.'
-            : `You edited this suggestion (the model originally proposed ${show(item.original)}). The next analysis will learn from your edit.`}
+            ? tr('You edited this draft. If you accept it, future skill drafts will learn from your edits.')
+            : tr('You edited this suggestion (the model originally proposed {original}). The next analysis will learn from your edit.', { original: show(item.original) })}
         </div>
       )}
       <div className="improve-why">{item.rationale}</div>
-      {item.expected && <div className="hint">Expected: {item.expected}</div>}
+      {item.expected && <div className="hint">{tr('Expected: {expected}', { expected: item.expected })}</div>}
       <div className="improve-evidence">
         {item.evidence.map((e) => (
-          <button key={e.messageId} className="link-btn" onClick={() => openChat(e.chatId)} title="Open this chat">
-            {e.note || 'View this turn'}
+          <button key={e.messageId} className="link-btn" onClick={() => openChat(e.chatId)} title={tr('Open this chat')}>
+            {e.note || tr('View this turn')}
           </button>
         ))}
       </div>
       {rejecting ? (
         <div className="row">
-          <input className="input" autoFocus placeholder="Why not? (optional, used by the next analysis)" value={note} onChange={(e) => setNote(e.target.value)} />
-          <button className="btn sm danger solid" disabled={busy} onClick={() => act(() => api.rejectImprovement(item.id, note), 'Rejected')}>
-            Reject
+          <input className="input" autoFocus placeholder={tr('Why not? (optional, used by the next analysis)')} value={note} onChange={(e) => setNote(e.target.value)} />
+          <button className="btn sm danger solid" disabled={busy} onClick={() => act(() => api.rejectImprovement(item.id, note), tr('Rejected'))}>
+            {tr('Reject')}
           </button>
           <button className="btn sm" onClick={() => setRejecting(false)}>
-            Back
+            {tr('Back')}
           </button>
         </div>
       ) : (
         <div className="row">
-          <button className="btn sm primary" disabled={busy} onClick={() => act(() => api.acceptImprovement(item.id), `Applied to ${item.botName}`)}>
-            <Check size={13} /> Accept
+          <button className="btn sm primary" disabled={busy} onClick={() => act(() => api.acceptImprovement(item.id), tr('Applied to {botName}', { botName: item.botName }))}>
+            <Check size={13} /> {tr('Accept')}
           </button>
           <button className="btn sm" disabled={busy} onClick={() => setRejecting(true)}>
-            <X size={13} /> Reject
+            <X size={13} /> {tr('Reject')}
           </button>
           {!editing && (
             <button className="btn sm" disabled={busy} onClick={() => setEditing(true)}>
-              <Pencil size={13} /> Edit
+              <Pencil size={13} /> {tr('Edit')}
             </button>
           )}
         </div>
@@ -252,13 +257,24 @@ function ProposalCard({ item, onDone }: { item: Improvement; onDone: () => void 
   );
 }
 
+function effectText({ before, after }: ImprovementEffect): string {
+  const costs = { after: fmtUsd(after.avgCostUsd), before: fmtUsd(before.avgCostUsd) };
+  return after.refuted || before.refuted
+    ? trn(after.turns, '1 turn since: avg {after}, before {before}; refuted {was}→{now}', '{n} turns since: avg {after}, before {before}; refuted {was}→{now}', {
+        ...costs,
+        was: before.refuted,
+        now: after.refuted,
+      })
+    : trn(after.turns, '1 turn since: avg {after}, before {before}', '{n} turns since: avg {after}, before {before}', costs);
+}
+
 function DecidedRow({ item, effect, onDone }: { item: Improvement; effect?: ImprovementEffect; onDone: () => void }) {
   const revert = async () => {
     try {
       await api.revertImprovement(item.id);
-      toast(`Reverted this change to ${item.botName}`, undefined, 'success');
+      toast(tr('Reverted this change to {botName}', { botName: item.botName }), undefined, 'success');
     } catch (e) {
-      toast('Revert failed', (e as Error).message, 'error');
+      toast(tr('Revert failed'), (e as Error).message, 'error');
     }
     onDone();
   };
@@ -266,21 +282,19 @@ function DecidedRow({ item, effect, onDone }: { item: Improvement; effect?: Impr
     <div className="improve-row">
       <span className={cx('badge', item.status === 'accepted' && 'accent')}>{STATUS_LABEL[item.status]}</span>
       <span>
-        {item.botName}: {FIELD_LABEL[item.field]}: {show(item.after).slice(0, 60)}
+        {tr('{bot}: {field}: {value}', { bot: item.botName, field: FIELD_LABEL[item.field], value: show(item.after).slice(0, 60) })}
         {item.decidedAt ? ` · ${fmtWhen(item.decidedAt)}` : ''}
-        {item.note ? ` · You said: ${item.note}` : ''}
+        {item.note ? ` · ${tr('You said: {note}', { note: item.note })}` : ''}
       </span>
       <span className="spacer" />
       {effect && (
-        <span className="muted improve-effect" title="Compared with the same number of turns before the change">
-          {effect.after.turns
-            ? `${effect.after.turns} turn${effect.after.turns === 1 ? '' : 's'} since: avg ${fmtUsd(effect.after.avgCostUsd)}, before ${fmtUsd(effect.before.avgCostUsd)}${effect.after.refuted || effect.before.refuted ? `; refuted ${effect.before.refuted}→${effect.after.refuted}` : ''}`
-            : 'No turns since'}
+        <span className="muted improve-effect" title={tr('Compared with the same number of turns before the change')}>
+          {effect.after.turns ? effectText(effect) : tr('No turns since')}
         </span>
       )}
       {item.status === 'accepted' && (
-        <button className="btn sm ghost" onClick={revert} title="Change this setting back">
-          <RotateCcw size={12} /> Revert
+        <button className="btn sm ghost" onClick={revert} title={tr('Change this setting back')}>
+          <RotateCcw size={12} /> {tr('Revert')}
         </button>
       )}
     </div>
@@ -303,12 +317,12 @@ function SkillCandidates({ onDrafted }: { onDrafted: () => void }) {
     setBusy(c.messageId);
     try {
       const r = await api.draftSkill(c.chatId, c.messageId);
-      const cost = r.costUsd ? ` (cost ${fmtUsd(r.costUsd)})` : '';
-      if ('skipped' in r) toast(`No draft written${cost}`, r.skipped, 'info');
-      else toast(`Draft ready${cost}`, "It's in the suggestions above. Review it before deciding", 'success');
+      const cost = r.costUsd ? fmtUsd(r.costUsd) : '';
+      if ('skipped' in r) toast(cost ? tr('No draft written (cost {cost})', { cost }) : tr('No draft written'), r.skipped, 'info');
+      else toast(cost ? tr('Draft ready (cost {cost})', { cost }) : tr('Draft ready'), tr("It's in the suggestions above. Review it before deciding"), 'success');
       onDrafted();
     } catch (e) {
-      toast('Drafting failed', (e as Error).message, 'error');
+      toast(tr('Drafting failed'), (e as Error).message, 'error');
     } finally {
       setBusy(null);
       load();
@@ -317,19 +331,15 @@ function SkillCandidates({ onDrafted }: { onDrafted: () => void }) {
   return (
     <div className="improve-candidates">
       <div className="hint">
-        These turns did a lot, finished cleanly, and held up under adversarial review. You can turn the approach into a skill (about $0.02–0.05 each; nothing is saved until you accept it):
+        {tr('These turns did a lot, finished cleanly, and held up under adversarial review. You can turn the approach into a skill (about $0.02–0.05 each; nothing is saved until you accept it):')}
       </div>
       {list.map((c) => (
         <div key={c.messageId} className="improve-row">
-          <span>
-            {c.botName} in &quot;{c.chatTitle}&quot;: {c.ask || '(no request recorded)'}
-          </span>
+          <span>{tr('{bot} in "{chat}": {ask}', { bot: c.botName, chat: c.chatTitle, ask: c.ask || tr('(no request recorded)') })}</span>
           <span className="spacer" />
-          <span className="muted">
-            {c.tools} tool call{c.tools === 1 ? '' : 's'}
-          </span>
+          <span className="muted">{trn(c.tools, '1 tool call', '{n} tool calls')}</span>
           <button className="btn sm" disabled={!!busy} onClick={() => draft(c)}>
-            {busy === c.messageId ? <span className="spinner tiny" /> : null} Draft a skill
+            {busy === c.messageId ? <span className="spinner tiny" /> : null} {tr('Draft a skill')}
           </button>
         </div>
       ))}
@@ -346,30 +356,30 @@ function SkillEditor({ draft, onSave, onCancel }: { draft: SkillDraft; onSave: (
     <div className="improve-editor">
       <div className="form-grid">
         <div className="field">
-          <label>Name (invoke with /name)</label>
+          <label>{tr('Name (invoke with /name)')}</label>
           <input className="input mono" value={d.name} onChange={set('name')} />
         </div>
         <div className="field">
-          <label>Title</label>
+          <label>{tr('Title')}</label>
           <input className="input" value={d.title} onChange={set('title')} />
         </div>
       </div>
       <div className="field">
-        <label>When to use</label>
+        <label>{tr('When to use')}</label>
         <input className="input" value={d.description} onChange={set('description')} />
       </div>
       <div className="field">
-        <label>Argument hint</label>
+        <label>{tr('Argument hint')}</label>
         <input className="input" value={d.argsHint} onChange={set('argsHint')} />
       </div>
       <div className="field">
-        <label>Skill content ({'{{args}}'} stands for the arguments given when invoked)</label>
+        <label>{tr('Skill content ({placeholder} stands for the arguments given when invoked)', { placeholder: '{{args}}' })}</label>
         <textarea className="textarea tall mono" value={d.body} onChange={set('body')} />
       </div>
       <div className="row">
         <span className="spacer" />
         <button className="btn sm" onClick={onCancel}>
-          Cancel
+          {tr('Cancel')}
         </button>
         <button
           className="btn sm primary"
@@ -380,7 +390,7 @@ function SkillEditor({ draft, onSave, onCancel }: { draft: SkillDraft; onSave: (
             setSaving(false);
           }}
         >
-          {saving ? <span className="spinner tiny" /> : null} Save changes
+          {saving ? <span className="spinner tiny" /> : null} {tr('Save changes')}
         </button>
       </div>
     </div>
@@ -427,11 +437,11 @@ function SettingEditor({ item, onSave, onCancel }: { item: Improvement; onSave: 
         ))}
       </select>
     );
-  else if (isList) control = <textarea className="textarea mono" rows={5} value={text} placeholder="One per line" onChange={(e) => setText(e.target.value)} />;
+  else if (isList) control = <textarea className="textarea mono" rows={5} value={text} placeholder={tr('One per line')} onChange={(e) => setText(e.target.value)} />;
   else if (field === 'freshSession')
     control = (
       <div className="setting-row">
-        <span>Start each turn in a fresh session</span>
+        <span>{tr('Start each turn in a fresh session')}</span>
         <Toggle on={!!value} onChange={setValue} />
       </div>
     );
@@ -443,21 +453,21 @@ function SettingEditor({ item, onSave, onCancel }: { item: Improvement; onSave: 
         min={0}
         step={1}
         value={value === null || value === undefined ? '' : String(value)}
-        placeholder="No limit"
+        placeholder={tr('No limit')}
         onChange={(e) => setValue(e.target.value === '' ? null : Math.max(0, Number(e.target.value)))}
       />
     );
   return (
     <div className="improve-editor">
       <div className="field">
-        <label>Change to</label>
+        <label>{tr('Change to')}</label>
         {control}
       </div>
-      {unchanged && <div className="hint">This is the same as now. If you don't want a change, just reject the suggestion.</div>}
+      {unchanged && <div className="hint">{tr("This is the same as now. If you don't want a change, just reject the suggestion.")}</div>}
       <div className="row">
         <span className="spacer" />
         <button className="btn sm" onClick={onCancel}>
-          Cancel
+          {tr('Cancel')}
         </button>
         <button
           className="btn sm primary"
@@ -468,12 +478,15 @@ function SettingEditor({ item, onSave, onCancel }: { item: Improvement; onSave: 
             setSaving(false);
           }}
         >
-          {saving ? <span className="spinner tiny" /> : null} Save changes
+          {saving ? <span className="spinner tiny" /> : null} {tr('Save changes')}
         </button>
       </div>
     </div>
   );
 }
+
+/** Friction whose detail is in Crew's own words; the others quote a message or a command. */
+const CREW_WORDED = new Set<FrictionKind>(['hop-limit', 'approval-slow', 'turn-error']);
 
 /**
  * Where Crew got in the way lately, grouped by cause, with a button that hands the report to a
@@ -494,7 +507,7 @@ function FrictionReportView() {
     api
       .friction(days)
       .then(setReport)
-      .catch((e) => toast("Couldn't load the friction report", (e as Error).message, 'error'));
+      .catch((e) => toast(tr("Couldn't load the friction report"), (e as Error).message, 'error'));
   }, [open, days]);
 
   const send = async () => {
@@ -504,10 +517,10 @@ function FrictionReportView() {
     setSending(true);
     try {
       await api.send(chat.id, report.brief.replace('{lead}', lead.name), []);
-      toast(`Handed to "${chat.title}"`, `${lead.name} will pick one to fix`, 'success');
+      toast(tr('Handed to "{title}"', { title: chatTitle(chat) }), tr('{name} will pick one to fix', { name: lead.name }), 'success');
       openChat(chat.id);
     } catch (e) {
-      toast('Send failed', (e as Error).message, 'error');
+      toast(tr('Send failed'), (e as Error).message, 'error');
     } finally {
       setSending(false);
     }
@@ -516,36 +529,36 @@ function FrictionReportView() {
   return (
     <div className="friction">
       <button className="link-btn improve-toggle friction-toggle" onClick={() => setOpen(!open)}>
-        <ChevronRight size={12} className={cx('chev', open && 'open')} /> Friction report: where Crew got in the way
+        <ChevronRight size={12} className={cx('chev', open && 'open')} /> {tr('Friction report: where Crew got in the way')}
       </button>
       {open && (
         <div className="friction-body">
           <div className="row wrap">
-            <span className="hint">Last</span>
+            <span className="hint">{tr('Last')}</span>
             {[7, 14, 30].map((d) => (
               <button key={d} className={cx('btn sm', days === d && 'primary')} onClick={() => setDays(d)}>
-                {d} days
+                {trn(d, '1 day', '{n} days')}
               </button>
             ))}
           </div>
           {!report && <span className="spinner tiny" />}
-          {report && !report.kinds.length && <div className="muted improve-empty">No friction recorded in this period.</div>}
+          {report && !report.kinds.length && <div className="muted improve-empty">{tr('No friction recorded in this period.')}</div>}
           {report?.kinds.map((k) => (
             <div key={k.kind} className="friction-kind">
               <div className="sr-title">
-                {k.label} <span className="badge">{k.count}</span>
+                {fromServer(k.label)} <span className="badge">{k.count}</span>
               </div>
               {k.groups.map((g) => (
                 <div key={g.key} className="friction-group">
-                  <span className="mono">{g.key}</span> <span className="muted">× {g.count}</span>
+                  <span className="mono">{k.kind === 'outside-edit' ? g.key : fromServer(g.key)}</span> <span className="muted">× {g.count}</span>
                   {g.examples[0] && (
                     <div className="hint">
-                      {g.examples[0].detail}
+                      {CREW_WORDED.has(k.kind) ? fromServer(g.examples[0].detail) : g.examples[0].detail}
                       {g.examples[0].chatId && chats[g.examples[0].chatId] && (
                         <>
                           {' '}
                           <button className="link-btn" onClick={() => openChat(g.examples[0].chatId!)}>
-                            Open &quot;{chats[g.examples[0].chatId].title}&quot;
+                            {tr('Open "{title}"', { title: chatTitle(chats[g.examples[0].chatId]) })}
                           </button>
                         </>
                       )}
@@ -558,10 +571,10 @@ function FrictionReportView() {
           {report && report.kinds.length > 0 && (
             <div className="row wrap">
               <select className="input sm" value={target} onChange={(e) => setTarget(e.target.value)}>
-                <option value="">Pick a group chat that fixes Crew…</option>
+                <option value="">{tr('Pick a group chat that fixes Crew…')}</option>
                 {groups.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.title} (led by {bots[c.leadBotId!].name})
+                    {tr('{title} (led by {name})', { title: c.title, name: bots[c.leadBotId!].name })}
                   </option>
                 ))}
               </select>
@@ -569,9 +582,9 @@ function FrictionReportView() {
                 className="btn sm primary"
                 disabled={!target || sending}
                 onClick={send}
-                title="Sends the report to this group's lead so the team picks one to fix. Merging, building and restarting stay with you"
+                title={tr("Sends the report to this group's lead so the team picks one to fix. Merging, building and restarting stay with you")}
               >
-                Hand to the team to fix
+                {tr('Hand to the team to fix')}
               </button>
             </div>
           )}

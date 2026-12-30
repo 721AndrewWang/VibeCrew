@@ -81,6 +81,7 @@ import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { type LogoId, logoOf } from '../../../shared/logos';
 import type { Bot, BotStatus } from '../../../shared/types';
+import { tr } from '../i18n';
 import { dismissToast, openChat, useStore } from '../store';
 import { cx } from '../utils';
 
@@ -270,7 +271,40 @@ export function GroupAvatar({ bots, size = 40 }: { bots: Bot[]; size?: number })
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
 
-export function Modal({ title, icon, onClose, children, footer, wide }: { title: ReactNode; icon?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+/** Tab cycles inside a dialog instead of wandering into the page behind it. */
+export function keepTabInside(e: ReactKeyboardEvent, dialog: HTMLElement | null) {
+  if (e.key !== 'Tab' || !dialog) return;
+  const list = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent !== null);
+  if (!list.length) return;
+  const first = list[0];
+  const last = list[list.length - 1];
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
+export function Modal({
+  title,
+  icon,
+  onClose,
+  children,
+  footer,
+  wide,
+  keepOpen,
+}: {
+  title: ReactNode;
+  icon?: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  wide?: boolean;
+  /** A click beside the dialog does not close it. */
+  keepOpen?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   // Where focus was when the dialog opened, read during the first render (before an autoFocus inside moves it).
@@ -292,29 +326,15 @@ export function Modal({ title, icon, onClose, children, footer, wide }: { title:
       if (back instanceof HTMLElement && back.isConnected) back.focus();
     };
   }, []);
-  // Tab cycles inside the dialog instead of wandering into the page behind it.
-  const trap = (e: ReactKeyboardEvent) => {
-    if (e.key !== 'Tab' || !ref.current) return;
-    const list = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent !== null);
-    if (!list.length) return;
-    const first = list[0];
-    const last = list[list.length - 1];
-    if (e.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  };
+  const trap = (e: ReactKeyboardEvent) => keepTabInside(e, ref.current);
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-backdrop" onMouseDown={(e) => !keepOpen && e.target === e.currentTarget && onClose()}>
       <div className={cx('modal', wide && 'wide')} role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref} tabIndex={-1} onKeyDown={trap}>
         <div className="modal-head">
           {icon}
           <h2 id={titleId}>{title}</h2>
           <span className="spacer" />
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
+          <button className="icon-btn" onClick={onClose} aria-label={tr('Close')}>
             <X size={18} />
           </button>
         </div>
@@ -343,10 +363,10 @@ export function confirmDialog(opts: { title: string; body?: ReactNode; ok?: stri
         footer={
           <>
             <button className="btn" onClick={() => done(false)}>
-              Cancel
+              {tr('Cancel')}
             </button>
             <button className={cx('btn', opts.danger ? 'danger solid' : 'primary')} autoFocus onClick={() => done(true)}>
-              {opts.ok || 'OK'}
+              {opts.ok || tr('OK')}
             </button>
           </>
         }
@@ -377,10 +397,10 @@ export function promptDialog(opts: { title: string; label?: string; value?: stri
           footer={
             <>
               <button className="btn" onClick={() => done(null)}>
-                Cancel
+                {tr('Cancel')}
               </button>
               <button className="btn primary" onClick={() => done(v)}>
-                {opts.ok || 'OK'}
+                {opts.ok || tr('OK')}
               </button>
             </>
           }

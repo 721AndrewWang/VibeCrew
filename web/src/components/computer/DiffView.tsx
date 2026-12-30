@@ -1,5 +1,6 @@
 import { diffLines } from 'diff';
 import { useMemo, useState } from 'react';
+import { tr, trn } from '../../i18n';
 
 interface Row {
   kind: 'ctx' | 'add' | 'del' | 'gap';
@@ -59,14 +60,14 @@ export function DiffView({ before, after }: { before: string; after: string }) {
         <span className="del">−{removed}</span>
         <span className="spacer" />
         <button className="btn sm ghost" onClick={() => setFull(!full)}>
-          {full ? 'Collapse unchanged lines' : 'Show full file'}
+          {full ? tr('Collapse unchanged lines') : tr('Show full file')}
         </button>
       </div>
       <div className="diff-body">
         {allRows.map((r, i) =>
           r.kind === 'gap' ? (
             <div key={i} className="diff-gap" onClick={() => setFull(true)}>
-              ⋯ {r.hidden} unchanged line{r.hidden === 1 ? '' : 's'}
+              ⋯ {trn(r.hidden ?? 0, '1 unchanged line', '{n} unchanged lines')}
             </div>
           ) : (
             <div key={i} className={`diff-row ${r.kind}`}>
@@ -102,7 +103,7 @@ export function UnifiedDiff({ text }: { text: string }) {
   if (!text.trim())
     return (
       <div className="muted" style={{ padding: 12 }}>
-        No differences
+        {tr('No differences')}
       </div>
     );
   return (

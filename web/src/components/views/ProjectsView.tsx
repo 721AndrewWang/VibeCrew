@@ -5,8 +5,9 @@ import { DEFAULT_GITHUB, DEFAULT_PROJECT_SPECULATIVE } from '../../../../shared/
 import { SKILL_FAMILIES } from '../../../../shared/families';
 import type { DevServerState, GithubChannel, Project, ProjectSpeculative, SkillFamily } from '../../../../shared/types';
 import { api } from '../../api';
+import { builtIn, fromServer, tr, trn, trx } from '../../i18n';
 import { listProjects, openChat, toast, useStore } from '../../store';
-import { copyText, cx, shortPath, toggled } from '../../utils';
+import { chatTitle, copyText, cx, shortPath, toggled } from '../../utils';
 import { showWorkspaceChanges } from '../../workspace';
 import { confirmDialog, Glyph, MenuButton, Modal, Toggle } from '../ui';
 import { PageHead } from './BotsView';
@@ -16,7 +17,7 @@ import { ProjectWebhook } from './ProjectWebhook';
 // ---------------------------------------------------------------- shared bits
 
 /** Project picker used by the bot editor and the chat dialogs. */
-export function ProjectSelect({ value, onChange, noneLabel = 'No project' }: { value: string | null; onChange: (v: string | null) => void; noneLabel?: string }) {
+export function ProjectSelect({ value, onChange, noneLabel = tr('No project') }: { value: string | null; onChange: (v: string | null) => void; noneLabel?: string }) {
   const projects = useStore((s) => s.projects);
   const list = useMemo(() => listProjects(projects), [projects]);
   return (
@@ -27,7 +28,7 @@ export function ProjectSelect({ value, onChange, noneLabel = 'No project' }: { v
           {p.name} — {shortPath(p.path)}
         </option>
       ))}
-      {value && !projects[value] && <option value={value}>(project removed)</option>}
+      {value && !projects[value] && <option value={value}>{tr('(project removed)')}</option>}
     </select>
   );
 }
@@ -35,24 +36,24 @@ export function ProjectSelect({ value, onChange, noneLabel = 'No project' }: { v
 function devBadge(st: DevServerState | undefined) {
   switch (st?.status) {
     case 'running':
-      return { cls: 'green', text: 'Running' };
+      return { cls: 'green', text: tr('Running') };
     case 'starting':
-      return { cls: 'orange', text: 'Starting' };
+      return { cls: 'orange', text: tr('Starting') };
     case 'installing':
-      return { cls: 'orange', text: 'Installing dependencies' };
+      return { cls: 'orange', text: tr('Installing dependencies') };
     case 'error':
-      return { cls: 'red', text: 'Error' };
+      return { cls: 'red', text: tr('Error') };
     default:
-      return { cls: '', text: 'Stopped' };
+      return { cls: '', text: tr('Stopped') };
   }
 }
 
 // ---------------------------------------------------------------- project card
 
 const SPEC_SIGNALS: { key: keyof ProjectSpeculative['signals']; label: string; hint: string }[] = [
-  { key: 'failingChecks', label: 'Failing checks', hint: "A full-duplex bot's background test, lint or build run that failed" },
-  { key: 'consoleErrors', label: 'Console errors', hint: "Errors the preview's page logs" },
-  { key: 'bugReports', label: 'Bug reports', hint: 'A message describing a problem that does not ask for the fix yet' },
+  { key: 'failingChecks', label: tr('Failing checks'), hint: tr("A full-duplex bot's background test, lint or build run that failed") },
+  { key: 'consoleErrors', label: tr('Console errors'), hint: tr("Errors the preview's page logs") },
+  { key: 'bugReports', label: tr('Bug reports'), hint: tr('A message describing a problem that does not ask for the fix yet') },
 ];
 
 function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: () => void }) {
@@ -129,10 +130,10 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
             .filter(Boolean),
         },
       });
-      toast('Project settings saved', undefined, 'success');
+      toast(tr('Project settings saved'), undefined, 'success');
       onDone();
     } catch (e) {
-      toast('Save failed', (e as Error).message, 'error');
+      toast(tr('Save failed'), (e as Error).message, 'error');
     } finally {
       setSaving(false);
     }
@@ -142,102 +143,106 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
     <div className="pc-settings">
       <div className="form-grid">
         <div className="field">
-          <label>Name</label>
+          <label>{tr('Name')}</label>
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="field">
-          <label>Dev command</label>
-          <input className="input mono" value={devCommand} placeholder="Auto-detected (e.g. npm run dev); enter static for a static site" onChange={(e) => setDevCommand(e.target.value)} />
+          <label>{tr('Dev command')}</label>
+          <input className="input mono" value={devCommand} placeholder={tr('Auto-detected (e.g. npm run dev); enter static for a static site')} onChange={(e) => setDevCommand(e.target.value)} />
         </div>
         <div className="field">
-          <label>Static files folder</label>
-          <input className="input mono" value={staticRoot} placeholder="Static files folder, defaults to the project root" onChange={(e) => setStaticRoot(e.target.value)} />
-          <div className="hint">Without a dev server, the preview serves this folder directly (relative to the project root, e.g. public or dist).</div>
+          <label>{tr('Static files folder')}</label>
+          <input className="input mono" value={staticRoot} placeholder={tr('Static files folder, defaults to the project root')} onChange={(e) => setStaticRoot(e.target.value)} />
+          <div className="hint">{tr('Without a dev server, the preview serves this folder directly (relative to the project root, e.g. public or dist).')}</div>
         </div>
         <div className="field">
-          <label>Workspace setup command</label>
-          <input className="input mono" value={setupCommand} placeholder="e.g. npm ci, or uv sync && cd frontend && bun install" onChange={(e) => setSetupCommand(e.target.value)} />
-          <div className="hint">Runs in every new isolated workspace (e.g. to install dependencies) before the bot starts working.</div>
+          <label>{tr('Workspace setup command')}</label>
+          <input className="input mono" value={setupCommand} placeholder={tr('e.g. npm ci, or uv sync && cd frontend && bun install')} onChange={(e) => setSetupCommand(e.target.value)} />
+          <div className="hint">{tr('Runs in every new isolated workspace (e.g. to install dependencies) before the bot starts working.')}</div>
         </div>
         <div className="field">
-          <label>Test command</label>
-          <input className="input mono" value={testCommand} placeholder="e.g. go test -v ./... 2>&1 | go-junit-report > report.xml" onChange={(e) => setTestCommand(e.target.value)} />
+          <label>{tr('Test command')}</label>
+          <input className="input mono" value={testCommand} placeholder={tr('e.g. go test -v ./... 2>&1 | go-junit-report > report.xml')} onChange={(e) => setTestCommand(e.target.value)} />
           <div className="hint">
-            For tests Crew doesn't find by itself (Vitest, Playwright and pytest it does). The Tests tab runs this instead, then reads the report below. A runner that can't write JUnit XML itself
-            needs a converter installed (go-junit-report or gotestsum for Go).
+            {tr(
+              "For tests Crew doesn't find by itself (Vitest, Playwright and pytest it does). The Tests tab runs this instead, then reads the report below. A runner that can't write JUnit XML itself needs a converter installed (go-junit-report or gotestsum for Go).",
+            )}
           </div>
         </div>
         <div className="field">
-          <label>Test report file</label>
-          <input className="input mono" value={testReport} placeholder="e.g. report.xml" onChange={(e) => setTestReport(e.target.value)} />
-          <div className="hint">The JUnit XML or CTRF JSON file the command writes, relative to the project root.</div>
+          <label>{tr('Test report file')}</label>
+          <input className="input mono" value={testReport} placeholder={tr('e.g. report.xml')} onChange={(e) => setTestReport(e.target.value)} />
+          <div className="hint">{tr('The JUnit XML or CTRF JSON file the command writes, relative to the project root.')}</div>
         </div>
         <div className="field span-all">
-          <label>Test environment</label>
-          <textarea className="input mono" rows={3} value={testEnv} placeholder={'One per line, e.g.\nDATABASE_URL=postgresql://localhost/app_test'} onChange={(e) => setTestEnv(e.target.value)} />
+          <label>{tr('Test environment')}</label>
+          <textarea className="input mono" rows={3} value={testEnv} placeholder={tr('One per line, e.g.\nDATABASE_URL=postgresql://localhost/app_test')} onChange={(e) => setTestEnv(e.target.value)} />
           <div className="hint">
-            Variables for every test run, yours and the bots', and for every command a bot runs here, ahead of the project's .env. Crew won't run tests (nor let a bot run them itself) while a .env, or
-            its own environment, names a database or service connection that isn't set here, so the tests can't reach a real one by accident. A default written in the code isn't seen: set the variable
-            here to cover it.
+            {tr(
+              "Variables for every test run, yours and the bots', and for every command a bot runs here, ahead of the project's .env. Crew won't run tests (nor let a bot run them itself) while a .env, or its own environment, names a database or service connection that isn't set here, so the tests can't reach a real one by accident. A default written in the code isn't seen: set the variable here to cover it.",
+            )}
           </div>
-          <Toggle label="Let the tests use the connections in .env and Crew's environment" on={testEnvFromDotenv} onChange={setTestEnvFromDotenv} />
+          <Toggle label={tr("Let the tests use the connections in .env and Crew's environment")} on={testEnvFromDotenv} onChange={setTestEnvFromDotenv} />
         </div>
         <div className="field">
-          <label>Check command</label>
-          <input className="input mono" value={checkCommand} placeholder="e.g. golangci-lint run --output.sarif.path=lint.sarif" onChange={(e) => setCheckCommand(e.target.value)} />
-          <div className="hint">For checkers Crew doesn't find by itself (TypeScript, ESLint and Ruff it does). The Problems tab runs this instead, then reads the report below.</div>
+          <label>{tr('Check command')}</label>
+          <input className="input mono" value={checkCommand} placeholder={tr('e.g. golangci-lint run --output.sarif.path=lint.sarif')} onChange={(e) => setCheckCommand(e.target.value)} />
+          <div className="hint">{tr("For checkers Crew doesn't find by itself (TypeScript, ESLint and Ruff it does). The Problems tab runs this instead, then reads the report below.")}</div>
         </div>
         <div className="field">
-          <label>Check report file</label>
-          <input className="input mono" value={checkReport} placeholder="e.g. lint.sarif" onChange={(e) => setCheckReport(e.target.value)} />
-          <div className="hint">The SARIF file the command writes, relative to the project root.</div>
+          <label>{tr('Check report file')}</label>
+          <input className="input mono" value={checkReport} placeholder={tr('e.g. lint.sarif')} onChange={(e) => setCheckReport(e.target.value)} />
+          <div className="hint">{tr('The SARIF file the command writes, relative to the project root.')}</div>
         </div>
         <div className="field span-all">
-          <label>Commit message guidelines</label>
+          <label>{tr('Commit message guidelines')}</label>
           <textarea
             className="input"
             rows={2}
             value={commitGuide}
-            placeholder="e.g. English, imperative mood, first line under 72 characters, body explains why"
+            placeholder={tr('e.g. English, imperative mood, first line under 72 characters, body explains why')}
             onChange={(e) => setCommitGuide(e.target.value)}
           />
-          <div className="hint">Bots follow this when committing. Merge messages for isolated workspaces must follow it too, and can be generated in one click.</div>
+          <div className="hint">{tr('Bots follow this when committing. Merge messages for isolated workspaces must follow it too, and can be generated in one click.')}</div>
         </div>
         <div className="field span-all">
-          <label>Actions that need approval</label>
-          <textarea className="input mono" rows={3} value={askRules} placeholder={'One per line, e.g.\nBash(ssh:*)\nBash(docker compose down:*)'} onChange={(e) => setAskRules(e.target.value)} />
-          <div className="hint">Every bot working in this project must ask you before these actions. Same syntax as "Needs approval" in bot settings.</div>
+          <label>{tr('Actions that need approval')}</label>
+          <textarea className="input mono" rows={3} value={askRules} placeholder={tr('One per line, e.g.\nBash(ssh:*)\nBash(docker compose down:*)')} onChange={(e) => setAskRules(e.target.value)} />
+          <div className="hint">{tr('Every bot working in this project must ask you before these actions. Same syntax as "Needs approval" in bot settings.')}</div>
         </div>
         <div className="field span-all">
-          <label>Allowed domains in the sandbox</label>
-          <textarea className="input mono" rows={2} value={allowedDomains} placeholder={'One per line, e.g.\napi.example.com\n10.0.0.5:8080'} onChange={(e) => setAllowedDomains(e.target.value)} />
-          <div className="hint">On top of the global list in Settings → Sandbox, commands in this project can also reach these hosts.</div>
+          <label>{tr('Allowed domains in the sandbox')}</label>
+          <textarea className="input mono" rows={2} value={allowedDomains} placeholder={tr('One per line, e.g.\napi.example.com\n10.0.0.5:8080')} onChange={(e) => setAllowedDomains(e.target.value)} />
+          <div className="hint">{tr('On top of the global list in Settings → Sandbox, commands in this project can also reach these hosts.')}</div>
         </div>
         <div className="field span-all" data-testid="skill-families">
-          <label>Lifecycle skill families</label>
+          <label>{tr('Lifecycle skill families')}</label>
           <div className="family-chips">
             {SKILL_FAMILIES.map((f) => (
-              <label key={f.id} className="check-row" title={f.description}>
-                <input type="checkbox" checked={families.includes(f.id)} onChange={() => toggleFamily(f.id)} /> {f.title}
-                {f.readOnly ? <span className="muted"> (read-only)</span> : null}
+              <label key={f.id} className="check-row" title={builtIn('families', f.description)}>
+                <input type="checkbox" checked={families.includes(f.id)} onChange={() => toggleFamily(f.id)} /> {builtIn('families', f.title)}
+                {f.readOnly ? <span className="muted"> {tr('(read-only)')}</span> : null}
               </label>
             ))}
           </div>
           <div className="hint">
-            Bots here see these families' skills, and the Router can hand them to Workers. Each one adds to every prompt, so turn on only what this project uses. Their slash commands work anywhere.
+            {tr(
+              "Bots here see these families' skills, and the Router can hand them to Workers. Each one adds to every prompt, so turn on only what this project uses. Their slash commands work anywhere.",
+            )}
           </div>
         </div>
         <div className="field span-all">
-          <label>Pass these credentials through to bots</label>
-          <textarea className="input mono" rows={1} value={passEnv} placeholder="Variable names, e.g. NPM_TOKEN" onChange={(e) => setPassEnv(e.target.value)} />
-          <div className="hint">Crew keeps tokens and keys from its environment out of bot sessions (Settings → Safety). Name one here only if this project's commands really need it.</div>
+          <label>{tr('Pass these credentials through to bots')}</label>
+          <textarea className="input mono" rows={1} value={passEnv} placeholder={tr('Variable names, e.g. NPM_TOKEN')} onChange={(e) => setPassEnv(e.target.value)} />
+          <div className="hint">{tr("Crew keeps tokens and keys from its environment out of bot sessions (Settings → Safety). Name one here only if this project's commands really need it.")}</div>
         </div>
         <div className="field span-all">
-          <label>Local services the project's code may reach</label>
-          <input className="input mono" value={localPorts} placeholder="Ports, e.g. 5432, 6379" onChange={(e) => setLocalPorts(e.target.value)} />
+          <label>{tr("Local services the project's code may reach")}</label>
+          <input className="input mono" value={localPorts} placeholder={tr('Ports, e.g. 5432, 6379')} onChange={(e) => setLocalPorts(e.target.value)} />
           <div className="hint">
-            The dev server, test runs and bots' jobs run in a jail with a network of its own where the machine has pasta: they reach the internet, but no service on this machine's localhost (the
-            desktop, Crew, a browser's debugging port) other than the ports named here, such as a local database. Don't name a proxy: it would take the code anywhere on localhost.
+            {tr(
+              "The dev server, test runs and bots' jobs run in a jail with a network of its own where the machine has pasta: they reach the internet, but no service on this machine's localhost (the desktop, Crew, a browser's debugging port) other than the ports named here, such as a local database. Don't name a proxy: it would take the code anywhere on localhost.",
+            )}
           </div>
         </div>
         {!project.workspace && <ProjectWebhook project={project} />}
@@ -245,63 +250,69 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
         <div className="field span-all">
           <div className="setting-row">
             <div>
-              <div className="sr-title">No AI attribution in commits</div>
-              <div className="hint">Bot commits and PRs carry no Co-Authored-By or similar lines, and merge commits don't mention Crew.</div>
+              <div className="sr-title">{tr('No AI attribution in commits')}</div>
+              <div className="hint">{tr("Bot commits and PRs carry no Co-Authored-By or similar lines, and merge commits don't mention Crew.")}</div>
             </div>
-            <Toggle label="No AI attribution in commits" on={noAttribution} onChange={setNoAttribution} />
+            <Toggle label={tr('No AI attribution in commits')} on={noAttribution} onChange={setNoAttribution} />
           </div>
           <div className="setting-row">
             <div>
-              <div className="sr-title">Require adversarial review before merge</div>
+              <div className="sr-title">{tr('Require adversarial review before merge')}</div>
               <div className="hint">
-                Before an isolated workspace merges, Skeptic reviews the latest commit, and it can only merge if nothing is overturned (/challenge). Costs about $0.3–0.6 each time.
+                {tr('Before an isolated workspace merges, Skeptic reviews the latest commit, and it can only merge if nothing is overturned (/challenge). Costs about $0.3–0.6 each time.')}
               </div>
             </div>
-            <Toggle label="Require adversarial review before merge" on={requireChallenge} onChange={setRequireChallenge} />
+            <Toggle label={tr('Require adversarial review before merge')} on={requireChallenge} onChange={setRequireChallenge} />
           </div>
           <div className="setting-row">
             <div>
-              <div className="sr-title">Auto adversarial review by rules</div>
+              <div className="sr-title">{tr('Auto adversarial review by rules')}</div>
               <div className="hint">
-                When a chain of bot work finishes and the changes touch the files below or exceed the line count, Skeptic reviews automatically. At most twice per request (review, fix, re-review), and
-                the same changes are never reviewed twice. The rules are fixed; the model doesn't decide what is "risky".
+                {tr(
+                  'When a chain of bot work finishes and the changes touch the files below or exceed the line count, Skeptic reviews automatically. At most twice per request (review, fix, re-review), and the same changes are never reviewed twice. The rules are fixed; the model doesn\'t decide what is "risky".',
+                )}
               </div>
             </div>
-            <Toggle label="Auto adversarial review by rules" on={auto.enabled} onChange={(enabled) => setAuto({ ...auto, enabled })} />
+            <Toggle label={tr('Auto adversarial review by rules')} on={auto.enabled} onChange={(enabled) => setAuto({ ...auto, enabled })} />
           </div>
           {auto.enabled && (
             <div className="form-grid">
               <div className="field">
-                <label>Review when these files change (one per line)</label>
+                <label>{tr('Review when these files change (one per line)')}</label>
                 <textarea className="input mono" rows={5} value={autoPaths} onChange={(e) => setAutoPaths(e.target.value)} />
               </div>
               <div className="field">
-                <label>Or when at least this many lines change</label>
+                <label>{tr('Or when at least this many lines change')}</label>
                 <input className="input num-input" type="number" min={0} step={10} value={auto.minLines} onChange={(e) => setAuto({ ...auto, minLines: Math.max(0, Number(e.target.value) || 0) })} />
-                <div className="hint">Added plus deleted lines. 0 means no line threshold.</div>
+                <div className="hint">{tr('Added plus deleted lines. 0 means no line threshold.')}</div>
               </div>
             </div>
           )}
           <div className="setting-row" data-testid="project-speculative">
             <div>
-              <div className="sr-title">Speculative fixes</div>
+              <div className="sr-title">{tr('Speculative fixes')}</div>
               <div className="hint">
-                When a check fails, the preview logs an error, or someone describes a problem without asking for the fix yet, Crew may start a background run in a throwaway worktree that tries to
-                reproduce it and find a small fix. You only hear about it when the check command below fails without the fix and passes with it; then the chat shows the diff with a one-click merge.
-                Anything else is thrown away quietly. Needs Triggers on; the budget and limits all projects share are in Settings → Super-agent → Speculative fixes.
+                {tr(
+                  'When a check fails, the preview logs an error, or someone describes a problem without asking for the fix yet, Crew may start a background run in a throwaway worktree that tries to reproduce it and find a small fix. You only hear about it when the check command below fails without the fix and passes with it; then the chat shows the diff with a one-click merge. Anything else is thrown away quietly. Needs Triggers on; the budget and limits all projects share are in Settings → Super-agent → Speculative fixes.',
+                )}
               </div>
             </div>
-            <Toggle label="Speculative fixes" on={spec.enabled} onChange={(enabled) => setSpec({ ...spec, enabled })} />
+            <Toggle label={tr('Speculative fixes')} on={spec.enabled} onChange={(enabled) => setSpec({ ...spec, enabled })} />
           </div>
           {spec.enabled && (
             <div className="form-grid">
               <div className="field">
-                <label>Check command</label>
-                <input className="input mono" value={spec.checkCommand} placeholder="e.g. npm test, or npm run lint && npm test" onChange={(e) => setSpec({ ...spec, checkCommand: e.target.value })} />
-                <div className="hint">Crew runs it in the throwaway worktree. Empty: npm test, when package.json has a real test script.</div>
+                <label>{tr('Check command')}</label>
+                <input
+                  className="input mono"
+                  value={spec.checkCommand}
+                  placeholder={tr('e.g. npm test, or npm run lint && npm test')}
+                  onChange={(e) => setSpec({ ...spec, checkCommand: e.target.value })}
+                />
+                <div className="hint">{tr('Crew runs it in the throwaway worktree. Empty: npm test, when package.json has a real test script.')}</div>
               </div>
               <div className="field">
-                <label>Act on</label>
+                <label>{tr('Act on')}</label>
                 <div className="day-chips">
                   {SPEC_SIGNALS.map((x) => (
                     <button key={x.key} className={cx('preset-chip sm', spec.signals[x.key] && 'on')} title={x.hint} onClick={() => setSignal(x.key, !spec.signals[x.key])}>
@@ -311,7 +322,7 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
                 </div>
               </div>
               <div className="field">
-                <label>Largest fix to show (changed lines)</label>
+                <label>{tr('Largest fix to show (changed lines)')}</label>
                 <input
                   className="input num-input"
                   type="number"
@@ -321,7 +332,7 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
                   value={spec.maxFixLines}
                   onChange={(e) => setSpec({ ...spec, maxFixLines: Math.max(1, Math.min(2000, Number(e.target.value) || 1)) })}
                 />
-                <div className="hint">Outside the reproduction. A bigger fix is not something to merge on one click.</div>
+                <div className="hint">{tr('Outside the reproduction. A bigger fix is not something to merge on one click.')}</div>
               </div>
             </div>
           )}
@@ -330,10 +341,10 @@ function ProjectSettingsForm({ project, onDone }: { project: Project; onDone: ()
       <div className="row">
         <span className="spacer" />
         <button className="btn" onClick={onDone}>
-          Cancel
+          {tr('Cancel')}
         </button>
         <button className="btn primary" disabled={saving} onClick={save}>
-          {saving ? <span className="spinner" /> : <Check size={15} />} Save
+          {saving ? <span className="spinner" /> : <Check size={15} />} {tr('Save')}
         </button>
       </div>
     </div>
@@ -346,14 +357,14 @@ function WorkspaceList({ workspaces }: { workspaces: Project[] }) {
   if (!workspaces.length) return null;
   return (
     <div className="pc-workspaces">
-      <span className="muted">Isolated workspaces:</span>
+      <span className="muted">{tr('Isolated workspaces:')}</span>
       {workspaces.map((w) => {
         const chat = chats[w.workspace!.chatId];
         return (
           <button
             key={w.id}
             className="branch-pill"
-            title={`${w.path}\nOpen chat "${chat?.title ?? ''}" to see changes`}
+            title={`${w.path}\n${tr('Open chat "{title}" to see changes', { title: chatTitle(chat) ?? '' })}`}
             onClick={() => {
               if (!chat) return;
               openChat(chat.id);
@@ -362,7 +373,7 @@ function WorkspaceList({ workspaces }: { workspaces: Project[] }) {
           >
             <GitBranch size={12} />
             <span>{w.workspace!.branch}</span>
-            {chat && <span className="muted">· {chat.title}</span>}
+            {chat && <span className="muted">· {chatTitle(chat)}</span>}
           </button>
         );
       })}
@@ -389,25 +400,31 @@ function ProjectCard({ project, chatCount, workspaces }: { project: Project; cha
     api
       .dev(project.id, active ? 'stop' : 'start')
       .then((st) => {
-        if (st.status === 'error' && st.error) toast('Dev server failed to start', st.error, 'warn');
+        if (st.status === 'error' && st.error) toast(tr('Dev server failed to start'), fromServer(st.error), 'warn');
       })
-      .catch((e) => toast(active ? 'Failed to stop' : 'Failed to start', (e as Error).message, 'error'))
+      .catch((e) => toast(active ? tr('Failed to stop') : tr('Failed to start'), (e as Error).message, 'error'))
       .finally(() => setPending(false));
   };
 
   const remove = async () => {
     const ok = await confirmDialog({
-      title: `Remove "${project.name}" from the list?`,
-      body: `This only removes it from Crew; no files are deleted. Chats using this project will be unbound${workspaces.length ? `, and their ${workspaces.length} isolated workspace${workspaces.length === 1 ? '' : 's'} will be closed (unmerged changes stay on their branches)` : ''}.`,
-      ok: 'Remove',
+      title: tr('Remove "{name}" from the list?', { name: project.name }),
+      body: workspaces.length
+        ? trn(
+            workspaces.length,
+            'This only removes it from Crew; no files are deleted. Chats using this project will be unbound, and their 1 isolated workspace will be closed (unmerged changes stay on their branches).',
+            'This only removes it from Crew; no files are deleted. Chats using this project will be unbound, and their {n} isolated workspaces will be closed (unmerged changes stay on their branches).',
+          )
+        : tr('This only removes it from Crew; no files are deleted. Chats using this project will be unbound.'),
+      ok: tr('Remove'),
       danger: true,
     });
     if (!ok) return;
     try {
       await api.removeProject(project.id);
-      toast('Removed from list', project.name, 'success');
+      toast(tr('Removed from list'), project.name, 'success');
     } catch (e) {
-      toast('Remove failed', (e as Error).message, 'error');
+      toast(tr('Remove failed'), (e as Error).message, 'error');
     }
   };
 
@@ -427,9 +444,9 @@ function ProjectCard({ project, chatCount, workspaces }: { project: Project; cha
           </div>
           <div className="pc-meta">
             <span className="pc-dev">
-              Dev server:{' '}
+              {tr('Dev server:')}{' '}
               {isStatic ? (
-                <span className="badge">Not needed · static site previews directly</span>
+                <span className="badge">{tr('Not needed · static site previews directly')}</span>
               ) : (
                 <>
                   <span className={cx('badge', badge.cls)}>
@@ -446,32 +463,32 @@ function ProjectCard({ project, chatCount, workspaces }: { project: Project; cha
                 </>
               )}
             </span>
-            <span className="muted">{chatCount ? `Used by ${chatCount} chat${chatCount === 1 ? '' : 's'}` : 'Not used by any chat'}</span>
+            <span className="muted">{chatCount ? trn(chatCount, 'Used by 1 chat', 'Used by {n} chats') : tr('Not used by any chat')}</span>
           </div>
           <WorkspaceList workspaces={workspaces} />
-          {status === 'error' && dev?.error && <div className="pc-error">{dev.error}</div>}
+          {status === 'error' && dev?.error && <div className="pc-error">{fromServer(dev.error)}</div>}
         </div>
         <div className="pc-actions">
           {!isStatic && (
-            <button className="btn sm" disabled={pending} onClick={toggleDev} title={active ? 'Stop dev server' : 'Start dev server'}>
+            <button className="btn sm" disabled={pending} onClick={toggleDev} title={active ? tr('Stop dev server') : tr('Start dev server')}>
               {pending ? <span className="spinner tiny" /> : active ? <Square size={12} /> : <Play size={13} />}
-              {active ? 'Stop' : 'Start'}
+              {active ? tr('Stop') : tr('Start')}
             </button>
           )}
           <button className={cx('btn sm', editing && 'on')} onClick={() => setEditing((v) => !v)}>
-            <Settings size={13} /> Settings
+            <Settings size={13} /> {tr('Settings')}
           </button>
           <MenuButton
             align="right"
-            title="More"
+            title={tr('More')}
             items={[
               {
-                label: 'Copy path',
+                label: tr('Copy path'),
                 icon: <Copy size={15} />,
-                onClick: () => void copyText(project.path).then(() => toast('Path copied', project.path, 'success')),
+                onClick: () => void copyText(project.path).then(() => toast(tr('Path copied'), project.path, 'success')),
               },
               { separator: true },
-              { label: 'Remove from list', icon: <Trash2 size={15} />, danger: true, onClick: () => void remove() },
+              { label: tr('Remove from list'), icon: <Trash2 size={15} />, danger: true, onClick: () => void remove() },
             ]}
           >
             <MoreHorizontal size={18} />
@@ -506,12 +523,12 @@ export function ProjectsView() {
   return (
     <div className="page">
       <div className="page-inner">
-        <PageHead title="Projects" sub="Each chat is bound to a project folder. Bots work inside it, with a live preview in the right panel.">
+        <PageHead title={tr('Projects')} sub={tr('Each chat is bound to a project folder. Bots work inside it, with a live preview in the right panel.')}>
           <button className="btn" onClick={() => setDialog('open')}>
-            <FolderOpen size={15} /> Open folder
+            <FolderOpen size={15} /> {tr('Open folder')}
           </button>
           <button className="btn primary" onClick={() => setDialog('create')}>
-            <FolderPlus size={15} /> New project
+            <FolderPlus size={15} /> {tr('New project')}
           </button>
         </PageHead>
 
@@ -520,14 +537,14 @@ export function ProjectsView() {
             <div className="big">
               <Glyph emoji="📁" size={26} />
             </div>
-            <h3>No projects yet</h3>
-            <div>Create a new site, or open an existing project folder on your computer, and bots can work in it.</div>
+            <h3>{tr('No projects yet')}</h3>
+            <div>{tr('Create a new site, or open an existing project folder on your computer, and bots can work in it.')}</div>
             <div className="row">
               <button className="btn" onClick={() => setDialog('open')}>
-                <FolderOpen size={15} /> Open folder
+                <FolderOpen size={15} /> {tr('Open folder')}
               </button>
               <button className="btn primary" onClick={() => setDialog('create')}>
-                <FolderPlus size={15} /> New project
+                <FolderPlus size={15} /> {tr('New project')}
               </button>
             </div>
           </div>
@@ -558,16 +575,16 @@ function FolderBrowser({ listing, loading, onGo }: { listing: FsListing | null; 
   return (
     <div className="folder-browser">
       <div className="fb-bar">
-        <button className="icon-btn" title="Up one level" disabled={!listing?.parent || loading} onClick={() => listing?.parent && onGo(listing.parent)}>
+        <button className="icon-btn" title={tr('Up one level')} disabled={!listing?.parent || loading} onClick={() => listing?.parent && onGo(listing.parent)}>
           <ArrowUp size={16} />
         </button>
-        <button className="icon-btn" title="Home folder" disabled={loading} onClick={() => onGo(listing?.home)}>
+        <button className="icon-btn" title={tr('Home folder')} disabled={loading} onClick={() => onGo(listing?.home)}>
           <House size={16} />
         </button>
         <input
           className="input mono"
           value={typed}
-          placeholder="Paste a folder path, e.g. ~/code/my-site"
+          placeholder={tr('Paste a folder path, e.g. ~/code/my-site')}
           onChange={(e) => setTyped(e.target.value)}
           // The box starts out holding the current folder, so typing or pasting a path would append
           // to it. Clicking in selects it all, and a pasted full path replaces it whatever is selected.
@@ -586,7 +603,7 @@ function FolderBrowser({ listing, loading, onGo }: { listing: FsListing | null; 
           onKeyDown={(e) => e.key === 'Enter' && typed.trim() && onGo(typed.trim())}
         />
         <button className="btn" disabled={!typed.trim() || loading} onClick={() => onGo(typed.trim())}>
-          <CornerDownLeft size={14} /> Go
+          <CornerDownLeft size={14} /> {tr('Go')}
         </button>
       </div>
       <div className="fb-list">
@@ -595,12 +612,12 @@ function FolderBrowser({ listing, loading, onGo }: { listing: FsListing | null; 
             <span className="spinner" />
           </div>
         )}
-        {listing && listing.entries.length === 0 && <div className="fb-empty muted">No subfolders in this folder</div>}
+        {listing && listing.entries.length === 0 && <div className="fb-empty muted">{tr('No subfolders in this folder')}</div>}
         {listing?.entries.map((e) => (
           <button key={e.path} className="fb-item" onClick={() => onGo(e.path)} disabled={loading}>
             {e.isProject ? <FolderGit2 size={16} className="fb-ico proj" /> : <Folder size={16} className="fb-ico" />}
             <span className="ellipsis">{e.name}</span>
-            {e.isProject && <span className="badge accent">Project</span>}
+            {e.isProject && <span className="badge accent">{tr('Project')}</span>}
           </button>
         ))}
       </div>
@@ -634,7 +651,7 @@ export function NewProjectDialog({ onClose, initialTab = 'create' }: { onClose: 
       })
       .catch((e) => {
         setTemplates([]);
-        toast('Failed to load project templates', (e as Error).message, 'error');
+        toast(tr('Failed to load project templates'), (e as Error).message, 'error');
       });
   }, []);
 
@@ -643,7 +660,7 @@ export function NewProjectDialog({ onClose, initialTab = 'create' }: { onClose: 
     try {
       setListing(await api.fs(path));
     } catch (e) {
-      toast('Could not open folder', (e as Error).message, 'error');
+      toast(tr('Could not open folder'), (e as Error).message, 'error');
     } finally {
       setLoadingFs(false);
     }
@@ -659,7 +676,7 @@ export function NewProjectDialog({ onClose, initialTab = 'create' }: { onClose: 
         try {
           setListing(await api.fs());
         } catch (e) {
-          toast('Could not read folder', (e as Error).message, 'error');
+          toast(tr('Could not read folder'), (e as Error).message, 'error');
         }
       } finally {
         setLoadingFs(false);
@@ -667,25 +684,25 @@ export function NewProjectDialog({ onClose, initialTab = 'create' }: { onClose: 
     })();
   }, [tab, listing, settings.projectsRoot]);
 
-  const finish = async (project: Project, verb: string) => {
+  const finish = async (project: Project, done: string) => {
     if (useInChat && activeChatId) {
       try {
         await api.updateChat(activeChatId, { projectId: project.id });
       } catch (e) {
-        toast('Failed to switch chat project', (e as Error).message, 'error');
+        toast(tr('Failed to switch chat project'), (e as Error).message, 'error');
       }
     }
-    toast(`${verb} "${project.name}"`, useInChat && activeChat ? `Now used in "${activeChat.title}"` : shortPath(project.path), 'success');
+    toast(done, useInChat && activeChat ? tr('Now used in "{title}"', { title: chatTitle(activeChat) }) : shortPath(project.path), 'success');
     onClose();
   };
 
   const create = async () => {
     setBusy(true);
     try {
-      const p = await api.createProject({ name: name.trim() || 'My site', template });
-      await finish(p, 'Created project');
+      const p = await api.createProject({ name: name.trim() || tr('My site'), template });
+      await finish(p, tr('Created project "{name}"', { name: p.name }));
     } catch (e) {
-      toast('Failed to create project', (e as Error).message, 'error');
+      toast(tr('Failed to create project'), (e as Error).message, 'error');
     } finally {
       setBusy(false);
     }
@@ -696,9 +713,9 @@ export function NewProjectDialog({ onClose, initialTab = 'create' }: { onClose: 
     setBusy(true);
     try {
       const p = await api.openProject(listing.path);
-      await finish(p, 'Opened project');
+      await finish(p, tr('Opened project "{name}"', { name: p.name }));
     } catch (e) {
-      toast('Failed to open project', (e as Error).message, 'error');
+      toast(tr('Failed to open project'), (e as Error).message, 'error');
     } finally {
       setBusy(false);
     }
@@ -708,7 +725,7 @@ export function NewProjectDialog({ onClose, initialTab = 'create' }: { onClose: 
 
   return (
     <Modal
-      title="New or open project"
+      title={tr('New or open project')}
       icon={<FolderPlus size={20} className="modal-icon" />}
       onClose={onClose}
       wide
@@ -717,22 +734,20 @@ export function NewProjectDialog({ onClose, initialTab = 'create' }: { onClose: 
           {activeChat && (
             <label className="check-row foot-left">
               <input type="checkbox" checked={useInChat} onChange={(e) => setUseInChat(e.target.checked)} />
-              <span>
-                Use in current chat <span className="muted">&quot;{activeChat.title}&quot;</span>
-              </span>
+              <span>{trx('Use in current chat {title}', { title: <span className="muted">{tr('"{title}"', { title: chatTitle(activeChat) })}</span> })}</span>
             </label>
           )}
           <span className="spacer" />
           <button className="btn" onClick={onClose}>
-            Cancel
+            {tr('Cancel')}
           </button>
           {tab === 'create' ? (
             <button className="btn primary" disabled={busy || !templates?.length} onClick={create}>
-              {busy ? <span className="spinner" /> : <FolderPlus size={15} />} Create project
+              {busy ? <span className="spinner" /> : <FolderPlus size={15} />} {tr('Create project')}
             </button>
           ) : (
             <button className="btn primary" disabled={busy || loadingFs || !listing} onClick={open}>
-              {busy ? <span className="spinner" /> : <Check size={15} />} Use this folder
+              {busy ? <span className="spinner" /> : <Check size={15} />} {tr('Use this folder')}
             </button>
           )}
         </>
@@ -740,46 +755,48 @@ export function NewProjectDialog({ onClose, initialTab = 'create' }: { onClose: 
     >
       <div className="tabs">
         <button className={cx('tab', tab === 'create' && 'on')} onClick={() => setTab('create')}>
-          <FolderPlus size={15} /> New
+          <FolderPlus size={15} /> {tr('New')}
         </button>
         <button className={cx('tab', tab === 'open' && 'on')} onClick={() => setTab('open')}>
-          <FolderOpen size={15} /> Open existing folder
+          <FolderOpen size={15} /> {tr('Open existing folder')}
         </button>
       </div>
 
       {tab === 'create' ? (
         <div className="tab-body">
           <div className="field">
-            <label>Project name</label>
-            <input className="input" autoFocus value={name} placeholder="My site" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && void create()} />
+            <label>{tr('Project name')}</label>
+            <input className="input" autoFocus value={name} placeholder={tr('My site')} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && void create()} />
           </div>
           <div className="field">
-            <label>Template</label>
+            <label>{tr('Template')}</label>
             {!templates ? (
               <div className="row muted">
-                <span className="spinner" /> Loading templates…
+                <span className="spinner" /> {tr('Loading templates…')}
               </div>
             ) : (
               <div className="choice-grid">
                 {templates.map((t) => (
                   <button key={t.id} className={cx('choice-card', template === t.id && 'on')} onClick={() => setTemplate(t.id)}>
                     <div className="cc-head">
-                      <span className="cc-title">{t.name}</span>
-                      {t.needsInstall && <span className="badge orange">Needs install</span>}
+                      <span className="cc-title">{builtIn('templates', t.name)}</span>
+                      {t.needsInstall && <span className="badge orange">{tr('Needs install')}</span>}
                       <span className="spacer" />
                       <span className="cc-check">{template === t.id && <Check size={13} />}</span>
                     </div>
-                    <div className="cc-desc">{t.description}</div>
+                    <div className="cc-desc">{builtIn('templates', t.description)}</div>
                   </button>
                 ))}
               </div>
             )}
-            {tpl?.needsInstall && <div className="hint">Dependencies install automatically the first time the dev server starts, which may take a minute or two.</div>}
+            {tpl?.needsInstall && <div className="hint">{tr('Dependencies install automatically the first time the dev server starts, which may take a minute or two.')}</div>}
           </div>
           <div className="note">
             <Folder size={14} />
             <span>
-              Will be created in <span className="mono">{shortPath(settings.projectsRoot) || 'projects folder'}/</span> (changeable in Settings), with a Git repo initialized automatically.
+              {trx('Will be created in {folder} (changeable in Settings), with a Git repo initialized automatically.', {
+                folder: <span className="mono">{shortPath(settings.projectsRoot) || tr('projects folder')}/</span>,
+              })}
             </span>
           </div>
         </div>
@@ -790,8 +807,9 @@ export function NewProjectDialog({ onClose, initialTab = 'create' }: { onClose: 
             <div className="note">
               <FolderOpen size={14} />
               <span>
-                Will open <span className="mono">{shortPath(listing.path)}</span>
-                {listing.entries.length > 0 && ' (click a subfolder to open it)'}
+                {trx(listing.entries.length > 0 ? 'Will open {folder} (click a subfolder to open it)' : 'Will open {folder}', {
+                  folder: <span className="mono">{shortPath(listing.path)}</span>,
+                })}
               </span>
             </div>
           )}
@@ -799,7 +817,7 @@ export function NewProjectDialog({ onClose, initialTab = 'create' }: { onClose: 
       )}
       {!activeChat && (
         <div className="hint" style={{ marginTop: 10 }}>
-          You can bind the project to any chat later in Chat settings.
+          {tr('You can bind the project to any chat later in Chat settings.')}
         </div>
       )}
     </Modal>

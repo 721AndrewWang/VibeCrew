@@ -806,7 +806,10 @@ async function runTurn(job: Job) {
     notify(`${bot.name} hit an error`, msg.error?.slice(0, 140) || '', { chatId: chat.id, level: 'error' });
     const what = (msg.error || 'Unknown error').split('\n')[0].slice(0, 80);
     recordFriction({ kind: 'turn-error', key: `${bot.name}: ${what}`, detail: msg.error || '', chatId: chat.id, chatTitle: chat.title, botName: bot.name });
-  } else if (msg.status === 'done') notify(`${bot.name} is done`, preview(msg.text).slice(0, 100) || 'Task complete', { chatId: chat.id, level: 'success' });
+  } else if (msg.status === 'done') {
+    const said = preview(msg.text).slice(0, 100);
+    notify(`${bot.name} is done`, said || 'Task complete', { chatId: chat.id, level: 'success', ...(said ? { quoted: 'body' as const } : {}) });
+  }
 
   // Bot-to-bot handoffs.
   let mentioned: Bot[] = [];

@@ -6,43 +6,52 @@ import { Check, Copy, Send, Trash2, Undo2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { Chat, DraftKind, ExternalDraft } from '../../../shared/types';
 import { api } from '../api';
+import { fromServer, tr, trn, trx } from '../i18n';
 import { toast, useStore } from '../store';
 import { DRAFT_STATUS } from '../superagent';
-import { copyText, cx, fmtRelative } from '../utils';
+import { chatTitle, copyText, cx, fmtRelative } from '../utils';
 import { StatusBadge } from './SuperAgentUi';
 
 export const DRAFT_KIND: Record<DraftKind, string> = {
-  'git-push': 'Push',
-  'pr-open': 'Open pull request',
-  'pr-comment': 'Comment on pull request',
-  'issue-open': 'Open issue',
-  'issue-comment': 'Comment on issue',
-  'review-reply': 'Reply to review comment',
-  message: 'Message',
+  'git-push': tr('Push'),
+  'pr-open': tr('Open pull request'),
+  'pr-comment': tr('Comment on pull request'),
+  'issue-open': tr('Open issue'),
+  'issue-comment': tr('Comment on issue'),
+  'review-reply': tr('Reply to review comment'),
+  message: tr('Message'),
 };
+
+/** Where it goes, in the interface's language: Crew words it, except the place a bot names for a message. */
+const targetOf = (d: ExternalDraft) => (d.kind === 'message' ? d.target : fromServer(d.target));
 
 /** What approving a draft does, in words, before the exact command: the card says it before the user clicks. */
 export function draftEffect(d: ExternalDraft): string[] {
-  const titled = d.title ? `, titled “${d.title}”` : '';
-  const as = 'with your own gh login';
+  const target = targetOf(d);
   switch (d.kind) {
     case 'git-push': {
-      const moves = d.before === '' ? ' The remote branch does not exist yet and is created.' : d.before ? ` The remote branch moves on from ${d.before.slice(0, 8)}.` : '';
-      return [
-        `Pushes the branch's commits to ${d.target}${d.remoteUrl ? ` (${d.remoteUrl})` : ''}.${moves}`,
-        "The repository's git hooks do not run, and Crew refuses to run it if the remote changed or the repository's config would run a program.",
-      ];
+      const pushes = d.remoteUrl ? tr("Pushes the branch's commits to {target} ({url}).", { target, url: d.remoteUrl }) : tr("Pushes the branch's commits to {target}.", { target });
+      const moves = d.before === '' ? tr('The remote branch does not exist yet and is created.') : d.before ? tr('The remote branch moves on from {commit}.', { commit: d.before.slice(0, 8) }) : '';
+      return [[pushes, moves].filter(Boolean).join(' '), tr("The repository's git hooks do not run, and Crew refuses to run it if the remote changed or the repository's config would run a program.")];
     }
     case 'pr-open':
-      return [`Opens a pull request on GitHub: ${d.target}${titled}, with the text below, ${as}.`];
+      return [
+        d.title
+          ? tr('Opens a pull request on GitHub: {target}, titled “{title}”, with the text below, with your own gh login.', { target, title: d.title })
+          : tr('Opens a pull request on GitHub: {target}, with the text below, with your own gh login.', { target }),
+      ];
     case 'issue-open':
-      return [`Opens an issue on GitHub: ${d.target}${titled}, with the text below, ${as}.`];
+      return [
+        d.title
+          ? tr('Opens an issue on GitHub: {target}, titled “{title}”, with the text below, with your own gh login.', { target, title: d.title })
+          : tr('Opens an issue on GitHub: {target}, with the text below, with your own gh login.', { target }),
+      ];
     case 'pr-comment':
     case 'issue-comment':
     case 'review-reply':
-      return [`Posts the text below on GitHub (${d.target}), ${as}. Everyone who can see it will read it as yours.`];
+      return [tr('Posts the text below on GitHub ({target}), with your own gh login. Everyone who can see it will read it as yours.', { target })];
     case 'message':
-      return [`Crew sends nothing: you copy the text below, post it to ${d.target} yourself, then mark it posted.`];
+      return [tr('Crew sends nothing: you copy the text below, post it to {target} yourself, then mark it posted.', { target })];
   }
 }
 
@@ -55,9 +64,9 @@ function shellLine(argv: string[] | null): string {
 async function copy(text: string) {
   try {
     await copyText(text);
-    toast('Copied', undefined, 'success');
+    toast(tr('Copied'), undefined, 'success');
   } catch {
-    toast("Couldn't copy", 'Select the text and copy it by hand.', 'error');
+    toast(tr("Couldn't copy"), tr('Select the text and copy it by hand.'), 'error');
   }
 }
 
@@ -77,70 +86,65 @@ export function DraftCard({ draft: d, compact }: { draft: ExternalDraft; compact
     }
   };
   const command = shellLine(d.command);
+  const by = bot?.name || (d.botId ? tr('a deleted bot') : tr('you'));
   return (
     <div className={cx('draft-card', d.status)} data-draft={d.id}>
       <div className="draft-head">
         <Send size={14} />
         <b>{DRAFT_KIND[d.kind]}</b>
-        <span className="draft-target">{d.target}</span>
+        <span className="draft-target">{targetOf(d)}</span>
         <span className="spacer" />
         <StatusBadge status={DRAFT_STATUS[d.status]} />
       </div>
       <div className="muted draft-by">
-        Drafted by {bot?.name || (d.botId ? 'a deleted bot' : 'you')}
-        {!compact && chat ? ` in "${chat.title}"` : ''} · {fmtRelative(d.at)}
+        {!compact && chat ? tr('Drafted by {name} in "{chat}"', { name: by, chat: chatTitle(chat) }) : tr('Drafted by {name}', { name: by })} · {fmtRelative(d.at)}
         {d.why ? ` · ${d.why}` : ''}
       </div>
       {d.title && <div className="draft-title">{d.title}</div>}
       {pending && (
         <div className="sa-effect" data-testid="draft-effect">
-          <div className="sa-effect-title">{d.command ? 'When you approve' : 'What to do'}</div>
+          <div className="sa-effect-title">{d.command ? tr('When you approve') : tr('What to do')}</div>
           <ul>
             {draftEffect(d).map((line) => (
               <li key={line}>{line}</li>
             ))}
-            <li>Discard instead: nothing leaves this machine, and {bot ? bot.name : 'the bot'} is told you discarded it.</li>
+            <li>{tr('Discard instead: nothing leaves this machine, and {name} is told you discarded it.', { name: bot ? bot.name : tr('the bot') })}</li>
           </ul>
         </div>
       )}
       {d.body && (
         <details open={pending ? d.kind !== 'git-push' : !compact && d.kind !== 'git-push'}>
-          <summary>{d.kind === 'message' ? 'Message' : 'Text'}</summary>
+          <summary>{d.kind === 'message' ? tr('Message') : tr('Text')}</summary>
           <pre className="draft-body">{d.body}</pre>
         </details>
       )}
       {command ? (
         <div className="draft-cmd">
-          <span className="muted">
-            {pending ? 'Runs exactly, in' : 'Ran, in'} <code>{d.cwd}</code>:
-          </span>
+          <span className="muted">{trx(pending ? 'Runs exactly, in {folder}:' : 'Ran, in {folder}:', { folder: <code>{d.cwd}</code> })}</span>
           <pre>{command}</pre>
-          {d.kind === 'git-push' && !pending && (
-            <span className="muted draft-push-url">
-              Pushed to <code>{d.remoteUrl || '(the remote has no URL)'}</code>.
-            </span>
-          )}
+          {d.kind === 'git-push' && !pending && <span className="muted draft-push-url">{trx('Pushed to {url}.', { url: <code>{d.remoteUrl || tr('(the remote has no URL)')}</code> })}</span>}
         </div>
       ) : (
-        <div className="muted">Nothing runs: copy it and post it yourself, then mark it posted.</div>
+        <div className="muted">{tr('Nothing runs: copy it and post it yourself, then mark it posted.')}</div>
       )}
       {d.result && !pending && (
         <details open={d.status === 'failed'}>
           <summary>
-            Output{d.result.url ? ' · ' : ''}
+            {tr('Output')}
+            {d.result.url ? ' · ' : ''}
             {d.result.url && (
               <a href={d.result.url} target="_blank" rel="noreferrer">
                 {d.result.url}
               </a>
             )}
           </summary>
-          <pre className="draft-body">{d.result.output || '(no output)'}</pre>
+          <pre className="draft-body">{d.result.output || tr('(no output)')}</pre>
         </details>
       )}
       {d.reverse && (
         <div className="draft-reverse">
-          <Undo2 size={13} aria-hidden /> To undo: <code>{d.reverse}</code>
-          <button className="icon-btn sm" title="Copy" aria-label="Copy the undo command" onClick={() => void copy(d.reverse || '')}>
+          <Undo2 size={13} aria-hidden /> {trx('To undo: {how}', { how: <code>{fromServer(d.reverse)}</code> })}
+          <button className="icon-btn sm" title={tr('Copy')} aria-label={tr('Copy the undo command')} onClick={() => void copy(d.reverse || '')}>
             <Copy size={12} aria-hidden />
           </button>
         </div>
@@ -151,23 +155,28 @@ export function DraftCard({ draft: d, compact }: { draft: ExternalDraft; compact
             <button
               className="btn primary sm"
               disabled={busy}
-              aria-label={`Approve and run: ${DRAFT_KIND[d.kind]}, ${d.target}`}
-              onClick={() => void run(() => api.approveDraft(d.id), "Couldn't run it")}
+              aria-label={tr('Approve and run: {what}, {target}', { what: DRAFT_KIND[d.kind], target: targetOf(d) })}
+              onClick={() => void run(() => api.approveDraft(d.id), tr("Couldn't run it"))}
             >
-              <Check size={13} aria-hidden /> Approve and run
+              <Check size={13} aria-hidden /> {tr('Approve and run')}
             </button>
           ) : (
             <>
               <button className="btn sm" onClick={() => void copy(d.body || '')}>
-                <Copy size={13} /> Copy
+                <Copy size={13} /> {tr('Copy')}
               </button>
-              <button className="btn primary sm" disabled={busy} onClick={() => void run(() => api.approveDraft(d.id), "Couldn't mark it")}>
-                <Check size={13} /> I posted it
+              <button className="btn primary sm" disabled={busy} onClick={() => void run(() => api.approveDraft(d.id), tr("Couldn't mark it"))}>
+                <Check size={13} /> {tr('I posted it')}
               </button>
             </>
           )}
-          <button className="btn sm danger" disabled={busy} aria-label={`Discard: ${DRAFT_KIND[d.kind]}, ${d.target}`} onClick={() => void run(() => api.discardDraft(d.id), "Couldn't discard it")}>
-            <Trash2 size={13} aria-hidden /> Discard
+          <button
+            className="btn sm danger"
+            disabled={busy}
+            aria-label={tr('Discard: {what}, {target}', { what: DRAFT_KIND[d.kind], target: targetOf(d) })}
+            onClick={() => void run(() => api.discardDraft(d.id), tr("Couldn't discard it"))}
+          >
+            <Trash2 size={13} aria-hidden /> {tr('Discard')}
           </button>
         </div>
       )}
@@ -191,7 +200,7 @@ export function DraftsBar({ chat }: { chat: Chat }) {
       <div className="wb-head">
         <Send size={14} aria-hidden />
         <span aria-live="polite">
-          {pending.length} drafted action{pending.length === 1 ? '' : 's'} waiting for you <span className="muted">· nothing leaves this machine until you approve</span>
+          {trn(pending.length, '1 drafted action waiting for you', '{n} drafted actions waiting for you')} <span className="muted">· {tr('nothing leaves this machine until you approve')}</span>
         </span>
       </div>
       {pending.map((d) => (

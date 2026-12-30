@@ -18,8 +18,8 @@ test.skip(!fs.existsSync(EXE), 'run `npm run desktop:pack` first');
 function envFor(home: string, port: number, extra: Record<string, string> = {}) {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(CLAUDE|ANTHROPIC_|CREW_|VIBECREW_|XDG_CONFIG_HOME$|XDG_DATA_HOME$)/.test(k)) env[k] = v;
-  // No update check: the packaged app's server asks GitHub nothing while under test.
-  return { ...env, HOME: home, CREW_PORT: String(port), CREW_FAKE_AGENT: '1', CREW_UPDATE_CHECK: '0', ...extra };
+  // In English whatever this computer speaks; and no update check: the packaged app's server asks GitHub nothing while under test.
+  return { ...env, HOME: home, CREW_PORT: String(port), CREW_FAKE_AGENT: '1', CREW_UPDATE_CHECK: '0', LANG: 'en_US.UTF-8', LANGUAGE: '', LC_ALL: '', ...extra };
 }
 
 async function launch(env: Record<string, string>, args: string[] = []) {
@@ -30,6 +30,35 @@ async function launch(env: Record<string, string>, args: string[] = []) {
   await win.waitForSelector('.brand', { timeout: 60_000 });
   return { app, win, firstUrl };
 }
+
+function seedSettings(crewHome: string, settings: Record<string, unknown>) {
+  fs.mkdirSync(crewHome, { recursive: true });
+  fs.writeFileSync(path.join(crewHome, 'settings.json'), JSON.stringify(settings));
+}
+
+test('the menus and the loading page are in the language chosen in Settings, and follow a change', async () => {
+  const root = tempDir('crew-desktop-lang');
+  const vchome = path.join(root, 'crewhome');
+  const port = await freePort();
+  seedSettings(vchome, { guideDone: true, language: 'zh' });
+  const env = envFor(path.join(root, 'home'), port, { CREW_HOME: vchome, CREW_PROJECTS: path.join(root, 'projects') });
+  fs.mkdirSync(path.join(root, 'home'), { recursive: true });
+  try {
+    const { app, win, firstUrl } = await launch(env, [`--user-data-dir=${path.join(root, 'ud')}`]);
+    const menu = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.flatMap((i) => [i.label, ...(i.submenu?.items.map((x) => x.label) ?? [])]) ?? []);
+    expect(firstUrl).toContain('lang=zh');
+    expect(await menu()).toEqual(expect.arrayContaining(['编辑', '全选', '退出']));
+    await expect(win.locator('.sidebar')).toContainText('设置');
+    // Changed on another device: the menus follow at once, the page the next time it opens.
+    await fetch(`http://127.0.0.1:${port}/api/settings`, { method: 'PATCH', headers: { 'content-type': 'application/json', ...tokenIn(vchome) }, body: JSON.stringify({ language: 'en' }) });
+    await expect.poll(menu, { timeout: 15_000 }).toEqual(expect.arrayContaining(['Edit', 'Select All', 'Quit']));
+    await win.reload();
+    await expect(win.locator('.sidebar')).toContainText('Settings');
+    await app.close();
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test('window, tray and installed Dock icons follow the logo setting', async () => {
   const root = tempDir('crew-desktop-logo');
@@ -43,6 +72,8 @@ test('window, tray and installed Dock icons follow the logo setting', async () =
     fs.mkdirSync(path.join(theme, `${s}x${s}/apps`), { recursive: true });
     fs.copyFileSync(path.join(ROOT, `desktop/icons/${s}x${s}.png`), path.join(theme, `${s}x${s}/apps/crew.png`));
   }
+  // Not a first use, and in English whatever this computer speaks.
+  seedSettings(vchome, { guideDone: true, language: 'en' });
   const themeIs = (id: string) => SIZES.every((s) => fs.readFileSync(path.join(theme, `${s}x${s}/apps/crew.png`)).equals(fs.readFileSync(path.join(ROOT, `desktop/logos/${id}/${s}x${s}.png`))));
   const port = await freePort();
   const env = envFor(home, port, { CREW_HOME: vchome, CREW_PROJECTS: path.join(root, 'projects') });

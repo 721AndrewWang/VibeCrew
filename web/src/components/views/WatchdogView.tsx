@@ -6,6 +6,7 @@ import { Check, RefreshCw, Send, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { Chat, WatchdogAction, WatchdogOverview, WatchdogProposal } from '../../../../shared/types';
 import { api } from '../../api';
+import { fromServer, tr, trn } from '../../i18n';
 import { loadLog, openChat, toast, useStore } from '../../store';
 import { fmtCost, TICK_OUTCOME, WATCHDOG_STATE } from '../../superagent';
 import { cx, fmtRelative, fmtShort } from '../../utils';
@@ -16,16 +17,16 @@ import { PageHead } from './BotsView';
 
 const LOG_ID = 'watchdog';
 /** The Watchdog's log is not a chat; message rendering only needs these fields. */
-const LOG_CHAT = { id: LOG_ID, kind: 'dm', title: 'Watchdog', botIds: [], projectId: null, seq: 0, createdAt: 0, updatedAt: 0, maxHops: 0 } as unknown as Chat;
+const LOG_CHAT = { id: LOG_ID, kind: 'dm', title: tr('Watchdog'), botIds: [], projectId: null, seq: 0, createdAt: 0, updatedAt: 0, maxHops: 0 } as unknown as Chat;
 
 const ACTION_LABEL: Record<WatchdogAction['kind'], string> = {
-  nudge: 'Nudged',
-  stop: 'Stopped',
-  restart: 'Restarted',
-  notify: 'Told a chat',
-  watch: 'Watching',
-  resolve: 'Resolved a watch',
-  propose: 'Proposed',
+  nudge: tr('Nudged'),
+  stop: tr('Stopped'),
+  restart: tr('Restarted'),
+  notify: tr('Told a chat'),
+  watch: tr('Watching'),
+  resolve: tr('Resolved a watch'),
+  propose: tr('Proposed'),
 };
 
 async function run(fn: () => Promise<unknown>, what: string, done?: string) {
@@ -42,13 +43,13 @@ function Meter({ label, used, max, fmt = String }: { label: string; used: number
   return (
     <div
       className="wd-meter"
-      title={`${fmt(used)} of ${fmt(max)}`}
+      title={tr('{used} of {max}', { used: fmt(used), max: fmt(max) })}
       role="meter"
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={max}
       aria-valuenow={used}
-      aria-valuetext={`${fmt(used)} of ${fmt(max)}`}
+      aria-valuetext={tr('{used} of {max}', { used: fmt(used), max: fmt(max) })}
     >
       <div className="wd-meter-head">
         <span>{label}</span>
@@ -67,24 +68,24 @@ function ProposalCard({ p, onDone }: { p: WatchdogProposal; onDone: () => void }
   const [busy, setBusy] = useState(false);
   const decide = async (accept: boolean) => {
     setBusy(true);
-    await run(() => (accept ? api.acceptWatchdogProposal(p.id) : api.rejectWatchdogProposal(p.id)), "Couldn't decide", accept ? 'Change applied' : 'Proposal rejected');
+    await run(() => (accept ? api.acceptWatchdogProposal(p.id) : api.rejectWatchdogProposal(p.id)), tr("Couldn't decide"), accept ? tr('Change applied') : tr('Proposal rejected'));
     setBusy(false);
     onDone();
   };
   return (
     <div className={cx('wd-card', p.status)} data-proposal={p.id}>
       <div className="wd-card-head">
-        <b>{p.target === 'bot' ? `${p.botName || 'A bot'}: role description` : 'Trigger policies'}</b>
+        <b>{p.target === 'bot' ? tr('{name}: role description', { name: p.botName || tr('A bot') }) : tr('Trigger policies')}</b>
         <span className="muted">{fmtRelative(p.at)}</span>
         {p.status !== 'pending' && (
-          <StatusBadge status={{ label: p.status === 'accepted' ? 'Accepted' : p.status === 'rejected' ? 'Rejected' : 'Out of date', tone: p.status === 'accepted' ? 'ok' : 'neutral' }} />
+          <StatusBadge status={{ label: p.status === 'accepted' ? tr('Accepted') : p.status === 'rejected' ? tr('Rejected') : tr('Out of date'), tone: p.status === 'accepted' ? 'ok' : 'neutral' }} />
         )}
       </div>
       <div className="hint">{p.rationale}</div>
       <details>
-        <summary>Current and proposed text</summary>
+        <summary>{tr('Current and proposed text')}</summary>
         <div className="wd-diff">
-          <pre className="before">{p.before || '(empty)'}</pre>
+          <pre className="before">{p.before || tr('(empty)')}</pre>
           <pre className="after">{p.after}</pre>
         </div>
       </details>
@@ -92,10 +93,10 @@ function ProposalCard({ p, onDone }: { p: WatchdogProposal; onDone: () => void }
         <div className="row">
           <span className="spacer" />
           <button className="btn sm" disabled={busy} onClick={() => void decide(false)}>
-            <X size={13} aria-hidden /> Reject
+            <X size={13} aria-hidden /> {tr('Reject')}
           </button>
           <button className="btn primary sm" disabled={busy} onClick={() => void decide(true)}>
-            <Check size={13} aria-hidden /> Accept
+            <Check size={13} aria-hidden /> {tr('Accept')}
           </button>
         </div>
       )}
@@ -120,7 +121,7 @@ function WatchdogChat({ enabled }: { enabled: boolean }) {
       await api.askWatchdog(text.trim());
       setText('');
     } catch (e) {
-      toast("Couldn't send", (e as Error).message, 'error');
+      toast(tr("Couldn't send"), (e as Error).message, 'error');
     } finally {
       setSending(false);
     }
@@ -129,10 +130,10 @@ function WatchdogChat({ enabled }: { enabled: boolean }) {
   return (
     <div className="wd-chat">
       <div className="agent-log msg-list" data-testid="watchdog-log">
-        {!st?.loaded && <LoadingState label="Loading the Watchdog's log…" />}
+        {!st?.loaded && <LoadingState label={tr("Loading the Watchdog's log…")} />}
         {st?.loaded && !list.length && (
-          <EmptyState compact title="Nothing yet.">
-            Ticks that find nothing flagged do not call the model, so they do not show here.
+          <EmptyState compact title={tr('Nothing yet.')}>
+            {tr('Ticks that find nothing flagged do not call the model, so they do not show here.')}
           </EmptyState>
         )}
         {list.map((m) =>
@@ -140,8 +141,8 @@ function WatchdogChat({ enabled }: { enabled: boolean }) {
             <UserMessage key={m.id} msg={m} chat={LOG_CHAT} names={names} showTime />
           ) : (
             <div key={m.id}>
-              {m.trigger?.type === 'system' && <div className="agent-batch muted">Tick {m.batch?.[0] || ''}</div>}
-              <BotMessage msg={m} chat={LOG_CHAT} showHead names={names} label="Watchdog" />
+              {m.trigger?.type === 'system' && <div className="agent-batch muted">{tr('Tick {id}', { id: m.batch?.[0] || '' })}</div>}
+              <BotMessage msg={m} chat={LOG_CHAT} showHead names={names} label={tr('Watchdog')} />
             </div>
           ),
         )}
@@ -151,9 +152,9 @@ function WatchdogChat({ enabled }: { enabled: boolean }) {
           className="input"
           rows={2}
           value={text}
-          aria-label="Ask the Watchdog"
+          aria-label={tr('Ask the Watchdog')}
           disabled={!enabled}
-          placeholder={enabled ? 'Ask why something failed, or what it did…' : 'The Watchdog is off'}
+          placeholder={enabled ? tr('Ask why something failed, or what it did…') : tr('The Watchdog is off')}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -162,7 +163,7 @@ function WatchdogChat({ enabled }: { enabled: boolean }) {
             }
           }}
         />
-        <button className="btn primary" disabled={!enabled || sending || !text.trim()} onClick={() => void send()} title="Send" aria-label="Send the question">
+        <button className="btn primary" disabled={!enabled || sending || !text.trim()} onClick={() => void send()} title={tr('Send')} aria-label={tr('Send the question')}>
           {sending ? <span className="spinner" /> : <Send size={14} aria-hidden />}
         </button>
       </div>
@@ -204,35 +205,39 @@ export function WatchdogView() {
   return (
     <div className="page">
       <div className="page-inner">
-        <PageHead title="Watchdog" sub="An external control loop: it checks Workers and errors on a timer, and steps in within hard limits">
+        <PageHead title={tr('Watchdog')} sub={tr('An external control loop: it checks Workers and errors on a timer, and steps in within hard limits')}>
           <button className="btn" onClick={refresh}>
-            <RefreshCw size={14} aria-hidden /> Refresh
+            <RefreshCw size={14} aria-hidden /> {tr('Refresh')}
           </button>
-          <button className="btn primary" disabled={!settingsOn || info?.state === 'thinking'} onClick={() => void run(() => api.watchdogTick(), "Couldn't tick")}>
-            <ShieldCheck size={14} aria-hidden /> Tick now
+          <button className="btn primary" disabled={!settingsOn || info?.state === 'thinking'} onClick={() => void run(() => api.watchdogTick(), tr("Couldn't tick"))}>
+            <ShieldCheck size={14} aria-hidden /> {tr('Tick now')}
           </button>
         </PageHead>
-        {!settingsOn && <OffNotice part="watchdog">No timer runs and nothing is checked; what it did before is below.</OffNotice>}
-        {error && <ErrorState message={`Couldn't load the Watchdog: ${error}`} onRetry={refresh} />}
-        {!o && !error && <LoadingState label="Loading the Watchdog…" />}
+        {!settingsOn && <OffNotice part="watchdog">{tr('No timer runs and nothing is checked; what it did before is below.')}</OffNotice>}
+        {error && <ErrorState message={tr("Couldn't load the Watchdog: {error}", { error: fromServer(error) })} onRetry={refresh} />}
+        {!o && !error && <LoadingState label={tr('Loading the Watchdog…')} />}
         {info && o && (
           <div className="wd-status" data-testid="watchdog-status">
             <div className="wd-state">
               <StatusBadge status={WATCHDOG_STATE[info.state]} />
-              {info.detail && <span className="muted">{info.detail}</span>}
-              {info.nextTickAt && <span className="muted">Next tick {fmtRelative(info.nextTickAt)}</span>}
+              {info.detail && <span className="muted">{fromServer(info.state === 'thinking' ? info.detail.replace(/_/g, ' ') : info.detail)}</span>}
+              {info.nextTickAt && <span className="muted">{tr('Next tick {when}', { when: fmtRelative(info.nextTickAt) })}</span>}
               {info.lastTick && (
                 <span className="muted">
-                  Last: {TICK_OUTCOME[info.lastTick.outcome].label.toLowerCase()} {fmtRelative(info.lastTick.at)} ({info.lastTick.reason})
+                  {tr('Last: {outcome} {when} ({reason})', {
+                    outcome: TICK_OUTCOME[info.lastTick.outcome].label.toLowerCase(),
+                    when: fmtRelative(info.lastTick.at),
+                    reason: fromServer(info.lastTick.reason),
+                  })}
                 </span>
               )}
             </div>
             <div className="wd-meters">
-              <Meter label="Ticks this hour" used={info.ticksLastHour} max={o.settings.maxTicksPerHour} />
-              <Meter label="Spent today" used={info.spentTodayUsd} max={o.settings.dailyBudgetUsd} fmt={fmtCost} />
+              <Meter label={tr('Ticks this hour')} used={info.ticksLastHour} max={o.settings.maxTicksPerHour} />
+              <Meter label={tr('Spent today')} used={info.spentTodayUsd} max={o.settings.dailyBudgetUsd} fmt={fmtCost} />
               {speculative && (
                 <Meter
-                  label={`Speculative runs today${speculative.running ? ` (${speculative.running} running)` : ''}`}
+                  label={speculative.running ? tr('Speculative runs today ({n} running)', { n: speculative.running }) : tr('Speculative runs today')}
                   used={speculative.spentTodayUsd}
                   max={speculative.dailyBudgetUsd}
                   fmt={fmtCost}
@@ -240,20 +245,20 @@ export function WatchdogView() {
               )}
               <div className="wd-meter">
                 <div className="wd-meter-head">
-                  <span>Actions today</span>
+                  <span>{tr('Actions today')}</span>
                   <b>{info.actionsToday}</b>
                 </div>
-                <div className="hint">At most {o.settings.maxActionsPerTick} per tick</div>
+                <div className="hint">{tr('At most {n} per tick', { n: o.settings.maxActionsPerTick })}</div>
               </div>
             </div>
           </div>
         )}
         <div className="wd-grid">
           <div className="wd-col">
-            <h2 className="sa-section-title">Proposed changes</h2>
+            <h2 className="sa-section-title">{tr('Proposed changes')}</h2>
             {!pending.length && (
-              <EmptyState compact title="None waiting.">
-                Ask the Watchdog, and it may propose a change to the Trigger policies or a bot's role.
+              <EmptyState compact title={tr('None waiting.')}>
+                {tr("Ask the Watchdog, and it may propose a change to the Trigger policies or a bot's role.")}
               </EmptyState>
             )}
             {pending.map((p) => (
@@ -262,25 +267,29 @@ export function WatchdogView() {
             {decided.map((p) => (
               <ProposalCard key={p.id} p={p} onDone={refresh} />
             ))}
-            <h2 className="sa-section-title">Watching</h2>
-            {!watches.length && <EmptyState compact title="No failures being re-checked." />}
+            <h2 className="sa-section-title">{tr('Watching')}</h2>
+            {!watches.length && <EmptyState compact title={tr('No failures being re-checked.')} />}
             {watches.map((w) => (
               <div key={w.id} className="wd-row" data-watch={w.id}>
                 <span className="mono">{w.subject}</span>
                 <span className="wd-row-main">
-                  {w.note}
+                  {w.by === 'code' ? fromServer(w.note) : w.note}
                   <span className="muted">
                     {' '}
-                    · {w.checks} check{w.checks === 1 ? '' : 's'} · next {fmtRelative(w.nextAt)} · {w.by === 'code' ? 'opened by Crew' : 'opened by the Watchdog'}
+                    · {trn(w.checks, '1 check', '{n} checks')} · {tr('next {when}', { when: fmtRelative(w.nextAt) })} · {w.by === 'code' ? tr('opened by Crew') : tr('opened by the Watchdog')}
                   </span>
                 </span>
-                <button className="btn ghost sm" aria-label={`Resolve the watch on ${w.subject}`} onClick={() => void run(() => api.resolveWatchdogWatch(w.id), "Couldn't resolve").then(refresh)}>
-                  Resolve
+                <button
+                  className="btn ghost sm"
+                  aria-label={tr('Resolve the watch on {subject}', { subject: w.subject })}
+                  onClick={() => void run(() => api.resolveWatchdogWatch(w.id), tr("Couldn't resolve")).then(refresh)}
+                >
+                  {tr('Resolve')}
                 </button>
               </div>
             ))}
-            <h2 className="sa-section-title">What it did</h2>
-            {o && !o.actions.length && <EmptyState compact title="Nothing yet." />}
+            <h2 className="sa-section-title">{tr('What it did')}</h2>
+            {o && !o.actions.length && <EmptyState compact title={tr('Nothing yet.')} />}
             {o?.actions.map((a) => (
               <div key={a.id} className={cx('wd-row', a.refused && 'refused')} data-action={a.kind}>
                 <span className="tr-time muted" title={new Date(a.at).toLocaleString()}>
@@ -288,33 +297,33 @@ export function WatchdogView() {
                 </span>
                 <span className="wd-row-main">
                   <b>{ACTION_LABEL[a.kind]}</b> <span className="mono">{a.target}</span> {a.text}
-                  {a.refused && <span className="muted"> · refused: {a.refused}</span>}
+                  {a.refused && <span className="muted"> · {tr('refused: {why}', { why: fromServer(a.refused) })}</span>}
                 </span>
                 {a.chatId && (
                   <button className="btn ghost sm" onClick={() => openChat(a.chatId!)}>
-                    Open chat
+                    {tr('Open chat')}
                   </button>
                 )}
               </div>
             ))}
-            <h2 className="sa-section-title">Ticks</h2>
-            {o && !o.ticks.length && <EmptyState compact title="No tick yet." />}
+            <h2 className="sa-section-title">{tr('Ticks')}</h2>
+            {o && !o.ticks.length && <EmptyState compact title={tr('No tick yet.')} />}
             {o?.ticks.map((t) => (
               <div key={t.id} className="wd-row" data-tick={t.id}>
                 <span className="tr-time muted" title={new Date(t.at).toLocaleString()}>
                   {fmtShort(t.at)}
                 </span>
-                <StatusBadge status={t.kind === 'maintainer' ? { label: 'Question', tone: 'neutral' } : TICK_OUTCOME[t.outcome]} />
+                <StatusBadge status={t.kind === 'maintainer' ? { label: tr('Question'), tone: 'neutral' } : TICK_OUTCOME[t.outcome]} />
                 <span className="wd-row-main muted">
-                  {t.reason}
-                  {t.actions ? ` · ${t.actions} action${t.actions === 1 ? '' : 's'}` : ''}
+                  {fromServer(t.reason)}
+                  {t.actions ? ` · ${trn(t.actions, '1 action', '{n} actions')}` : ''}
                   {t.costUsd ? ` · ${fmtCost(t.costUsd)}` : ''}
                 </span>
               </div>
             ))}
           </div>
           <div className="wd-col">
-            <h2 className="sa-section-title">Ask the Watchdog</h2>
+            <h2 className="sa-section-title">{tr('Ask the Watchdog')}</h2>
             <WatchdogChat enabled={settingsOn} />
           </div>
         </div>

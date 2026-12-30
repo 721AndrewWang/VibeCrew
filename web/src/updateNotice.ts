@@ -2,7 +2,8 @@
 // release, up to date, a check that failed, and a check that is off.
 import { UPDATE_RELEASES_LISTED as LISTED } from '../../shared/defaults';
 import type { UpdateStatus } from '../../shared/types';
-import { plural } from './utils';
+import { fromServer, tr, trn } from './i18n';
+import { fmtRelative } from './utils';
 
 export interface UpdateNotice {
   kind: 'available' | 'current' | 'checking' | 'failed' | 'off';
@@ -16,23 +17,29 @@ export function updateAvailable(u: UpdateStatus | null): boolean {
 }
 
 export function updateNotice(u: UpdateStatus | null): UpdateNotice {
-  if (!u?.enabled) return { kind: 'off', title: 'Not checking for newer versions', ...(u?.locked ? { detail: 'Turned off where Crew was started (CREW_UPDATE_CHECK=0).' } : {}) };
+  if (!u?.enabled) return { kind: 'off', title: tr('Not checking for newer versions'), ...(u?.locked ? { detail: tr('Turned off where Crew was started (CREW_UPDATE_CHECK=0).') } : {}) };
   // A failure is that `error` is there, whatever it says.
   const failed = u.error !== undefined;
-  const why = u.error || 'The check failed';
-  if (u.behind === undefined) return failed ? { kind: 'failed', title: "Couldn't check for a newer version", detail: `${why}.` } : { kind: 'checking', title: 'Checking for a newer version…' };
+  const why = fromServer(u.error) || tr('The check failed');
+  if (u.behind === undefined)
+    return failed ? { kind: 'failed', title: tr("Couldn't check for a newer version"), detail: tr('{why}.', { why }) } : { kind: 'checking', title: tr('Checking for a newer version…') };
   if (u.behind > 0) {
     // The server reads the newest releases only: from their number on, the count is a lower bound.
-    const full = u.behind >= LISTED;
-    const count = full ? `${LISTED} or more releases` : plural(u.behind, 'release');
     // Past the releases read, nothing is known about security fixes either: say so instead of nothing.
-    const fixes = u.security ? ', with security fixes' : full ? ` (only the newest ${LISTED} were read for security fixes)` : '';
-    const detail = `${count} newer than yours${fixes}.${failed ? ` The latest check failed (${why}).` : ''}`;
-    return { kind: 'available', title: u.latest ? `Crew ${u.latest} is out` : 'A newer Crew is out', detail };
+    const behind =
+      u.behind >= LISTED
+        ? u.security
+          ? tr('{n} or more releases newer than yours, with security fixes.', { n: LISTED })
+          : tr('{n} or more releases newer than yours (only the newest {n} were read for security fixes).', { n: LISTED })
+        : u.security
+          ? trn(u.behind, '1 release newer than yours, with security fixes.', '{n} releases newer than yours, with security fixes.')
+          : trn(u.behind, '1 release newer than yours.', '{n} releases newer than yours.');
+    const detail = failed ? tr('{behind} The latest check failed ({why}).', { behind, why }) : behind;
+    return { kind: 'available', title: u.latest ? tr('Crew {latest} is out', { latest: u.latest }) : tr('A newer Crew is out'), detail };
   }
   // An old "up to date" is not the state now once a check has failed since.
-  if (failed) return { kind: 'failed', title: "Couldn't check for a newer version", detail: `${why}. It was up to date at the last check that answered.` };
-  return { kind: 'current', title: 'Up to date' };
+  if (failed) return { kind: 'failed', title: tr("Couldn't check for a newer version"), detail: tr('{why}. It was up to date at the last check that answered.', { why }) };
+  return { kind: 'current', title: tr('Up to date') };
 }
 
 /**
@@ -43,8 +50,6 @@ export function updateNotice(u: UpdateStatus | null): UpdateNotice {
  */
 export function checkedNote(u: UpdateStatus | null, now: number): string {
   if (!u?.enabled || !u.checkedAt || u.checkedAt - now > 60_000) return '';
-  const ms = now - u.checkedAt;
-  const [size, unit] = ms < 3_600_000 ? [60_000, 'minute'] : ms < 86_400_000 ? [3_600_000, 'hour'] : [86_400_000, 'day'];
-  const when = ms < 60_000 ? 'just now' : `${plural(Math.round(ms / size), unit)} ago`;
-  return `${u.error === undefined ? 'Checked' : 'Last answer'} ${when}.`;
+  const when = now - u.checkedAt < 60_000 ? tr('just now') : fmtRelative(u.checkedAt, now);
+  return u.error === undefined ? tr('Checked {when}.', { when }) : tr('Last answer {when}.', { when });
 }

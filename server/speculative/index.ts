@@ -390,7 +390,7 @@ function surface(sp: Speculation, w: Worker) {
     speculationId: sp.id,
   });
   record(sp, { status: 'ready', triggerOut: t?.id, messageId: msg.id });
-  notify('Crew found a fix', sp.summary.slice(0, 140), { chatId: chat.id, level: 'success' });
+  notify('Crew found a fix', sp.summary.slice(0, 140), { chatId: chat.id, level: 'success', quoted: 'body' });
   // From a GitHub check: the pull request hears of it in GitHub's register, as a draft the user posts (ADR 011).
   if (sp.github)
     void draftForGithub(sp, chat)

@@ -62,7 +62,7 @@ import {
   writeProjectFile,
 } from './projects';
 
-import { barkUrlOk, sendBark } from './push';
+import { barkUrlOk, sendBark, testPushText } from './push';
 import { quietly } from './quietWrites';
 import { recallOn, recallText } from './recall';
 import { routingReport } from './router';
@@ -209,13 +209,13 @@ export function apiRouter() {
   r.get('/bootstrap', (_req, res) => res.json(bootstrap()));
 
   // ------------------------------------------------------------ auth & settings
-  r.get('/auth', async (req, res) => res.json(await checkAuth(req.query.refresh === '1')));
+  r.get('/auth', async (req, res) => res.json(await checkAuth(req.query.refresh !== undefined, req.query.refresh === '1')));
 
   r.post('/settings/push-test', async (_req, res) => {
     const url = settings.get().push?.barkUrl;
     if (!url) throw new HttpError(400, 'No Bark URL set yet');
     try {
-      await sendBark(url, 'Crew', "Phone push is connected: you'll get a push here when a bot has been waiting too long for your approval.");
+      await sendBark(url, 'Crew', testPushText(settings.get().language));
     } catch (e) {
       throw new HttpError(502, `The push wasn't sent: ${(e as Error).message}`);
     }
@@ -239,6 +239,8 @@ export function apiRouter() {
     if (b.rotateAtTokens !== undefined) patch.rotateAtTokens = b.rotateAtTokens;
     if (b.wrapUpAtTokens !== undefined) patch.wrapUpAtTokens = b.wrapUpAtTokens;
     if (typeof b.updateCheck === 'boolean') patch.updateCheck = b.updateCheck;
+    if (b.language !== undefined) patch.language = b.language;
+    if (b.guideDone !== undefined) patch.guideDone = b.guideDone;
     if (b.push) {
       const prev = cur.push || { barkUrl: '', afterMinutes: 10 };
       const barkUrl = b.push.barkUrl === undefined ? prev.barkUrl : b.push.barkUrl.trim();

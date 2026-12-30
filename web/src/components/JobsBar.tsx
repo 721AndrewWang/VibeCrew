@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { isJobRunning } from '../../../shared/status';
 import type { BackgroundJob } from '../../../shared/types';
 import { api } from '../api';
+import { fromServer, tr, trn } from '../i18n';
 import { loadLog, openModal, requestTerminal, toast, useStore } from '../store';
 import { fmtCost, JOB_STATUS } from '../superagent';
 import { cx, fmtRelative } from '../utils';
@@ -20,19 +21,19 @@ const RECENT = 4;
 /** How long something has run: "42s", "3m 5s", "1h 12m" (also the Activity page's). */
 export function fmtElapsed(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
-  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  if (s < 60) return tr('{s}s', { s });
+  if (s < 3600) return tr('{m}m {s}s', { m: Math.floor(s / 60), s: s % 60 });
+  return tr('{h}h {m}m', { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) });
 }
 
 function jobNote(j: BackgroundJob, now: number): string {
   const bits = [fmtElapsed((j.endedAt ?? now) - j.startedAt)];
   if (j.kind === 'command') {
-    if (j.exitCode !== undefined && j.exitCode !== null) bits.push(`exit ${j.exitCode}`);
-    bits.push(`${j.lines.toLocaleString('en-US')} line${j.lines === 1 ? '' : 's'}`);
-  } else bits.push('sub-task');
-  if (j.sandboxed) bits.push('sandboxed');
-  if (j.detail) bits.push(j.detail);
+    if (j.exitCode !== undefined && j.exitCode !== null) bits.push(tr('exit {code}', { code: j.exitCode }));
+    bits.push(trn(j.lines, '1 line', '{n} lines', { n: j.lines.toLocaleString('en-US') }));
+  } else bits.push(tr('sub-task'));
+  if (j.sandboxed) bits.push(tr('sandboxed'));
+  if (j.detail) bits.push(fromServer(j.detail));
   return bits.join(' · ');
 }
 
@@ -40,7 +41,7 @@ async function stop(j: BackgroundJob) {
   try {
     await api.stopJob(j.id);
   } catch (e) {
-    toast("Couldn't stop it", (e as Error).message, 'error');
+    toast(tr("Couldn't stop it"), (e as Error).message, 'error');
   }
 }
 
@@ -52,11 +53,11 @@ function JobRow({ j, now }: { j: BackgroundJob; now: number }) {
       <button
         className="wr-main"
         onClick={() => openModal({ kind: 'jobLog', jobId: j.id })}
-        title={j.kind === 'command' ? 'Open its log' : 'Open its transcript'}
-        aria-label={`Job ${j.title}: ${j.kind === 'command' ? 'open its log' : 'open its transcript'}`}
+        title={j.kind === 'command' ? tr('Open its log') : tr('Open its transcript')}
+        aria-label={j.kind === 'command' ? tr('Job {title}: open its log', { title: j.title }) : tr('Job {title}: open its transcript', { title: j.title })}
       >
         <span className="wr-title">
-          <b>{j.title}</b> <span className="muted">· {bot?.name || 'deleted bot'}</span>
+          <b>{j.title}</b> <span className="muted">· {bot?.name || tr('deleted bot')}</span>
         </span>
         <span className="wr-note muted">
           {j.kind === 'command' ? <code>{j.command}</code> : null} {jobNote(j, now)}
@@ -64,7 +65,7 @@ function JobRow({ j, now }: { j: BackgroundJob; now: number }) {
       </button>
       <StatusBadge status={JOB_STATUS[j.status]} />
       {isJobRunning(j) && (
-        <button className="icon-btn sm" title="Stop this job" aria-label={`Stop job ${j.title}`} onClick={() => void stop(j)}>
+        <button className="icon-btn sm" title={tr('Stop this job')} aria-label={tr('Stop job {title}', { title: j.title })} onClick={() => void stop(j)}>
           <Square size={13} aria-hidden />
         </button>
       )}
@@ -95,7 +96,7 @@ export function JobsBar({ chatId }: { chatId: string }) {
           {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
           <Timer size={13} aria-hidden />
           <span aria-live="polite">
-            Background jobs <span className={cx('muted', active.length > 0 && 'busy')}>{active.length ? `${active.length} running` : 'none running'}</span>
+            {tr('Background jobs')} <span className={cx('muted', active.length > 0 && 'busy')}>{active.length ? tr('{n} running', { n: active.length }) : tr('none running')}</span>
           </span>
         </button>
       </div>
@@ -134,7 +135,7 @@ export function JobLogDialog({ jobId, onClose }: { jobId: string; onClose: () =>
         setTotal(r.total);
         if (r.messages) void loadLog(jobId, Promise.resolve({ messages: r.messages }));
       })
-      .catch((e) => !off && toast("Couldn't load the log", (e as Error).message, 'error'));
+      .catch((e) => !off && toast(tr("Couldn't load the log"), (e as Error).message, 'error'));
     return () => {
       off = true;
     };
@@ -151,19 +152,19 @@ export function JobLogDialog({ jobId, onClose }: { jobId: string; onClose: () =>
     <Modal
       wide
       icon={j?.kind === 'task' ? <ListTree size={18} /> : <ScrollText size={18} />}
-      title={j ? `Job: ${j.title}` : 'Job'}
+      title={j ? tr('Job: {title}', { title: j.title }) : tr('Job')}
       onClose={onClose}
       footer={
         j && (
           <>
             {follow && (
-              <button className="btn sm" title="Open a terminal that follows this log as it grows" onClick={() => requestTerminal(`tail -n +1 -f '${j.logFile!.replace(/'/g, `'\\''`)}'`)}>
-                <TerminalSquare size={13} aria-hidden /> Follow in terminal
+              <button className="btn sm" title={tr('Open a terminal that follows this log as it grows')} onClick={() => requestTerminal(`tail -n +1 -f '${j.logFile!.replace(/'/g, `'\\''`)}'`)}>
+                <TerminalSquare size={13} aria-hidden /> {tr('Follow in terminal')}
               </button>
             )}
             {isJobRunning(j) && (
               <button className="btn danger sm" onClick={() => void stop(j)}>
-                <Square size={13} aria-hidden /> Stop
+                <Square size={13} aria-hidden /> {tr('Stop')}
               </button>
             )}
           </>
@@ -173,27 +174,27 @@ export function JobLogDialog({ jobId, onClose }: { jobId: string; onClose: () =>
       {j && (
         <div className="agent-meta">
           <div>
-            <b>{bot?.name || 'deleted bot'}</b> · <StatusBadge status={JOB_STATUS[j.status]} /> · {j.id} · started {fmtRelative(j.startedAt)} · {jobNote(j, now)}
-            {j.kind === 'task' ? ` · ${fmtCost(j.costUsd)} so far` : ''}
+            <b>{bot?.name || tr('deleted bot')}</b> · <StatusBadge status={JOB_STATUS[j.status]} /> · {j.id} · {tr('started {when}', { when: fmtRelative(j.startedAt) })} · {jobNote(j, now)}
+            {j.kind === 'task' ? ` · ${tr('{cost} so far', { cost: fmtCost(j.costUsd) })}` : ''}
           </div>
           <pre className="agent-task">{j.kind === 'command' ? `$ ${j.command}` : j.task}</pre>
-          {j.sandboxed && <div className="muted">Ran as a Bash call inside the sandbox: its output arrives when it ends.</div>}
+          {j.sandboxed && <div className="muted">{tr('Ran as a Bash call inside the sandbox: its output arrives when it ends.')}</div>}
         </div>
       )}
       {j?.kind === 'task' ? (
         <div className="agent-log msg-list">
-          {!transcript?.loaded && <LoadingState label="Loading the transcript…" />}
-          {transcript?.loaded && !transcript.list.length && <EmptyState compact title="No turn yet: the sub-task is starting." />}
+          {!transcript?.loaded && <LoadingState label={tr('Loading the transcript…')} />}
+          {transcript?.loaded && !transcript.list.length && <EmptyState compact title={tr('No turn yet: the sub-task is starting.')} />}
           {chat && transcript?.list.map((m) => <BotMessage key={m.id} msg={m} chat={chat} bot={bots[m.botId || '']} showHead names={names} />)}
         </div>
       ) : (
         <div className="job-log">
-          {!lines && <LoadingState label="Loading the log…" />}
-          {lines && !lines.length && <EmptyState compact title="No output yet." />}
+          {!lines && <LoadingState label={tr('Loading the log…')} />}
+          {lines && !lines.length && <EmptyState compact title={tr('No output yet.')} />}
           {lines && lines.length > 0 && <pre>{lines.join('\n')}</pre>}
           {lines && lines.length < total && (
             <button className="link-btn" onClick={() => void more()}>
-              Show more ({lines.length.toLocaleString('en-US')} of {total.toLocaleString('en-US')} lines)
+              {tr('Show more ({shown} of {total} lines)', { shown: lines.length.toLocaleString('en-US'), total: total.toLocaleString('en-US') })}
             </button>
           )}
         </div>

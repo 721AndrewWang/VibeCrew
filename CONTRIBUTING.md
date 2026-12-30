@@ -55,7 +55,9 @@ tests/
 - Disabling a rule needs a reason: rules disabled globally are documented in `biome.jsonc`; for a single spot use `// biome-ignore lint/<rule>: <reason>`.
 - Few, precise comments: write "why", not "what".
 - Server diagnostics go through `server/log.ts`: `const log = logger('module-name')`; don't use `console.*` directly. Verbosity is controlled by `CREW_LOG_LEVEL`.
-- Everything is in English: user-facing UI text, code, comments and commit messages.
+- Code, comments, commit messages, prompts and logs are in English. The interface is in English and Chinese: write the English where it is shown, inside `tr('…')` (`trn` for a count, `trx` for a text with elements in it; `web/src/i18n/index.ts`), as one whole sentence rather than pieces put together, and add its Chinese under the same English in `web/src/i18n/zh/`. The rules and the vocabulary are at the top of `web/src/i18n/zh/index.ts`.
+- Texts the server writes for people (errors, notes in chats, notices) stay English in the server; their Chinese goes in `web/src/i18n/zh/server.ts`, and the UI shows them through `fromServer()`. The desktop shell's are in `desktop/texts.cjs`.
+- `npm run i18n` lists what lacks Chinese or is shown without `tr()`; a unit test fails on the same list. Never compare, save or send what `tr()` gives.
 - The UI is black, white and gray: use line icons (lucide), not color emoji.
 
 ## Changing the storage format

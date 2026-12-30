@@ -94,7 +94,7 @@ export function routerTools(ctx: () => TurnCtx | null): Record<string, ToolHandl
       chat.unread = (chat.unread || 0) + 1;
       emitChat(chat);
       void notifyRouterReply(chat, msg).catch(() => {});
-      notify(c.lead.name, preview(text).slice(0, 100), { chatId: chat.id, level: 'success' });
+      notify(c.lead.name, preview(text).slice(0, 100), { chatId: chat.id, level: 'success', quoted: 'all' });
       return ok(details.length ? `Sent to the user, with ${details.map((d) => d.workerId).join(', ')}'s full report under Details.` : 'Sent to the user.');
     },
 
