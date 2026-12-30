@@ -13,7 +13,8 @@ permissions:
 jobs:
   appimage:
     name: Build and publish the AppImage
-    runs-on: ubuntu-latest
+    # Not the newest: what is compiled here needs at least this system's C library, on every computer it is installed on.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +36,8 @@ jobs:
           [ "$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} but package.json says $v"; exit 1; }
       - run: npm run check
       - run: npm run desktop:pack
+      - name: Check that the package runs on Ubuntu 24.04
+        run: node desktop/check-glibc.mjs 2.39
       - name: Release notes from the CHANGELOG
         run: node desktop/release-notes.mjs "${GITHUB_REF_NAME#v}" > release-notes.md
       - uses: softprops/action-gh-release@v2

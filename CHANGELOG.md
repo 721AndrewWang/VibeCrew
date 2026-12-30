@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **The terminal of the downloaded app works on Ubuntu 24.04.** The AppImage of 0.4.0 was compiled on a newer system than that, so its terminal component didn't load there and Crew fell back to a simplified terminal. It is now compiled on Ubuntu 24.04, and the release stops if a compiled part needs anything newer.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added
