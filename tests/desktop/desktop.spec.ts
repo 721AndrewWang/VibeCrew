@@ -60,6 +60,22 @@ test('the menus and the loading page are in the language chosen in Settings, and
   }
 });
 
+test('the terminal is a real one: its compiled module loads on this system', async () => {
+  const root = tempDir('crew-desktop-pty');
+  const vchome = path.join(root, 'crewhome');
+  const port = await freePort();
+  seedSettings(vchome, { guideDone: true, language: 'en' });
+  fs.mkdirSync(path.join(root, 'home'), { recursive: true });
+  try {
+    const { app } = await launch(envFor(path.join(root, 'home'), port, { CREW_HOME: vchome, CREW_PROJECTS: path.join(root, 'projects') }), [`--user-data-dir=${path.join(root, 'ud')}`]);
+    const boot = await fetch(`http://127.0.0.1:${port}/api/bootstrap`, { headers: tokenIn(vchome) });
+    expect(((await boot.json()) as { features: { pty: boolean } }).features.pty).toBe(true);
+    await app.close();
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('window, tray and installed Dock icons follow the logo setting', async () => {
   const root = tempDir('crew-desktop-logo');
   const home = path.join(root, 'home');
